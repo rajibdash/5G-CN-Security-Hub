@@ -6,6 +6,7 @@ Description: Packet dispositions, outcome ledger, and report metrics.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -25,6 +26,18 @@ DISPOSITIONS = (
     "delivery_timeout",
     "unresolved",
 )
+
+
+def validate_run_id(run_id: str) -> str:
+    """Run identifiers become file names, so they must not contain path parts."""
+    if not isinstance(run_id, str) or not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", run_id
+    ):
+        raise ValueError(
+            "run_id must be 1-128 letters, digits, dots, underscores, or hyphens, "
+            "and start with a letter or digit"
+        )
+    return run_id
 
 
 @dataclass(frozen=True)

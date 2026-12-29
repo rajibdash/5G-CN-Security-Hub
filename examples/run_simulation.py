@@ -11,6 +11,7 @@ cryptographic signature tamper detection (Integrity Test).
 import json
 import random
 
+from security_hub.agents.behavior import BehavioralBaseline
 from security_hub.agents.device_agent import RANSecurityAIAgent
 from security_hub.gateway.core_gateway import FiveGCoreAIDomainGateway
 
@@ -45,13 +46,18 @@ if __name__ == "__main__":
 
     # Provision public key into 5G Core Registry
     core_gateway.register_device_public_key(
-        ran_agent.device_id, ran_agent.public_key_pem
+        ran_agent.device_id, ran_agent.public_key_pem, allowed_slices=["eMBB-AI-01"]
     )
+
+    # The network keeps its own baseline instead of trusting the device's score.
+    # This demo feeds both the same samples; a real monitor measures its own.
+    network_monitor = BehavioralBaseline()
 
     print("--- Phase 1: Continuous Training on Baseline 5G RAN Traffic ---")
     for _ in range(60):
         sample = generate_normal_5g_telemetry()
         ran_agent.continuous_train(sample, is_verified_benign=True)
+        network_monitor.learn(ran_agent.extract_telemetry_features(sample))
     print(f"Model incrementally trained on {ran_agent.samples_trained} samples.")
 
     print("\n--- Phase 2: Legitimate Device Requesting AI Domain Clearance ---")
@@ -61,7 +67,10 @@ if __name__ == "__main__":
     )
     if approved:
         granted, message = core_gateway.verify_and_grant_clearance(
-            token_or_err
+            token_or_err,
+            network_monitor.trust_score(
+                ran_agent.extract_telemetry_features(live_sample)
+            ),
         )
         print(
             f"Agent Trust Score: {token_or_err['payload']['trust_score']} ->"
@@ -79,7 +88,7 @@ if __name__ == "__main__":
         tampered_request = json.loads(json.dumps(token_or_err))
         tampered_request["payload"]["trust_score"] = 0.99  # Attacker alters score
         granted, message = core_gateway.verify_and_grant_clearance(
-            tampered_request
+            tampered_request, observed_trust=1.0
         )
         print(f"Tamper Test Core Response: {message}")
 
@@ -87,5 +96,20 @@ if __name__ == "__main__":
     attack_sample = generate_anomalous_5g_telemetry()
     approved, result = ran_agent.generate_signed_clearance_token(attack_sample)
     print(f"Attack Request Approved by Agent? {approved} | Details: {result}")
+
+    print("\n--- Phase 5: Compromised Device Claims Full Trust ---")
+    # The token is validly signed, but the network observes the attack
+    approved, token_or_err = ran_agent.generate_signed_clearance_token(
+        generate_normal_5g_telemetry()
+    )
+    if approved:
+        granted, message = core_gateway.verify_and_grant_clearance(
+            token_or_err,
+            network_monitor.trust_score(
+                ran_agent.extract_telemetry_features(attack_sample)
+            ),
+        )
+        print(f"Core Response: {message}")
+
     # Ensure poisoned attack traffic is NOT fed into continuous training
     ran_agent.continuous_train(attack_sample, is_verified_benign=False)

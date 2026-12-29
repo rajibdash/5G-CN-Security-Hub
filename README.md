@@ -10,7 +10,7 @@
 
 <p align="center"><strong>Author:</strong> Rajib Dash</p>
 
-<p align="center"><a href="docs/poster.md"><img src="docs/poster.svg" width="900" alt="Project poster. The Security Hub sits beside the 5G Core, outside the user-data path. A device is cleared in five steps. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
+<p align="center"><a href="docs/poster.md"><img src="docs/poster.svg" width="900" alt="Project poster. The Security Hub sits beside the 5G Core, outside the user-data path. A proposed 6G AI domain sits next to the core's PS domain. A device is cleared in five steps. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
 
 <p align="center"><em>Select the poster for the detailed version.</em></p>
 
@@ -210,6 +210,7 @@ This is a research prototype, not a production security product. See the [AI age
 │   └── security_hub/
 │       ├── agents/                                             # Human-reviewed AI agents
 │       │   ├── __init__.py
+│       │   ├── behavior.py                                     # Behavioral baseline (legacy extra)
 │       │   ├── device_agent.py                                 # Edge clearance agent (legacy extra)
 │       │   ├── governance.py                                   # Deny-by-default authorization
 │       │   ├── intent.py                                       # Non-executable intent plans

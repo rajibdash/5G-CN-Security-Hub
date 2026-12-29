@@ -7,6 +7,7 @@ Description: Tests for the OTA experiment runner and reporting.
 
 import json
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from unittest import TestCase
 
@@ -21,6 +22,7 @@ from security_hub.simulation.ota.packets import BASELINE_LAYOUT, build_packet
 from security_hub.simulation.ota.reporting import (
     LocalJsonlSink,
     persist_and_export,
+    persist_report,
     sanitized_hub_event,
 )
 
@@ -138,6 +140,22 @@ class OtaSimulationTests(TestCase):
             self.assertEqual(first["state"], "published")
             self.assertEqual(second["state"], "published")
             self.assertEqual(len(sink_path.read_text(encoding="utf-8").splitlines()), 1)
+
+    def test_run_id_cannot_escape_the_output_directory(self) -> None:
+        for run_id in ("", "../escaped", "/tmp/x", "a/b", "a\\b", "..", "x\n"):
+            with self.subTest(run_id=run_id):
+                with self.assertRaisesRegex(ValueError, "run_id must be"):
+                    ExperimentRunner().run(
+                        scenario(), context(), run_id=run_id, enforce_pacing=False
+                    )
+        report = ExperimentRunner().run(
+            scenario(), context(), run_id="ok", enforce_pacing=False
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "out"
+            with self.assertRaisesRegex(ValueError, "run_id must be"):
+                persist_report(replace(report, run_id="../escaped"), output)
+            self.assertEqual(list(Path(directory).rglob("*")), [])
 
     def test_configuration_rejects_fallback_and_waveform_requests(self) -> None:
         base = scenario().to_mapping()

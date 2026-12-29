@@ -6,10 +6,16 @@ Description: Tests for the device clearance agent and gateway (legacy extra).
 """
 
 import copy
+import json
 import random
 import unittest
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
 try:
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+
     from security_hub.agents.device_agent import RANSecurityAIAgent
     from security_hub.gateway.core_gateway import FiveGCoreAIDomainGateway
 except ModuleNotFoundError as error:
@@ -41,7 +47,9 @@ class ClearanceTests(unittest.TestCase):
         self.rng = random.Random(7)
         self.agent = RANSecurityAIAgent("gNB-test")
         self.gateway = FiveGCoreAIDomainGateway()
-        self.gateway.register_device_public_key("gNB-test", self.agent.public_key_pem)
+        self.gateway.register_device_public_key(
+            "gNB-test", self.agent.public_key_pem, allowed_slices=["eMBB-AI-01"]
+        )
 
     def train(self) -> None:
         for _ in range(60):
@@ -52,14 +60,31 @@ class ClearanceTests(unittest.TestCase):
         self.assertTrue(approved)
         return token
 
+    def verify(self, token: object, observed_trust: object = 1.0) -> tuple[bool, str]:
+        return self.gateway.verify_and_grant_clearance(token, observed_trust)
+
+    def signed(self, **changes: object) -> dict:
+        """A validly signed token, as a compromised device could produce."""
+        payload = {
+            "device_id": "gNB-test",
+            "target_ai_domain_slice": "eMBB-AI-01",
+            "trust_score": 1.0,
+            "nonce": str(self.rng.random()),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            **changes,
+        }
+        data = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+        signature = self.agent._private_key.sign(data, ec.ECDSA(hashes.SHA256()))
+        return {"payload": payload, "signature_hex": signature.hex()}
+
     def test_untrained_agent_fails_closed(self) -> None:
         self.assertFalse(self.agent.generate_signed_clearance_token(ATTACK)[0])
 
     def test_normal_is_cleared_once_and_replay_is_rejected(self) -> None:
         self.train()
         token = self.token()
-        self.assertTrue(self.gateway.verify_and_grant_clearance(token)[0])
-        granted, message = self.gateway.verify_and_grant_clearance(token)
+        self.assertTrue(self.verify(token)[0])
+        granted, message = self.verify(token)
         self.assertFalse(granted)
         self.assertIn("nonce", message)
 
@@ -67,21 +92,95 @@ class ClearanceTests(unittest.TestCase):
         self.train()
         token = copy.deepcopy(self.token())
         token["payload"]["trust_score"] = 0.99
-        granted, message = self.gateway.verify_and_grant_clearance(token)
+        granted, message = self.verify(token)
         self.assertFalse(granted)
         self.assertIn("signature", message)
 
     def test_malformed_tokens_are_rejected_without_crashing(self) -> None:
         self.train()
         bad_signature = {**self.token(), "signature_hex": "not-hex"}
-        self.assertFalse(self.gateway.verify_and_grant_clearance(bad_signature)[0])
+        self.assertFalse(self.verify(bad_signature)[0])
         for timestamp in (None, "yesterday", "2026-01-01T00:00:00"):
             token = copy.deepcopy(self.token())
             token["payload"]["timestamp"] = timestamp
-            self.assertFalse(self.gateway.verify_and_grant_clearance(token)[0])
+            self.assertFalse(self.verify(token)[0])
 
     def test_attack_and_non_finite_telemetry_are_blocked(self) -> None:
         self.train()
         self.assertFalse(self.agent.generate_signed_clearance_token(ATTACK)[0])
         broken = {**normal(self.rng), "sinr_db": float("nan")}
         self.assertFalse(self.agent.generate_signed_clearance_token(broken)[0])
+
+    def test_corrupt_training_sample_cannot_disable_detection(self) -> None:
+        broken = {name: float("nan") for name in ATTACK}
+        self.assertFalse(self.agent.continuous_train(broken))
+        self.assertEqual(self.agent.samples_trained, 0)
+        self.train()
+        trained = self.agent.samples_trained
+        self.assertFalse(self.agent.continuous_train(broken))
+        self.assertEqual(self.agent.samples_trained, trained)
+        self.assertFalse(self.agent.generate_signed_clearance_token(ATTACK)[0])
+        self.token()  # Normal telemetry is still trusted
+
+    def test_slow_drift_cannot_teach_the_agent_to_trust_an_attack(self) -> None:
+        self.train()
+        learned = []
+        for step in range(2000):
+            share = min(1.0, step / 1500)
+            sample = {
+                name: (1 - share) * value + share * ATTACK[name]
+                for name, value in normal(self.rng).items()
+            }
+            learned.append(self.agent.continuous_train(sample))
+        self.assertTrue(learned[0])
+        self.assertFalse(learned[-1])
+        self.assertFalse(self.agent.generate_signed_clearance_token(ATTACK)[0])
+
+    def test_network_assessment_overrides_the_device_claim(self) -> None:
+        self.assertTrue(self.verify(self.signed())[0])
+        self.assertFalse(self.verify(self.signed(), observed_trust=0.1)[0])
+        self.assertFalse(self.verify(self.signed(trust_score=0.1))[0])
+
+    def test_invalid_trust_scores_are_rejected(self) -> None:
+        for score in (float("nan"), float("inf"), "1", None, True, 2, -1, [1]):
+            with self.subTest(score=score):
+                self.assertFalse(self.verify(self.signed(trust_score=score))[0])
+                self.assertFalse(self.verify(self.signed(), observed_trust=score)[0])
+
+    def test_device_is_limited_to_its_slices(self) -> None:
+        granted, message = self.verify(
+            self.signed(target_ai_domain_slice="core-admin")
+        )
+        self.assertFalse(granted)
+        self.assertIn("not allowed", message)
+        with self.assertRaisesRegex(ValueError, "collection"):
+            self.gateway.register_device_public_key(
+                "gNB-2", self.agent.public_key_pem, "eMBB-AI-01"
+            )
+
+    def test_malformed_requests_are_rejected_without_crashing(self) -> None:
+        good = self.signed()
+        for request in (
+            None, [], {}, {"payload": []}, {"payload": good["payload"]},
+            {**good, "signature_hex": 5},
+            self.signed(device_id=["x"]), self.signed(nonce=["x"]),
+            self.signed(nonce=None), self.signed(target_ai_domain_slice=None),
+            self.signed(timestamp="0001-01-01T00:00:00+14:00"),
+            {**good, "payload": {**good["payload"], "extra": {1, 2}}},
+        ):
+            with self.subTest(request=request):
+                self.assertFalse(self.verify(request)[0])
+
+    def test_expired_nonces_are_dropped_and_recent_ones_kept(self) -> None:
+        first = self.signed()
+        self.assertTrue(self.verify(first)[0])
+        self.assertTrue(self.verify(self.signed())[0])
+        self.assertEqual(len(self.gateway.used_nonces), 2)
+        self.assertFalse(self.verify(first)[0])
+
+        later = datetime.now(timezone.utc) + timedelta(seconds=60)
+        with patch("security_hub.gateway.core_gateway.datetime", wraps=datetime) as clock:
+            clock.now.return_value = later
+            self.assertFalse(self.verify(first)[0])
+            self.assertTrue(self.verify(self.signed(timestamp=later.isoformat()))[0])
+        self.assertEqual(len(self.gateway.used_nonces), 1)

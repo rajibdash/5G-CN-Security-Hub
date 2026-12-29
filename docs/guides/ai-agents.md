@@ -44,7 +44,11 @@ Run tests with `python -m unittest discover -s tests`. Tests that need the `lega
 
 ## Device clearance demo
 
-With the `legacy` extra installed, run `python examples/run_simulation.py`. It shows a trained edge agent obtaining clearance with a signed token, the gateway rejecting a tampered token, and the agent refusing to sign for anomalous telemetry. An agent with fewer than 20 benign training samples never requests clearance.
+With the `legacy` extra installed, run `python examples/run_simulation.py`. It shows a trained edge agent obtaining clearance with a signed token, the gateway rejecting a tampered token, the agent refusing to sign for anomalous telemetry, and the gateway rejecting a validly signed token when the network observes an attack. An agent with fewer than 20 benign training samples never requests clearance.
+
+The gateway limits each device to the slices it was registered for. It also requires the network's own trust score, because a compromised device can sign any score about itself; the lower of the two scores decides. In the demo, both scores use the same synthetic samples. A real deployment must measure the network score independently.
+
+The first 20 training samples set a fixed reference, and later samples far from it are refused. Collect those first samples under controlled conditions.
 
 ## Component map
 

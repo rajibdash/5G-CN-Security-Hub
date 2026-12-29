@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+
+"""
+Author: Rajib Dash
+Description: Streaming behavioral baseline that resists corrupt and drifting data.
+"""
+
+import copy
+import math
+from typing import Dict
+
+from river import preprocessing
+
+
+class BehavioralBaseline:
+    """Learns normal telemetry and scores how far a sample is from it.
+
+    The first ``MIN_TRAINING_SAMPLES`` form a fixed reference. Later samples are
+    learned only if they stay close to that reference, so a slow drift cannot
+    teach the baseline to trust an attack. The reference itself is only as good
+    as the first samples: collect them under controlled conditions, and build a
+    new baseline when normal behavior really changes.
+    """
+
+    MIN_TRAINING_SAMPLES = 20
+    MAX_NORMAL_DEVIATION = 3.0
+
+    def __init__(self) -> None:
+        self._model = preprocessing.StandardScaler()
+        self._reference = None
+        self.samples_trained = 0
+
+    def learn(self, features: Dict[str, float]) -> bool:
+        """Learn one sample; return False if it was refused."""
+        if not all(math.isfinite(value) for value in features.values()):
+            return False
+        if (
+            self._reference is not None
+            and self._deviation(self._reference, features) > self.MAX_NORMAL_DEVIATION
+        ):
+            return False
+        self._model.learn_one(features)
+        self.samples_trained += 1
+        if self.samples_trained == self.MIN_TRAINING_SAMPLES:
+            self._reference = copy.deepcopy(self._model)
+        return True
+
+    def trust_score(self, features: Dict[str, float]) -> float:
+        """Return trust between 0.0 (anomalous) and 1.0 (normal)."""
+        if self._reference is None:
+            return 0.0  # Fail closed: no trust before a baseline exists
+        deviation = self._deviation(self._model, features)
+        if deviation <= self.MAX_NORMAL_DEVIATION:
+            return 1.0
+        return round(self.MAX_NORMAL_DEVIATION / deviation, 4)
+
+    @staticmethod
+    def _deviation(
+        model: preprocessing.StandardScaler, features: Dict[str, float]
+    ) -> float:
+        """Largest deviation of any metric, in standard deviations."""
+        if not all(math.isfinite(value) for value in features.values()):
+            return math.inf
+        largest = 0.0
+        for name, z_score in model.transform_one(features).items():
+            if model.vars[name] == 0:
+                # A constant metric has no spread, so any change is unexplained
+                if features[name] != model.means[name]:
+                    return math.inf
+                continue
+            largest = max(largest, abs(z_score))
+        return largest

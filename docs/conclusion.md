@@ -32,7 +32,7 @@ The packet-model simulation illustrates why encryption alone is not enough. In t
 
 These figures come from a synthetic model, not from a radio or a live network. They support one practical recommendation: enable and verify user-plane integrity protection wherever the deployment supports it.
 
-The device clearance demonstration shows the access flow on synthetic data. A trained agent obtains clearance with a signed token, the gateway rejects a tampered token, and the agent refuses to sign for anomalous telemetry.
+The device clearance demonstration shows the access flow on synthetic data. A trained agent obtains clearance with a signed token, the gateway rejects a tampered token, and the agent refuses to sign for anomalous telemetry. The gateway also rejects a validly signed token when the network observes an attack.
 
 ## Limits of this work
 
