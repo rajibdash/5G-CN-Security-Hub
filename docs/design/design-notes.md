@@ -159,7 +159,7 @@ When this draft is reviewed for possible README integration, include implementat
 
 ## Other repository design diagrams
 
-The complete design document (`docs/README.md`) contains additional views whose distinctions should be retained when implementing or expanding these notes:
+The complete design document ([Security Hub design](security-hub-design.md)) contains additional views whose distinctions should be retained when implementing or expanding these notes:
 
 | Existing design view | Design detail to retain |
 | --- | --- |
@@ -176,7 +176,7 @@ The proposed approach has three stages:
 2. **5G core signaling:** the device first receives only a quarantine slice. After its attestation is verified, the core updates its allowed slice to the production PS domain, as shown below.
 3. **Continuous integrity:** an MLOps pipeline keeps checking device integrity after access is granted.
 
-This flow is not implemented yet; the [status tracker](../status.md#not-done) follows it as N5 and N6. The existing [`run_simulation.py`](../../examples/run_simulation.py) example covers only signed device clearance, telemetry-based blocking, and rejection based on the network's own trust score.
+This flow is not implemented yet; the [status tracker](../status.md#not-done) follows it as N5 and N6. The existing [`run_clearance_demo.py`](../../examples/run_clearance_demo.py) example covers only signed device clearance, telemetry-based blocking, and rejection based on the network's own trust score.
 
 ```text
 
@@ -210,4 +210,4 @@ This flow is not implemented yet; the [status tracker](../status.md#not-done) fo
 
 ## Reference
 
-- [A Systematic Analysis of 5G Networks With a Focus on 5G Core Security](../../references/research/A_Systematic_Analysis_of_5G_Networks_With_a_Focus_.pdf)
+- [A Systematic Analysis of 5G Networks With a Focus on 5G Core Security](../../references/research/5g-core-security-systematic-analysis.pdf)

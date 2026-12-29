@@ -11,7 +11,7 @@ This guide covers installing, checking, and removing the Security Hub prototype 
 | Telemetry baseline training | `security-hub-train-baseline` | No |
 | Bit-flip packet simulation | `security-hub-run-ota` | No |
 | Simulation model training | `security-hub-train-ota-baseline` | No |
-| Device clearance demo (optional) | `examples/run_simulation.py` | Only during installation |
+| Device clearance demo (optional) | `examples/run_clearance_demo.py` | Only during installation |
 
 ## Requirements
 
@@ -42,9 +42,9 @@ The clearance demo downloads `cryptography`, `river`, and their dependencies fro
 Build from the root of the extracted package. The image needs the `packages/` folder, which a repository checkout does not have.
 
 ```sh
-docker build -f deploy/Dockerfile -t security-hub:0.1.0 .
+docker build -f deploy/Dockerfile -t security-hub:0.2.0 .
 docker run --rm --network none --read-only --cap-drop ALL \
-  -v security-hub-data:/data security-hub:0.1.0
+  -v security-hub-data:/data security-hub:0.2.0
 ```
 
 The container runs as an unprivileged user. Reports are kept in the `security-hub-data` volume. To run another tool, add its command after the image name. The image does not include the clearance demo.
@@ -72,7 +72,7 @@ The simulation prints one JSON result. With the included scenario, expect:
 
 - **Upgrade:** extract the new package into a new folder and install it there. Keep the old folder until the checks pass.
 - **Roll back:** activate the environment in the old folder.
-- **Remove:** save any reports you need, then delete the extracted folder. For containers, run `docker image rm security-hub:0.1.0` and `docker volume rm security-hub-data`. Removing the volume deletes its reports.
+- **Remove:** save any reports you need, then delete the extracted folder. For containers, run `docker image rm security-hub:0.2.0` and `docker volume rm security-hub-data`. Removing the volume deletes its reports.
 
 ## Before any production use
 

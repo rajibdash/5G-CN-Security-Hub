@@ -2,7 +2,7 @@
 
 """
 Author: Rajib Dash
-Description: Tests for the device clearance agent and gateway (legacy extra).
+Description: Tests for the device clearance agent and gateway (clearance extra).
 """
 
 import copy
@@ -16,12 +16,12 @@ try:
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec
 
-    from security_hub.agents.device_agent import RANSecurityAIAgent
-    from security_hub.gateway.core_gateway import FiveGCoreAIDomainGateway
+    from security_hub.clearance.device_agent import RANSecurityAIAgent
+    from security_hub.clearance.core_gateway import FiveGCoreAIDomainGateway
 except ModuleNotFoundError as error:
     if error.name not in {"cryptography", "river"}:
         raise
-    raise unittest.SkipTest("requires the optional legacy extra") from error
+    raise unittest.SkipTest("requires the optional clearance extra") from error
 
 ATTACK = {
     "rsrp_dbm": -52.0,
@@ -179,7 +179,7 @@ class ClearanceTests(unittest.TestCase):
         self.assertFalse(self.verify(first)[0])
 
         later = datetime.now(timezone.utc) + timedelta(seconds=60)
-        with patch("security_hub.gateway.core_gateway.datetime", wraps=datetime) as clock:
+        with patch("security_hub.clearance.core_gateway.datetime", wraps=datetime) as clock:
             clock.now.return_value = later
             self.assertFalse(self.verify(first)[0])
             self.assertTrue(self.verify(self.signed(timestamp=later.isoformat()))[0])

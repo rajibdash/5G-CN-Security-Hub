@@ -20,16 +20,17 @@ This page tracks what the repository has built, what is missing, and what is blo
 
 | ID | Item | Where |
 | --- | --- | --- |
-| D1 | Signed clearance tokens, with checks for registration, replay, age, signature, allowed slice, and trust | [core_gateway.py](../src/security_hub/gateway/core_gateway.py) |
-| D2 | Behavioral baseline that refuses corrupt and drifting samples | [behavior.py](../src/security_hub/agents/behavior.py) |
+| D1 | Signed clearance tokens, with checks for registration, replay, age, signature, allowed slice, and trust | [core_gateway.py](../src/security_hub/clearance/core_gateway.py) |
+| D2 | Behavioral baseline that refuses corrupt and drifting samples | [behavior.py](../src/security_hub/clearance/behavior.py) |
 | D3 | Deny-by-default authorization with an allowlist | [governance.py](../src/security_hub/agents/governance.py) |
 | D4 | Advisory plans and placement choices that can never be executed | [intent.py](../src/security_hub/agents/intent.py), [placement.py](../src/security_hub/agents/placement.py) |
 | D5 | Read-only telemetry request shapes | [translator.py](../src/security_hub/agents/translator.py) |
 | D6 | Anomaly scoring for one network function and comparison across several | [local_inference.py](../src/security_hub/agents/local_inference.py), [network_analysis.py](../src/security_hub/agents/network_analysis.py) |
 | D7 | Bit-flip packet simulation with three protection modes | [simulation/ota/](../src/security_hub/simulation/ota/) |
-| D8 | Validated anomaly model for simulation reports | [ota-simulation-anomaly-v1.json](../models/ota-simulation-anomaly-v1.json) |
+| D8 | Validated anomaly model for simulation reports | [ota-simulation-anomaly-v1.json](../src/security_hub/ml/pretrained/ota-simulation-anomaly-v1.json) |
 | D9 | Delivery ZIP, offline installer, and container image, all tested in CI | [Deployment guide](guides/deployment.md) |
-| D10 | Design documents, poster, and PDF edition | [Design document](README.md), [poster](poster.md) |
+| D10 | Design documents, poster, and PDF edition | [Design document](design/security-hub-design.md), [poster](poster.md) |
+| D11 | Security policy, dependency updates, and code scanning configured in the repository | [SECURITY.md](../SECURITY.md) |
 
 ## Partially done
 

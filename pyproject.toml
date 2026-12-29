@@ -1,18 +1,33 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "security-hub-ai"
-version = "0.1.0"
+version = "0.2.0"
 description = "Defensive, human-reviewed AI agents and anomaly detection for the 5G Security Hub design"
 readme = "README.md"
 authors = [{ name = "Rajib Dash" }]
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
+keywords = ["5g", "6g", "network-security", "zero-trust", "anomaly-detection"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Telecommunications Industry",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+]
 dependencies = []
 
 [project.optional-dependencies]
-legacy = ["cryptography>=43.0.0", "river>=0.21.2"]
+clearance = ["cryptography>=43.0.0", "river>=0.21.2"]
+
+[project.urls]
+Repository = "https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN"
+Changelog = "https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/blob/main/CHANGELOG.md"
+Security = "https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/security/policy"
 
 [project.scripts]
 security-hub-train-baseline = "security_hub.ml.train:main"
@@ -21,3 +36,6 @@ security-hub-run-ota = "security_hub.simulation.ota.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"security_hub.ml" = ["pretrained/*.json"]

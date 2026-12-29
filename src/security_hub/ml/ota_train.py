@@ -115,7 +115,7 @@ def main() -> None:
     parser.add_argument(
         "output",
         nargs="?",
-        default="models/ota-simulation-anomaly-v1.json",
+        default="artifacts/ota-simulation-anomaly-v1.json",
         help="destination JSON model artifact",
     )
     parser.add_argument("--seed", type=int, default=DATASET_SEED)

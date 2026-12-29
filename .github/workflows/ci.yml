@@ -25,16 +25,16 @@ jobs:
       - run: python -m compileall -q src tests scripts examples
       - run: python -m unittest discover -s tests -v
 
-  legacy:
+  clearance:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install '.[legacy]'
+      - run: python -m pip install '.[clearance]'
       - run: python -m unittest discover -s tests -v
-      - run: python examples/run_simulation.py
+      - run: python examples/run_clearance_demo.py
 
   delivery:
     runs-on: ubuntu-latest
@@ -59,6 +59,10 @@ jobs:
           python -m venv "$RUNNER_TEMP/source-venv"
           "$RUNNER_TEMP/source-venv/bin/python" -m pip install packages/*.tar.gz
           "$RUNNER_TEMP/source-venv/bin/security-hub-run-ota" examples/ota_packet_scenario.json --demo-context --no-pacing --output-dir source-artifacts > /dev/null
+          mkdir "$RUNNER_TEMP/sdist"
+          tar xzf packages/*.tar.gz -C "$RUNNER_TEMP/sdist" --strip-components=1
+          cd "$RUNNER_TEMP/sdist"
+          "$RUNNER_TEMP/source-venv/bin/python" -m unittest discover -s tests
       - name: Test the installer
         run: sh "$RUNNER_TEMP/delivery/deploy/install.sh" --with-clearance-demo "$RUNNER_TEMP/installer-venv"
       - name: Test the container image

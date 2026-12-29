@@ -15,9 +15,10 @@ This package is a runnable, defensive reference implementation of the AI-infusio
 ```text
 src/security_hub/
   agents/       governance, intent planning, placement, local inference, analysis, translation,
-                simulation report assessment, device clearance (legacy extra)
-  gateway/      core ingress gateway simulation (legacy extra)
-  ml/           fixed telemetry features, robust baseline detectors, training CLIs
+                simulation report assessment
+  clearance/    device agent, behavioral baseline, and core gateway (clearance extra)
+  ml/           fixed telemetry features, robust baseline detectors, training CLIs,
+                and the pretrained simulation model
   simulation/   isolated OTA packet-model simulation and its CLI
 tests/          unit and safety-boundary tests
 examples/       synthetic inputs and the device clearance demo
@@ -25,7 +26,7 @@ examples/       synthetic inputs and the device clearance demo
 
 ## Train and use a baseline
 
-Requires Python 3.10 or later. The baseline and OTA tools require no runtime third-party packages. The experimental `device_agent` and `core_gateway` modules require the optional `legacy` extra (`python -m pip install '.[legacy]'`).
+Requires Python 3.10 or later. The baseline and OTA tools require no runtime third-party packages. The experimental `security_hub.clearance` modules require the optional `clearance` extra (`python -m pip install '.[clearance]'`).
 
 ```sh
 python -m venv .venv
@@ -42,11 +43,11 @@ Training JSONL contains one object per event, with all six finite, non-negative 
 
 The detector uses per-feature medians and median absolute deviations (with an IQR/constant-feature fallback). Its score is the largest robust z-score; the default alert threshold is 3.5. This is a transparent baseline, not a calibrated threat classifier. Evaluate it against representative benign and labeled anomalous data before relying on alerts. Model files are JSON rather than executable pickle artifacts.
 
-Run tests with `python -m unittest discover -s tests`. Tests that need the `legacy` extra are skipped when it is not installed.
+Run tests with `python -m unittest discover -s tests`. Tests that need the `clearance` extra are skipped when it is not installed.
 
 ## Device clearance demo
 
-With the `legacy` extra installed, run `python examples/run_simulation.py`. It shows a trained edge agent obtaining clearance with a signed token, the gateway rejecting a tampered token, the agent refusing to sign for anomalous telemetry, and the gateway rejecting a validly signed token when the network observes an attack. An agent with fewer than 20 benign training samples never requests clearance.
+With the `clearance` extra installed, run `python examples/run_clearance_demo.py`. It shows a trained edge agent obtaining clearance with a signed token, the gateway rejecting a tampered token, the agent refusing to sign for anomalous telemetry, and the gateway rejecting a validly signed token when the network observes an attack. An agent with fewer than 20 benign training samples never requests clearance.
 
 The gateway limits each device to the slices it was registered for. It also requires the network's own trust score, because a compromised device can sign any score about itself; the lower of the two scores decides. In the demo, both scores use the same synthetic samples. A real deployment must measure the network score independently.
 
@@ -66,9 +67,9 @@ This map covers the current components. The [status tracker](../status.md) lists
 | `CapabilityTranslatorAgent` | Map approved read-only monitoring capabilities to fixed request schemas. |
 | `RobustBaselineDetector` | Train, persist, load, and score the ML baseline without unsafe pickle loading. |
 | `OtaSimulationAnalysisAgent` | Assess a completed simulation report with the validated model. |
-| `BehavioralBaseline` (legacy extra) | Learn normal device telemetry, refuse corrupt or drifting samples, and score trust. |
-| `RANSecurityAIAgent` (legacy extra) | Sign a clearance token only when the device's own trust score is high enough. |
-| `FiveGCoreAIDomainGateway` (legacy extra) | Check clearance tokens, allowed slices, and both trust scores. |
+| `BehavioralBaseline` (clearance extra) | Learn normal device telemetry, refuse corrupt or drifting samples, and score trust. |
+| `RANSecurityAIAgent` (clearance extra) | Sign a clearance token only when the device's own trust score is high enough. |
+| `FiveGCoreAIDomainGateway` (clearance extra) | Check clearance tokens, allowed slices, and both trust scores. |
 
 Use the model lifecycle and NF authority rules in the design note: an inference result is only an input for the responsible NF/operator, which retains decision and execution authority.
 
@@ -84,8 +85,15 @@ are explicitly unsupported.
 Run the synthetic scenario and write only lab artifacts under `artifacts/`:
 
 ```sh
-python -m security_hub.ml.ota_train models/ota-simulation-anomaly-v1.json
 security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing
+```
+
+The command uses the model that ships inside the package, so it works from any
+folder. Pass `--model` to use another one. To reproduce the committed model from
+a repository checkout, run:
+
+```sh
+python -m security_hub.ml.ota_train src/security_hub/ml/pretrained/ota-simulation-anomaly-v1.json
 ```
 
 The committed model is trained from 320 deterministic nominal rows and has a

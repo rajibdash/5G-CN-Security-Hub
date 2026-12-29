@@ -20,7 +20,7 @@ execution, reporting, and implementation gates.
 ## 1. Source evidence and what this design adds
 
 Source: *Bit-Flipping Attack Exploration and Countermeasure in 5G Network*, arXiv:2511.04882v1, 6 November 2025.
-The [repository PDF](../../references/research/Bit-Flipping_Attack_Exploration_and_Countermeasure.pdf) is reviewed at commit 
+The [repository PDF](../../references/research/5g-bit-flipping-attack.pdf) is reviewed at commit 
 `81fe413f1e5e4c3fae4dcfd160c6628cc3598f8b`, blob `bafcf89924fe1ed61e9b584d1c26662a1610e8e2`.
 
 The paper assumes an adversary can intercept a physical-layer signal, reconstruct
@@ -971,7 +971,7 @@ silently to a packet model.
 
 ## References and implementation targets
 
-- Reviewed paper: [Bit-Flipping Attack Exploration and Countermeasure in 5G Network](../../references/research/Bit-Flipping_Attack_Exploration_and_Countermeasure.pdf),
+- Reviewed paper: [Bit-Flipping Attack Exploration and Countermeasure in 5G Network](../../references/research/5g-bit-flipping-attack.pdf),
   Sections II-VI and Algorithm 1, at the source revision in Section 1.
 - Existing project context: [Security Hub implementation design notes](design-notes.md),
   particularly placement, runtime components, and data handling.
@@ -1003,7 +1003,7 @@ gates remain the required implementation targets for a separately pinned stack
 and radio fixture.
 
 The committed model artifact is
-`models/ota-simulation-anomaly-v1.json`. It is a dependency-free robust-z
+`src/security_hub/ml/pretrained/ota-simulation-anomaly-v1.json`. It is a dependency-free robust-z
 baseline trained on 320 deterministic synthetic nominal runs and validated on
 240 held-out rows (120 nominal and 120 review cases). The recorded held-out
 result is recall `1.0` and false-positive rate `0.0`, within the configured
@@ -1016,7 +1016,7 @@ The model is specific to aggregate synthetic `packet_model` outcomes. It is
 not trained on production traffic, does not identify attackers, does not prove
 cryptographic security, and must not drive admission, quarantine, or network
 policy. Reproduce the committed artifact with
-`python -m security_hub.ml.ota_train models/ota-simulation-anomaly-v1.json`.
+`python -m security_hub.ml.ota_train src/security_hub/ml/pretrained/ota-simulation-anomaly-v1.json`.
 Run the isolated example with
 `security-hub-run-ota examples/ota_packet_scenario.json --demo-context
 --no-pacing`; the demo context is deliberately marked as a non-secret arithmetic

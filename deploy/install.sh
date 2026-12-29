@@ -49,7 +49,7 @@ set -- packages/*.whl
 if [ "$demo" = yes ]; then
     # Prebuilt wheels only, so that no compiler is needed.
     "$target/bin/python" -m pip install --quiet --disable-pip-version-check \
-        --only-binary :all: "$1[legacy]"
+        --only-binary :all: "$1[clearance]"
 fi
 
 echo "4/4 Running smoke tests"
@@ -68,6 +68,6 @@ with open(sys.argv[1], encoding="utf-8") as stream:
 if result["state"] != "COMPLETED" or result["advisory_assessment"]["executable"]:
     sys.exit("ERROR: the smoke test returned an unexpected result")
 PY
-[ "$demo" = no ] || "$target/bin/python" examples/run_simulation.py >/dev/null
+[ "$demo" = no ] || "$target/bin/python" examples/run_clearance_demo.py >/dev/null
 
 echo "Installed. Activate with: . \"$target/bin/activate\""

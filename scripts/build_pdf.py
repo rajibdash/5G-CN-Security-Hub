@@ -79,7 +79,7 @@ PARTS = (
     Part(
         "Part 3",
         "Security Hub Design for 5G Core Networks",
-        "docs/README.md",
+        "docs/design/security-hub-design.md",
         "The main design. It covers recommended technologies, layered controls, the 5G "
         "SA, EPC, and EN-DC network flows, zero-trust access, cyberphysical security, "
         "and a review of 5G control-plane and user-plane vulnerabilities.",

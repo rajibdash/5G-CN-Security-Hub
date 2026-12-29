@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 
 from security_hub.agents.ota_simulation import OtaSimulationAnalysisAgent
-from security_hub.ml.ota_detector import OtaSimulationDetector
+from security_hub.ml.ota_detector import PRETRAINED_MODEL, OtaSimulationDetector
 from security_hub.simulation.ota.adapters import PrivateContext
 from security_hub.simulation.ota.config import load_scenario_json
 from security_hub.simulation.ota.reporting import (
@@ -41,8 +41,8 @@ def main() -> None:
     )
     parser.add_argument(
         "--model",
-        default="models/ota-simulation-anomaly-v1.json",
-        help="validated OTA simulation model artifact",
+        default=str(PRETRAINED_MODEL),
+        help="validated OTA simulation model artifact (default: the packaged model)",
     )
     parser.add_argument(
         "--no-pacing",

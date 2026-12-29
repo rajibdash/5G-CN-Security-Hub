@@ -25,6 +25,7 @@ OTA_FEATURE_NAMES = (
     "delivery_timeout_rate",
     "unresolved_rate",
 )
+PRETRAINED_MODEL = Path(__file__).parent / "pretrained" / "ota-simulation-anomaly-v1.json"
 
 
 @dataclass(frozen=True)

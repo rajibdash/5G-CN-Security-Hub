@@ -2,7 +2,7 @@
 
 ## Purpose and status
 
-This design note translates the supplied **6G Core AI Infusion: Coexistence of AI within Network Functions and a Separate AI Subsystem** presentation into a core-network-oriented architecture and operating model. It covers the presentation's seven sections, common capabilities, diagrams, tables, recommendations, cited contribution records, and acronyms. The source PDF is in [`references/industry/6G Core AI Infusion.pdf`](../../references/industry/6G%20Core%20AI%20Infusion.pdf).
+This design note translates the supplied **6G Core AI Infusion: Coexistence of AI within Network Functions and a Separate AI Subsystem** presentation into a core-network-oriented architecture and operating model. It covers the presentation's seven sections, common capabilities, diagrams, tables, recommendations, cited contribution records, and acronyms. The source PDF is in [`references/industry/6g-core-ai-infusion.pdf`](../../references/industry/6g-core-ai-infusion.pdf).
 
 **Status and scope.** The source is a proposal for discussion of Key Issue (KI) 18 in the 3GPP Release 20 6G System architecture study, not a normative 3GPP specification. Solution Variants (SVs) 18.1 and 18.3 are the study's integrated and separate-domain arrangements. A sidecar is an implementation choice proposed in the presentation, not an entity defined by the study. The diagrams below retain the source's generic terms—such as *connectivity NF*—rather than assigning unsubstantiated standardized NF names or inventing interfaces. The source describes an AI domain logically within the overall 6G Core while separate from its packet-switched (PS) domain.
 

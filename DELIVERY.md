@@ -11,10 +11,11 @@ See `docs/guides/ai-agents.md` for the integration and safety boundaries.
 
 - `packages/`: Python wheel and source distribution.
 - `deploy/`: installer and container recipe; see `docs/guides/deployment.md`.
-- `examples/` and `models/`: synthetic input and the validated simulation model.
-- `docs/` and `README.md`: design and usage documentation. Start with `docs/poster.md`
-  for a visual summary.
+- `examples/`: synthetic input and the device clearance demo.
+- `docs/` and `README.md`: design and usage documentation. Start with `docs/README.md`.
+- `CHANGELOG.md`: changes in each version, including moved files.
 - `BUILD_INFO.json`: package version and source commit.
+- `SECURITY.md`: how to report a vulnerability.
 - `LICENSE`: project license; `SHA256SUMS`: checksums of the other files.
 
 Third-party reference PDFs are not included. Links to `references/` in the
@@ -41,10 +42,10 @@ security-hub-train-baseline examples/normal_telemetry.jsonl baseline-model.json
 security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing
 ```
 
-The simulation writes local artifacts under `artifacts/ota`. The included
-model and fixed demo keys are for the synthetic packet model only. The wheel
+The simulation writes local artifacts under `artifacts/ota`. The model
+inside the wheel and the fixed demo keys are for the synthetic packet model only. The wheel
 has no mandatory third-party runtime dependencies. The separate experimental
-device agent and gateway modules require the optional `legacy` extra and
+device agent and gateway modules require the optional `clearance` extra and
 network access to install its dependencies; they are not production security
 controls.
 

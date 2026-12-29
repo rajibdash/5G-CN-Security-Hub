@@ -8,6 +8,7 @@ Description: End-to-end tests of the OTA simulation command line.
 import contextlib
 import io
 import json
+import os
 import tempfile
 from pathlib import Path
 from unittest import TestCase
@@ -30,11 +31,16 @@ def run_cli(*, attack: dict, protection: str, deadline_ms: float = 100) -> dict:
         argv = [
             "security-hub-run-ota", str(path), "--demo-context", "--no-pacing",
             "--output-dir", directory,
-            "--model", str(ROOT / "models" / "ota-simulation-anomaly-v1.json"),
         ]
         output = io.StringIO()
-        with patch("sys.argv", argv), contextlib.redirect_stdout(output):
-            main()
+        # Run from another folder: the default model must not depend on it.
+        start = os.getcwd()
+        os.chdir(directory)
+        try:
+            with patch("sys.argv", argv), contextlib.redirect_stdout(output):
+                main()
+        finally:
+            os.chdir(start)
     return json.loads(output.getvalue())
 
 

@@ -1,0 +1,5 @@
+# Everything the tests need, so that they also run from the source archive.
+include CHANGELOG.md DELIVERY.md SECURITY.md
+graft examples
+graft tests
+global-exclude *.py[cod] __pycache__

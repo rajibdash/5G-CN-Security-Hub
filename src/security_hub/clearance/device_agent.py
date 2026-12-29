@@ -14,7 +14,7 @@ from typing import Dict, Tuple
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from security_hub.agents.behavior import BehavioralBaseline
+from security_hub.clearance.behavior import BehavioralBaseline
 
 
 class RANSecurityAIAgent:

@@ -2,7 +2,7 @@
 
 <p align="center"><strong>Check every device and AI agent before it reaches the core, and leave the network in control of its own decisions.</strong></p>
 
-<p align="center">Rajib Dash · Research prototype · <a href="https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN">Repository</a> · <a href="README.md">Full design document</a></p>
+<p align="center">Rajib Dash · Research prototype · <a href="https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN">Repository</a> · <a href="design/security-hub-design.md">Full design document</a></p>
 
 <p align="center"><a href="poster.svg"><img src="poster.svg" width="900" alt="Project poster. The Security Hub sits beside the 5G Core, outside the user-data path. A proposed 6G AI domain sits next to the core's PS domain. A device is cleared in five steps. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
 
@@ -138,7 +138,7 @@ flowchart TB
 | 10 | AI handlers to OSS/BSS | Exchanges with operations and business support systems | A |
 | H | Security Hub to AI gateway | Admission input. **This is the project's own proposal** and is in neither source. | None |
 
-**Sources:** A is Ericsson's [AI domain architecture paper](<../references/industry/Architecture of the AI domain in the 6G core network.pdf>). B is the [6G Core AI Infusion presentation](<../references/industry/6G Core AI Infusion.pdf>). Both are proposals to an ongoing 3GPP study, so names and interfaces may change. The other reference PDFs do not describe an AI domain.
+**Sources:** A is Ericsson's [AI domain architecture paper](../references/industry/ericsson-6g-ai-domain-architecture.pdf). B is the [6G Core AI Infusion presentation](../references/industry/6g-core-ai-infusion.pdf). Both are proposals to an ongoing 3GPP study, so names and interfaces may change. The other reference PDFs do not describe an AI domain.
 
 Compute and sensing resources can also support the AI domain. Source A shows them connected through the PS domain.
 
@@ -265,7 +265,7 @@ The model uses synthetic packets and stand-in cryptography, with one run of 100 
 
 ## 7. Which threats come first
 
-These priorities come from the published 5G vulnerability survey reviewed in the [design document](README.md#5g-control--and-user-plane-vulnerability-review). Each operator should score them again for its own network.
+These priorities come from the published 5G vulnerability survey reviewed in the [design document](design/security-hub-design.md#5g-control--and-user-plane-vulnerability-review). Each operator should score them again for its own network.
 
 | Priority | Threat | Main defenses |
 | --- | --- | --- |
@@ -322,11 +322,11 @@ Run from a repository checkout with Python 3.10 or later. If you have the delive
 ```sh
 python -m venv .venv
 . .venv/bin/activate
-python -m pip install -e '.[legacy]'
-python examples/run_simulation.py
+python -m pip install -e '.[clearance]'
+python examples/run_clearance_demo.py
 security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing
 ```
 
 The first demo shows device clearance, and the second runs the encryption-only simulation. For the other rows in section 6, copy the scenario file and set `protection.mode` to `cipher_shuffle` or `cipher_nia`.
 
-<p align="center"><a href="README.md">Design document</a> · <a href="guides/ai-agents.md">AI agents guide</a> · <a href="guides/deployment.md">Deployment guide</a> · <a href="reference-synthesis.md">Sources</a> · <a href="../LICENSE">GPLv3</a></p>
+<p align="center"><a href="design/security-hub-design.md">Design document</a> · <a href="guides/ai-agents.md">AI agents guide</a> · <a href="guides/deployment.md">Deployment guide</a> · <a href="reference-synthesis.md">Sources</a> · <a href="../LICENSE">GPLv3</a></p>

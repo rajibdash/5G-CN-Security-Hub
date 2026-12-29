@@ -1,0 +1,43 @@
+<h1 align="center">Security policy</h1>
+
+This project is a research prototype. It is not a production security product, so do not use it to protect a live network.
+
+## Supported versions
+
+Security fixes go to the `main` branch only. Earlier versions and delivery packages are not updated.
+
+## Report a vulnerability
+
+**Do not open a public issue, discussion, or pull request for a vulnerability.**
+
+Report it privately through [GitHub's vulnerability form](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/security/advisories/new). If the form is not available, open an issue that asks for a private contact and leaves out all technical details.
+
+Please include:
+
+- the affected file, command, or version;
+- the steps to reproduce the problem, using synthetic data only;
+- what an attacker could gain.
+
+Never send subscriber data, real keys, credentials, or live network telemetry.
+
+One person maintains this project, so there is no guaranteed response time. Please allow time for a fix before you publish details.
+
+## What counts as a vulnerability
+
+| In scope | Example |
+| --- | --- |
+| Device clearance | A tampered, replayed, or expired token is accepted |
+| Agents | A request outside the allowlist is approved, or a plan becomes executable |
+| Command-line tools | A crafted input file writes outside the output folder or runs code |
+| Delivery package | The installer or container does something the deployment guide does not describe |
+| Design documents | A recommended control would weaken a real network |
+
+These are known limits, not vulnerabilities:
+
+- `--demo-context` uses fixed, public keys.
+- The packet simulation uses stand-in cryptography.
+- A gateway restart clears the list of used tokens.
+
+The [status tracker](docs/status.md#limitations) lists the other limits.
+
+Report flaws in 3GPP specifications or vendor equipment to their owners, not here.
