@@ -2,7 +2,7 @@
 # Description: Container image for the isolated Security Hub command-line tools.
 # Build from the root of an extracted delivery package:
 #   docker build -f deploy/Dockerfile -t security-hub:0.2.0 .
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 WORKDIR /app
 COPY packages/*.whl /tmp/packages/
