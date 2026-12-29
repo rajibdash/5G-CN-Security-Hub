@@ -383,6 +383,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── README.md                                               # Documentation index
 │   ├── conclusion.md                                           # Conclusions and next steps
 │   ├── poster.md                                               # One-page visual summary
+│   ├── poster.jpg                                              # Poster image as JPEG, for sharing
 │   ├── poster.svg                                              # Poster image shown in poster.md
 │   ├── pypi.md                                                 # Project page shown on PyPI
 │   ├── reference-synthesis.md                                  # Summary of the reference material

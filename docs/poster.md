@@ -6,7 +6,7 @@
 
 <p align="center"><a href="poster.svg"><img src="poster.svg" width="900" alt="Project poster. The Security Hub advises the 5G core and stays outside the user-data path. Devices connect over a ground cell or a satellite. A device starts in quarantine, shows evidence, and reaches production when every check passes; it loses access when trust drops. Another diagram shows the ten connections of a proposed 6G AI domain. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
 
-<p align="center"><em>Select the poster to open it at full size. The sections below give the details.</em></p>
+<p align="center"><em>Select the poster to open it at full size. It is also available <a href="poster.jpg">as a JPEG</a>. The sections below give the details.</em></p>
 
 | 49 of 100 | 0 of 100 | 0 |
 | :---: | :---: | :---: |
