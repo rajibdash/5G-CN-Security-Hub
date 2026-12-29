@@ -47,6 +47,7 @@ class Part:
     source: str
     summary: str
     sections: tuple[str, ...] = ()  # Level-two headings to print; empty means all
+    image: str = ""  # SVG file to print below the part opener
 
     @property
     def number(self) -> str:
@@ -60,6 +61,14 @@ class Part:
 PARTS = (
     Part(
         "Part 1",
+        "Project Poster",
+        "docs/poster.md",
+        "A visual summary of the whole project: the problem, the architecture, how a "
+        "device gets access, the simulation results, and what exists today.",
+        image="docs/poster.svg",
+    ),
+    Part(
+        "Part 2",
         "Overview and Background",
         "README.md",
         "Explains why a Security Hub is needed: operational resilience, AI-related "
@@ -68,7 +77,7 @@ PARTS = (
         ("Overview", "Background", "Mission-Critical Standards"),
     ),
     Part(
-        "Part 2",
+        "Part 3",
         "Security Hub Design for 5G Core Networks",
         "docs/README.md",
         "The main design. It covers recommended technologies, layered controls, the 5G "
@@ -76,7 +85,7 @@ PARTS = (
         "and a review of 5G control-plane and user-plane vulnerabilities.",
     ),
     Part(
-        "Part 3",
+        "Part 4",
         "Implementation Design Notes",
         "docs/design/design-notes.md",
         "Turns the design into components. It describes where the Hub sits, how it "
@@ -84,7 +93,7 @@ PARTS = (
         "untrusted device is held in a quarantine slice.",
     ),
     Part(
-        "Part 4",
+        "Part 5",
         "Agentic AI Identity and Access Management",
         "docs/design/agentic-ai-identity-framework.md",
         "Shows how AI agents receive verifiable identities, narrow and short-lived "
@@ -92,7 +101,7 @@ PARTS = (
         "these controls around a 5G core.",
     ),
     Part(
-        "Part 5",
+        "Part 6",
         "6G Access-Stratum Security",
         "docs/design/6g-access-stratum-security.md",
         "Looks ahead to 6G radio security: 256-bit algorithms, authenticated "
@@ -100,7 +109,7 @@ PARTS = (
         "against false base stations, and key separation.",
     ),
     Part(
-        "Part 6",
+        "Part 7",
         "AI Infusion in the 6G Core",
         "docs/design/6g-core-ai-infusion.md",
         "Compares AI placed inside network functions with a separate AI subsystem, and "
@@ -108,7 +117,7 @@ PARTS = (
         "authority over network actions.",
     ),
     Part(
-        "Part 7",
+        "Part 8",
         "OTA Bit-Flip Simulation Design",
         "docs/design/ota-bit-flip-simulation-design.md",
         "Specifies a safe, isolated simulation of bit-flipping attacks on encrypted 5G "
@@ -116,14 +125,21 @@ PARTS = (
         "status of the current implementation.",
     ),
     Part(
-        "Part 8",
+        "Part 9",
         "AI Agents and ML Baseline Guide",
         "docs/guides/ai-agents.md",
         "A practical guide to the prototype code: safety boundaries, components, "
         "training the baseline model, and running the demonstrations.",
     ),
     Part(
-        "Part 9",
+        "Part 10",
+        "Deployment Guide",
+        "docs/guides/deployment.md",
+        "Explains how to install the prototype directly or in a container, check that "
+        "it works, operate it safely in a lab, and remove it.",
+    ),
+    Part(
+        "Part 11",
         "Conclusion",
         "docs/conclusion.md",
         "Summarizes what the design establishes, what the prototype shows, the limits "
@@ -167,13 +183,14 @@ h2 { font-size: 15pt; margin-top: 8mm; } h3 { font-size: 12pt; } h4, h5 { font-s
 p, li { orphans: 3; widows: 3; } a { color: #14599c; text-decoration: none; overflow-wrap: anywhere; }
 table { border-collapse: collapse; width: 100%; font-size: 8.5pt; margin: 4mm 0; }
 th, td { border: 1px solid #c3ccd6; padding: 1.2mm 2mm; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
-th { background: #e8eef5; } thead { display: table-header-group; } tr { break-inside: avoid; }
+th { background: #e8eef5; overflow-wrap: break-word; } thead { display: table-header-group; } tr { break-inside: avoid; }
 code { font: 8.5pt Menlo, Consolas, monospace; background: #f1f4f7; overflow-wrap: anywhere; }
 pre { background: #f6f8fa; border: 1px solid #d6dde5; padding: 3mm; font: 7.6pt/1.4 Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 pre code { font: inherit; background: none; } pre.diagram-text { font-size: 6.6pt; white-space: pre; break-inside: avoid; }
 blockquote { margin: 3mm 0; padding: 1mm 4mm; border-left: 3px solid #9db4cc; color: #44566a; }
 figure { margin: 5mm 0; text-align: center; break-inside: avoid; }
 figure svg { max-width: 100% !important; height: auto; max-height: 205mm; }
+figure.poster svg { width: 145mm; max-height: none; }
 figure .messageText { paint-order: stroke; stroke: #fff !important; stroke-width: 5px !important; }
 p:has(+ figure) { break-after: avoid; }
 figcaption { font-size: 8.5pt; color: #44566a; margin-top: 2mm; }
@@ -186,7 +203,7 @@ figcaption { font-size: 8.5pt; color: #44566a; margin-top: 2mm; }
 .toc .part { font-weight: bold; color: #12395f; margin-top: 3.5mm; break-after: avoid; }
 .diagrams .part { margin-top: 2mm; } .diagrams a { line-height: 1.35; }
 .toc .l2 { padding-left: 6mm; font-size: 9.5pt; } .toc .l3 { padding-left: 14mm; font-size: 8.5pt; color: #44566a; }
-.guide { font-size: 8pt; line-height: 1.35; } .guide td, .guide th { padding: 1.1mm 2mm; }
+.guide { font-size: 7.8pt; line-height: 1.3; } .guide td, .guide th { padding: 0.8mm 2mm; }
 td.page { text-align: right; white-space: nowrap; }
 """
 
@@ -380,6 +397,10 @@ def render_part(
         f"<h1>{html.escape(part.title)}</h1><p>{html.escape(part.summary)}</p>"
         f'<p class="source">Source: <code>{part.source}</code></p></div>'
     )
+    if part.image:
+        # Inline SVG keeps the text sharp and searchable in the PDF.
+        image = (ROOT / part.image).read_text(encoding="utf-8")
+        opener += f'<figure class="poster">{image}</figure>'
     article = (
         f'<article id="{part.anchor}" style="page: {part.anchor}">{opener}{body}</article>'
     )
