@@ -53,7 +53,7 @@ The lab versions below use default limits that this project chose. The open ques
 | N3 | [Audit log](../src/security_hub/hub/audit.py) | Detects changed, reordered, or inserted records | Protected storage, retention, and SIEM export (Q6). Records cut from the end are noticed only by comparing with a saved copy of the last hash. |
 | N5 | [Quarantine flow](../src/security_hub/hub/quarantine.py) | Holds, clears, returns, blocks, and releases devices | The 3GPP procedure that changes the slice (Q4), and real attestation (Q3) |
 | N6 | [On-device agent access to the PS domain](../src/security_hub/hub/on_device.py) | A bootstrap agent keeps other agents locked until the device is cleared, and the network checks again | The real socket filter: an eBPF program written in C, tested on a target device (Q3) |
-| N7 | [Agent grants](../src/security_hub/agents/grants.py) | Short-lived grants that can only be narrowed when delegated | Asymmetric keys and managed issuers (Q7) |
+| N7 | [Agent grants](../src/security_hub/agents/grants.py) | Short-lived grants that can only be narrowed when delegated, at most four times | Asymmetric keys and managed issuers (Q7) |
 | N8 | Agent revocation | Revoking a grant also stops everything delegated from it | Discovery, sessions across protocols, and shared revocation (Q7) |
 
 ## Not done

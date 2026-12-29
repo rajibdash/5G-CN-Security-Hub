@@ -92,6 +92,23 @@ class CommandTests(TestCase):
         self.assert_refused(cli, SCENARIO)
         self.assert_refused(cli, SCENARIO, "--demo-context", "--run-id", "../x")
 
+    def test_unusual_events_are_scored_or_refused_clearly(self) -> None:
+        self.run_command(train, NORMAL, "model.json")
+        event = json.loads(Path(NORMAL).read_text().splitlines()[0])
+        for change, expected in (({"event_id": ["x"]}, "line-1"), ({"event_id": None}, "line-1")):
+            Path("event.jsonl").write_text(json.dumps({**event, **change}) + "\n\n")
+            _, output, _ = self.run_command(score, "model.json", "event.jsonl")
+            self.assertEqual(json.loads(output)["event_id"], expected)
+        for value in (10**400, -1, True, None, "5"):
+            metrics = {**event["metrics"], "latency_ms": value}
+            Path("event.jsonl").write_text(json.dumps({"metrics": metrics}))
+            self.assert_refused(score, "model.json", "event.jsonl")
+
+    def test_an_interrupt_ends_with_one_line(self) -> None:
+        with patch.object(train, "load_jsonl", side_effect=KeyboardInterrupt):
+            status, _, errors = self.run_command(train, NORMAL, "model.json")
+        self.assertEqual((status, errors), (130, "error: interrupted\n"))
+
     def test_an_existing_report_is_never_replaced(self) -> None:
         self.assertEqual(self.simulate("--run-id", "same")[0], 0)
         before = Path("out/same.json").read_bytes()

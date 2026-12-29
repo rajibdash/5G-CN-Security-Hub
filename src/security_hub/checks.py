@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+
+"""
+Author: Rajib Dash
+Description: Shared checks for numbers and names that come from outside.
+"""
+
+import math
+import unicodedata
+
+MAXIMUM_NAME_LENGTH = 256
+
+
+def is_number(value: object) -> bool:
+    """True for a finite int or float, but not for bool or an int beyond float range."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def is_name(value: object) -> bool:
+    """True for text that identifies one thing without ambiguity.
+
+    Control characters, surrounding spaces, and decomposed Unicode are refused,
+    because they let two different names look the same in a log.
+    """
+    return (
+        isinstance(value, str)
+        and 0 < len(value) <= MAXIMUM_NAME_LENGTH
+        and value.isprintable()
+        and value == value.strip()
+        and unicodedata.is_normalized("NFC", value)
+    )
+
+
+def require_name(value: object, label: str) -> str:
+    if not is_name(value):
+        raise ValueError(
+            f"{label} must be 1-{MAXIMUM_NAME_LENGTH} printable characters "
+            "without surrounding spaces"
+        )
+    return value

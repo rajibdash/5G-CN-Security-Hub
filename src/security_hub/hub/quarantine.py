@@ -15,6 +15,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 
+from security_hub.checks import is_number, require_name
+
 from .audit import AuditLog
 from .policy import AccessContext, AccessDecision, AccessOutcome, AccessPolicy
 
@@ -62,17 +64,28 @@ class QuarantineController:
         *,
         maximum_failures: int = 3,
         maximum_quarantine_s: float = 300.0,
+        maximum_devices: int = 10_000,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        if maximum_failures < 1 or maximum_quarantine_s <= 0:
+        if (
+            maximum_failures < 1
+            or maximum_devices < 1
+            or not is_number(maximum_quarantine_s)
+            or maximum_quarantine_s <= 0
+        ):
             raise ValueError("quarantine limits must be positive")
         self._policy = policy
         self._audit = audit
         self._maximum_failures = maximum_failures
         self._maximum_quarantine_s = maximum_quarantine_s
+        self._maximum_devices = maximum_devices
         self._clock = clock
         self._devices: dict[str, _Device] = {}
         self._lock = threading.RLock()
+
+    def hold(self) -> threading.RLock:
+        """Lock every device state, so that a decision can depend on it."""
+        return self._lock
 
     def state(self, device_id: str) -> DeviceState:
         return self._get(device_id).state
@@ -80,10 +93,11 @@ class QuarantineController:
     @_locked
     def admit(self, device_id: str) -> str:
         """Place a new device in quarantine and return the nonce for its evidence."""
-        if not isinstance(device_id, str) or not device_id.strip():
-            raise ValueError("device_id must be non-empty")
+        require_name(device_id, "device_id")
         if device_id in self._devices:
             raise ValueError("device is already known")
+        if len(self._devices) >= self._maximum_devices:
+            raise ValueError("the controller cannot hold more devices")
         return self._quarantine(device_id, "admitted", "new_device")
 
     @_locked
@@ -96,7 +110,8 @@ class QuarantineController:
             raise ValueError("the evidence belongs to another device")
         if device.state is not DeviceState.QUARANTINED:
             return self._refuse(device_id, f"device_{device.state.value}")
-        if self._clock() - device.entered_at > self._maximum_quarantine_s:
+        # A clock that ran backwards cannot show that the time limit was kept
+        if not 0 <= self._clock() - device.entered_at <= self._maximum_quarantine_s:
             device.state = DeviceState.BLOCKED
             return self._refuse(device_id, "quarantine_time_exceeded")
         expected, device.nonce = device.nonce, secrets.token_hex(16)
@@ -141,8 +156,7 @@ class QuarantineController:
     @_locked
     def release(self, device_id: str, operator: str) -> str:
         """Return a blocked device to quarantine, never straight to production."""
-        if not isinstance(operator, str) or not operator.strip():
-            raise ValueError("an operator identity is required")
+        require_name(operator, "operator")
         if self._get(device_id).state is not DeviceState.BLOCKED:
             raise ValueError("only a blocked device can be released")
         return self._quarantine(device_id, "released", f"operator:{operator}")

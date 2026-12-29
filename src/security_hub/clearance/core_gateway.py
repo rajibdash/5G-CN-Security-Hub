@@ -11,13 +11,14 @@ allowed slices, and enforces minimum AI trust scores.
 
 from datetime import datetime, timezone
 import json
-import math
 import threading
 from typing import Dict, FrozenSet, Iterable, Mapping, Tuple
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+
+from security_hub.checks import is_name, is_number, require_name
 
 
 # TODO: P2 - Take ``observed_trust`` from an independent network monitor.
@@ -52,10 +53,9 @@ class FiveGCoreAIDomainGateway:
         if isinstance(allowed_slices, str):
             raise ValueError("allowed_slices must be a collection of slice names")
         slices = frozenset(allowed_slices)
-        if not slices or not all(isinstance(s, str) and s.strip() for s in slices):
-            raise ValueError("allowed_slices needs at least one non-empty name")
-        if not isinstance(device_id, str) or not device_id.strip():
-            raise ValueError("device_id must be non-empty")
+        if not slices or not all(is_name(item) for item in slices):
+            raise ValueError("allowed_slices needs at least one valid name")
+        require_name(device_id, "device_id")
         public_key = serialization.load_pem_public_key(public_key_pem)
         if not isinstance(public_key, ec.EllipticCurvePublicKey) or not isinstance(
             public_key.curve, ec.SECP256R1
@@ -187,9 +187,4 @@ class FiveGCoreAIDomainGateway:
 
 
 def _is_trust_score(value: object) -> bool:
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-        and 0.0 <= value <= 1.0
-    )
+    return is_number(value) and 0.0 <= value <= 1.0

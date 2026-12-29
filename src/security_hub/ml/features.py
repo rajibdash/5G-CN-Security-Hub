@@ -6,7 +6,8 @@ Description: Fixed telemetry feature names and validation.
 """
 
 from collections.abc import Mapping
-from math import isfinite
+
+from security_hub.checks import is_number
 
 FEATURE_NAMES = (
     "request_rate_per_s",
@@ -37,10 +38,8 @@ def extract_features(metrics: Mapping[str, float]) -> dict[str, float]:
     values: dict[str, float] = {}
     for name in FEATURE_NAMES:
         value = metrics[name]
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError(f"metric {name!r} must be numeric")
-        if not isfinite(value) or value < 0:
-            raise ValueError(f"metric {name!r} must be finite and non-negative")
+        if not is_number(value) or value < 0:
+            raise ValueError(f"metric {name!r} must be a finite, non-negative number")
         values[name] = float(value)
     if values["error_rate"] > 1:
         raise ValueError("error_rate must be between 0 and 1")

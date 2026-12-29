@@ -23,6 +23,11 @@
 - Training on a metric that never changed made any later change an alert.
 - Bad input files and arguments crashed the commands with a traceback. They now print one line and exit with status 2.
 - Reusing a run name replaced the earlier report.
+- An agent could still be connected if its device was blocked while the decision was being made.
+- JSON files with a repeated key were accepted, and the last value won silently.
+- One key could be used for every role, and grants could be delegated without limit.
+- A clock that ran backwards could extend the quarantine time or bring a revoked grant back.
+- Names could contain control characters or look-alike Unicode forms.
 
 ### Added
 

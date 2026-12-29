@@ -45,12 +45,14 @@ def build_hash() -> str:
 def validate_run_id(run_id: str) -> str:
     """Run identifiers become file names, so they must not contain path parts."""
     if not isinstance(run_id, str) or not re.fullmatch(
-        r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", run_id
+        r"[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9_-])?", run_id
     ):
         raise ValueError(
             "run_id must be 1-128 letters, digits, dots, underscores, or hyphens, "
-            "and start with a letter or digit"
+            "start with a letter or digit, and not end with a dot"
         )
+    if re.fullmatch(r"(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?", run_id):
+        raise ValueError("run_id must be a name that Windows does not reserve")
     return run_id
 
 

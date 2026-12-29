@@ -7,11 +7,14 @@ Description: Tests for the OTA anomaly model, its training data, and its agent.
 
 import json
 import math
+import os
+import signal
 import tempfile
 from pathlib import Path
-from unittest import TestCase
+from unittest import TestCase, skipUnless
 
 from security_hub.agents.ota_simulation import OtaSimulationAnalysisAgent
+from security_hub.ml import ota_train
 from security_hub.ml.ota_detector import (
     OTA_FEATURE_NAMES,
     PRETRAINED_MODEL,
@@ -32,6 +35,18 @@ class OtaMlTests(TestCase):
     def setUpClass(cls) -> None:
         cls.model = OtaSimulationDetector.load(PRETRAINED_MODEL)
         cls.agent = OtaSimulationAnalysisAgent(cls.model)
+
+    @skipUnless(hasattr(signal, "pthread_sigmask"), "needs signal masks")
+    def test_an_interrupt_waits_until_the_workers_have_started(self) -> None:
+        # A job started in the background by a shell ignores interrupts
+        previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+        self.addCleanup(signal.signal, signal.SIGINT, previous)
+        reached = False
+        with self.assertRaises(KeyboardInterrupt):
+            with ota_train._interrupts_delayed():
+                os.kill(os.getpid(), signal.SIGINT)
+                reached = True
+        self.assertTrue(reached)
 
     def test_packaged_model_records_what_was_validated(self) -> None:
         validation = self.model.validation

@@ -11,6 +11,8 @@ from typing import Dict
 
 from river import preprocessing
 
+from security_hub.checks import is_number
+
 
 class BehavioralBaseline:
     """Learns normal telemetry and scores how far a sample is from it.
@@ -63,12 +65,7 @@ class BehavioralBaseline:
         return (
             bool(features)
             and (not self._metrics or self._metrics == features.keys())
-            and all(
-                isinstance(value, (int, float))
-                and not isinstance(value, bool)
-                and math.isfinite(value)
-                for value in features.values()
-            )
+            and all(is_number(value) for value in features.values())
         )
 
     @staticmethod

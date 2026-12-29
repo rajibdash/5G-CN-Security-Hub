@@ -97,10 +97,20 @@ def _write_record(
     directory.mkdir(parents=True, exist_ok=True)
     destination = directory / f"{run_id}.json"
     content = json.dumps(record, sort_keys=True, indent=2) + "\n"
-    if destination.exists() and destination.read_text(encoding="utf-8") != content:
-        raise FileExistsError(f"{destination} already holds another run")
     temporary = directory / f"{run_id}.json.tmp"
-    temporary.write_text(content, encoding="utf-8")
+    # Exclusive creation: of two processes with one run id, only one continues
+    with temporary.open("x", encoding="utf-8") as stream:
+        try:
+            if (
+                destination.exists()
+                and destination.read_text(encoding="utf-8") != content
+            ):
+                raise FileExistsError(f"{destination} already holds another run")
+            stream.write(content)
+        except BaseException:
+            stream.close()
+            temporary.unlink()
+            raise
     temporary.replace(destination)
     return destination
 

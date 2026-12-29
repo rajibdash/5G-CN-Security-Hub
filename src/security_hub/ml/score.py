@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 
+from security_hub.checks import is_name
 from security_hub.files import command
 from security_hub.ml.detector import RobustBaselineDetector
 from security_hub.ml.train import read_records
@@ -32,7 +33,11 @@ def main() -> None:
         print(
             json.dumps(
                 {
-                    "event_id": record.get("event_id", f"line-{line_number}"),
+                    "event_id": (
+                        record["event_id"]
+                        if is_name(record.get("event_id"))
+                        else f"line-{line_number}"
+                    ),
                     "anomaly": result.anomaly,
                     "score": round(result.score, 3),
                     "threshold": result.threshold,

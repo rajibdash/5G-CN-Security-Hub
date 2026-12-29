@@ -15,12 +15,14 @@ import threading
 import time
 from collections.abc import Callable, Iterable
 
+from security_hub.checks import is_name, is_number, require_name
 from security_hub.models import Principal
 
 _CLAIMS = {
     "id", "issuer", "subject", "audience", "capabilities", "targets",
     "issued_at", "expires_at", "ancestors",
 }
+MAXIMUM_DEPTH = 5
 
 
 class GrantError(ValueError):
@@ -45,8 +47,7 @@ class GrantAuthority:
         maximum_lifetime_s: int = 300,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        if not issuer.strip():
-            raise ValueError("issuer must be non-empty")
+        require_name(issuer, "issuer")
         if not isinstance(key, bytes) or len(key) < 32:
             raise ValueError("the grant key must contain at least 32 bytes")
         if maximum_lifetime_s <= 0:
@@ -55,8 +56,23 @@ class GrantAuthority:
         self._key = key
         self._maximum_lifetime_s = maximum_lifetime_s
         self._clock = clock
+        self._latest = 0.0
+        self._clock_lock = threading.Lock()
         self._revoked: dict[str, float] = {}
         self._lock = threading.Lock()
+
+    def _now(self) -> float:
+        """The time, which never runs backwards.
+
+        Otherwise an expired grant, or a revocation that was already dropped with
+        its expired grant, could become valid again.
+        """
+        now = self._clock()
+        if not is_number(now):
+            raise GrantError("the clock does not give a valid time")
+        with self._clock_lock:
+            self._latest = max(self._latest, now)
+            return self._latest
 
     def issue(
         self,
@@ -67,12 +83,12 @@ class GrantAuthority:
         targets: Iterable[str],
         lifetime_s: int = 60,
     ) -> str:
-        if not 0 < lifetime_s <= self._maximum_lifetime_s:
+        if not is_number(lifetime_s) or not 0 < lifetime_s <= self._maximum_lifetime_s:
             raise ValueError(
                 f"lifetime_s must be in 1..{self._maximum_lifetime_s}"
             )
         return self._sign(
-            subject, audience, capabilities, targets, self._clock() + lifetime_s, []
+            subject, audience, capabilities, targets, self._now() + lifetime_s, []
         )
 
     def delegate(
@@ -86,6 +102,8 @@ class GrantAuthority:
     ) -> str:
         """Derive a grant that is no broader and lasts no longer than its parent."""
         parent = self._claims(grant, audience)
+        if len(parent["ancestors"]) + 1 >= MAXIMUM_DEPTH:
+            raise GrantError(f"a grant can be delegated {MAXIMUM_DEPTH - 1} times at most")
         capabilities, targets = _texts(capabilities), _texts(targets)
         if not (
             set(capabilities) <= set(parent["capabilities"])
@@ -115,7 +133,7 @@ class GrantAuthority:
     def revoke(self, grant: str) -> None:
         """Revoke a grant and everything delegated from it."""
         claims = self._authentic(grant)
-        now = self._clock()
+        now = self._now()
         # An expired grant is refused anyway, so its entry is no longer needed
         with self._lock:
             current = {k: end for k, end in self._revoked.items() if end > now}
@@ -127,7 +145,7 @@ class GrantAuthority:
             raise GrantError("the grant has another issuer")
         if claims["audience"] != audience:
             raise GrantError("the grant is for another service")
-        if not claims["issued_at"] <= self._clock() < claims["expires_at"]:
+        if not claims["issued_at"] <= self._now() < claims["expires_at"]:
             raise GrantError("the grant is not valid at this time")
         if self._revoked.keys() & {claims["id"], *claims["ancestors"]}:
             raise GrantError("the grant is revoked")
@@ -153,8 +171,8 @@ class GrantAuthority:
         expires_at: float,
         ancestors: list[str],
     ) -> str:
-        if not subject.strip() or not audience.strip():
-            raise ValueError("subject and audience must be non-empty")
+        require_name(subject, "subject")
+        require_name(audience, "audience")
         claims = {
             "id": secrets.token_hex(16),
             "issuer": self._issuer,
@@ -162,7 +180,7 @@ class GrantAuthority:
             "audience": audience,
             "capabilities": _texts(capabilities),
             "targets": _texts(targets),
-            "issued_at": self._clock(),
+            "issued_at": self._now(),
             "expires_at": expires_at,
             "ancestors": ancestors,
         }
@@ -178,7 +196,7 @@ class GrantAuthority:
 def _texts(values: Iterable[str]) -> list[str]:
     if isinstance(values, str):
         raise ValueError("expected a collection of names, not one string")
-    result = sorted(set(values))
-    if not result or any(not value.strip() for value in result):
-        raise ValueError("at least one non-empty name is required")
-    return result
+    result = set(values)
+    if not result or not all(is_name(value) for value in result):
+        raise ValueError("at least one valid name is required")
+    return sorted(result)

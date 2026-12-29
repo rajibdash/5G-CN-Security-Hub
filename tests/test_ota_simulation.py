@@ -151,7 +151,7 @@ class OtaSimulationTests(TestCase):
             self.assertEqual(len(sink_path.read_text(encoding="utf-8").splitlines()), 1)
 
     def test_run_id_cannot_escape_the_output_directory(self) -> None:
-        for run_id in ("", "../escaped", "/tmp/x", "a/b", "a\\b", "..", "x\n"):
+        for run_id in ("", "../escaped", "/tmp/x", "a/b", "a\\b", "..", "x\n", "a.", "CON", "nul.txt"):
             with self.subTest(run_id=run_id):
                 with self.assertRaisesRegex(ValueError, "run_id must be"):
                     ExperimentRunner().run(
@@ -212,6 +212,13 @@ class OtaSimulationTests(TestCase):
             accepted = report.metrics["accepted_modified_packets"]
             self.assertEqual(accepted == 0, blocked)
         self.assertEqual(report.baseline["profile"], APP_AUTH_LAYOUT.name)
+
+    def test_each_role_needs_its_own_key(self) -> None:
+        same = b"k" * 32
+        with self.assertRaisesRegex(ValueError, "its own key"):
+            PrivateContext(same, same, b"s" * 32, "ref")
+        with self.assertRaisesRegex(ValueError, "its own key"):
+            PrivateContext(b"c" * 32, same, b"s" * 32, "ref", same)
 
     def test_oversized_paced_runs_are_refused(self) -> None:
         value = scenario().to_mapping()

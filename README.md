@@ -308,11 +308,13 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   │   └── traffic.py                                  # Synthetic traffic
 │       │   └── __init__.py
 │       ├── __init__.py
+│       ├── checks.py                                           # Checks for numbers and names
 │       ├── files.py                                            # JSON loading and command errors
 │       └── models.py                                           # Shared data models
 ├── tests/
 │   ├── __init__.py
 │   ├── test_agents.py                                          # Agents
+│   ├── test_checks.py                                          # Shared checks
 │   ├── test_clearance.py                                       # Device clearance (clearance extra)
 │   ├── test_commands.py                                        # Command-line input and errors
 │   ├── test_docs.py                                            # Documentation links and indexes

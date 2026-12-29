@@ -6,6 +6,7 @@ Description: Tests for the access policy, quarantine, audit log, and PS access.
 """
 
 import hashlib
+import json
 import math
 import tempfile
 import threading
@@ -148,6 +149,28 @@ class QuarantineTests(HubTestCase):
             self.hub.recheck(replace(GOOD, device_id="inside", trust_score=0.1))
         self.assertIs(self.hub.state("inside"), DeviceState.BLOCKED)
 
+    def test_a_clock_that_runs_backwards_does_not_extend_the_limit(self) -> None:
+        self.now = 1_000.0
+        nonce = self.hub.admit("d")
+        self.now = 0.0
+        self.hub.submit_evidence("d", nonce, GOOD)
+        self.assertIs(self.hub.state("d"), DeviceState.BLOCKED)
+
+    def test_limits_and_names(self) -> None:
+        for name in ("", " d", "d\n", "e\u0301", "x" * 257, None):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.hub.admit(name)
+        small = QuarantineController(AccessPolicy(), self.audit, maximum_devices=1)
+        small.admit("a")
+        with self.assertRaisesRegex(ValueError, "more devices"):
+            small.admit("b")
+        for limits in (
+            {"maximum_failures": 0}, {"maximum_devices": 0},
+            {"maximum_quarantine_s": math.nan}, {"maximum_quarantine_s": 0},
+        ):
+            with self.subTest(limits=limits), self.assertRaises(ValueError):
+                QuarantineController(AccessPolicy(), self.audit, **limits)
+
     def test_wrong_devices_are_refused(self) -> None:
         nonce = self.hub.admit("d")
         with self.assertRaisesRegex(ValueError, "already known"):
@@ -280,6 +303,55 @@ class PsDomainTests(HubTestCase):
         self.path.write_text("damaged", encoding="utf-8")
         with self.assertRaises(OSError):
             self.reason(self.grant())
+
+    def test_clearance_lost_during_a_decision_stops_the_connection(self) -> None:
+        test = self
+
+        class LateGovernance(GovernanceAgent):
+            def authorize(self, *arguments):
+                test.hub.recheck(replace(GOOD, trust_score=0.1))
+                return super().authorize(*arguments)
+
+        self.clear()
+        gateway = PsDomainGateway(
+            self.hub, self.grants,
+            LateGovernance({"lab"}, {"ps_domain.connect"}), self.audit,
+        )
+        decision = gateway.connect("d", "telemetry", self.grant(), "enterprise-ps")
+        self.assertEqual(decision.reason, "device_not_cleared")
+
+    def test_a_block_and_a_connection_never_overlap(self) -> None:
+        for number in range(30):
+            device = f"d{number}"
+            self.clear(device)
+            grant = self.grant(device=device)
+            block = threading.Thread(
+                target=self.hub.recheck,
+                args=(replace(GOOD, device_id=device, trust_score=0.1),),
+            )
+            block.start()
+            self.gateway.connect(device, "telemetry", grant, "enterprise-ps")
+            block.join()
+        # In the log, no connection is allowed after its device was blocked
+        blocked = set()
+        for line in self.path.read_text(encoding="utf-8").splitlines():
+            record = json.loads(line)
+            if record["target"] == "blocked":
+                blocked.add(record["subject"])
+            elif record["event"] == "ps_domain_connect":
+                if record["outcome"] == "allow":
+                    self.assertNotIn(record["subject"].split("/")[0], blocked)
+
+    def test_wrong_types_from_an_agent_are_refused(self) -> None:
+        self.clear()
+        grant = self.grant()
+        for name in (None, [], 5):
+            self.assertEqual(self.reason(grant, agent=name), "agent_not_approved")
+        for arguments in ({"code": "text"}, {"network": ""}, {"network": None}):
+            with self.assertRaises(ValueError):
+                self.reason(grant, **arguments)
+        with self.assertRaises(ValueError):
+            BootstrapAgent("d", {"telemetry": None}, self.gateway)
 
     def test_ambiguous_names_and_digests_are_refused(self) -> None:
         for device, agent in (("a/b", "c"), ("a", "b/c"), ("", "c"), ("a", None)):

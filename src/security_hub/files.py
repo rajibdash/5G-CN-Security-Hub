@@ -9,17 +9,29 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
 
 
 def parse_json(text: str) -> object:
-    """Parse JSON, reporting any malformed input as ValueError."""
+    """Parse JSON, reporting any malformed input as ValueError.
+
+    A repeated key is refused: programs differ in which value they keep, so a
+    reviewer and this code could read the same file differently.
+    """
     try:
-        return json.loads(text)
+        return json.loads(text, object_pairs_hook=_unique_keys)
     except RecursionError:
         raise ValueError("JSON is nested too deeply") from None
+
+
+def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("a JSON object repeats a key")
+    return result
 
 
 def read_json_object(path: str | Path) -> dict:
@@ -40,6 +52,13 @@ def command(main: Callable[[], None]) -> Callable[[], None]:
     def wrapper() -> None:
         try:
             main()
+            sys.stdout.flush()
+        except BrokenPipeError:
+            # The reader, such as ``head``, has stopped; that is not an error here
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        except KeyboardInterrupt:
+            print("error: interrupted", file=sys.stderr)
+            raise SystemExit(130) from None
         except (OSError, ValueError) as error:
             print(f"error: {error}", file=sys.stderr)
             raise SystemExit(2) from error

@@ -50,10 +50,11 @@ class GrantTests(TestCase):
             self.authority.verify(grant, "elsewhere")
         with self.assertRaisesRegex(GrantError, "another issuer"):
             other.verify(grant, "hub")
-        for moment in (999.0, 1_060.0):  # Before issue, and exactly at expiry
-            self.now = moment
+        # At a service whose clock is behind the issuer's, and exactly at expiry
+        for moment in (999.0, 1_060.0):
+            service = GrantAuthority("lab", KEY, clock=lambda: moment)
             with self.assertRaisesRegex(GrantError, "not valid at this time"):
-                self.authority.verify(grant, "hub")
+                service.verify(grant, "hub")
 
     def test_delegation_can_only_narrow(self) -> None:
         parent = self.issue(lifetime_s=30)
@@ -75,6 +76,32 @@ class GrantTests(TestCase):
         with self.assertRaises(GrantError):
             self.authority.verify(child, "hub")
 
+    def test_a_faulty_clock_does_not_restore_a_revoked_grant(self) -> None:
+        start, grant = self.now, self.issue()
+        self.authority.revoke(grant)
+        other = self.issue()
+        self.now = math.nan
+        for action in (self.issue, lambda: self.authority.revoke(other)):
+            with self.assertRaisesRegex(GrantError, "clock"):
+                action()
+        self.now = start + 10_000
+        self.authority.revoke(self.issue())
+        self.now = start
+        for old in (grant, other):
+            with self.assertRaises(GrantError):
+                self.authority.verify(old, "hub")
+
+    def test_delegation_has_a_depth_limit(self) -> None:
+        grant = self.issue()
+        for _ in range(4):
+            grant = self.authority.delegate(
+                grant, subject="b", audience="hub", capabilities=["read"], targets=["amf"]
+            )
+        with self.assertRaisesRegex(GrantError, "at most"):
+            self.authority.delegate(
+                grant, subject="b", audience="hub", capabilities=["read"], targets=["amf"]
+            )
+
     def test_revocation_reaches_every_descendant(self) -> None:
         chain = [self.issue()]
         for name in ("b", "c"):
@@ -92,7 +119,8 @@ class GrantTests(TestCase):
         for change in (
             {"lifetime_s": 0}, {"lifetime_s": 301}, {"lifetime_s": math.nan},
             {"capabilities": "read"}, {"capabilities": []}, {"targets": [" "]},
-            {"subject": ""}, {"audience": " "},
+            {"subject": ""}, {"audience": " "}, {"subject": 5}, {"capabilities": [5]},
+            {"lifetime_s": True}, {"subject": "a\n"},
         ):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 self.issue(**change)

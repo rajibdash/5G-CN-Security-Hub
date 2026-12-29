@@ -78,6 +78,11 @@ class PrivateContext:
             or len(self.application_key) < 16
         ):
             raise ValueError("application_key must contain at least 16 bytes")
+        keys = [self.cipher_key, self.integrity_key, self.shuffle_key]
+        if self.application_key is not None:
+            keys.append(self.application_key)
+        if len(set(keys)) != len(keys):
+            raise ValueError("each role needs its own key")
         if not self.context_ref.strip():
             raise ValueError("context_ref must be non-empty")
 

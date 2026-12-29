@@ -12,7 +12,10 @@ import hashlib
 import json
 import os
 import random
+import signal
+from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
 from typing import Any
 
 from security_hub.files import command
@@ -111,6 +114,23 @@ def _simulated_row(arguments: dict[str, Any]) -> dict[str, float]:
     return {name: rates[name] for name in OTA_FEATURE_NAMES}
 
 
+@contextmanager
+def _interrupts_delayed() -> Iterator[None]:
+    """Hold Ctrl+C back until the workers have started.
+
+    Workers inherit the setting, so only the main process sees the interrupt. A
+    worker that is interrupted while it starts can leave the pool waiting forever.
+    """
+    if not hasattr(signal, "pthread_sigmask"):  # Windows
+        yield
+        return
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+
+
 def generate_dataset(
     *,
     seed: int = DATASET_SEED,
@@ -145,7 +165,13 @@ def generate_dataset(
             )
     if workers > 1:
         with ProcessPoolExecutor(workers) as pool:
-            rows = list(pool.map(_simulated_row, runs))
+            try:
+                with _interrupts_delayed():
+                    results = pool.map(_simulated_row, runs)
+                rows = list(results)
+            except KeyboardInterrupt:
+                pool.shutdown(cancel_futures=True)
+                raise
     else:
         rows = [_simulated_row(run) for run in runs]
     labels = [False] * nominal_validation_rows + [True] * review_validation_rows

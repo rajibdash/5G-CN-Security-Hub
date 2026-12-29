@@ -10,8 +10,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from math import isfinite
 from typing import Mapping
+
+from security_hub.checks import is_name, is_number, require_name
 
 
 class DecisionOutcome(str, Enum):
@@ -45,8 +46,8 @@ class Principal:
     targets: frozenset[str]
 
     def __post_init__(self) -> None:
-        if not self.identity.strip() or not self.issuer.strip():
-            raise ValueError("principal identity and issuer must be non-empty")
+        require_name(self.identity, "principal identity")
+        require_name(self.issuer, "principal issuer")
         if not isinstance(self.verified, bool):
             raise ValueError("principal verification status must be boolean")
         if not all(
@@ -54,7 +55,7 @@ class Principal:
             for items in (self.capabilities, self.targets)
         ):
             raise ValueError("principal capabilities and targets must be sets of names")
-        if any(not item.strip() for item in self.capabilities | self.targets):
+        if not all(is_name(item) for item in self.capabilities | self.targets):
             raise ValueError("principal capabilities and targets must be non-empty strings")
 
 
@@ -76,8 +77,9 @@ class Intent:
     target: str
 
     def __post_init__(self) -> None:
-        if any(not value.strip() for value in (self.intent_id, self.capability, self.target)):
-            raise ValueError("intent id, capability, and target must be non-empty")
+        require_name(self.intent_id, "intent id")
+        require_name(self.capability, "capability")
+        require_name(self.target, "target")
 
 
 @dataclass(frozen=True)
@@ -103,19 +105,14 @@ class NetworkEvent:
     metrics: Mapping[str, float]
 
     def __post_init__(self) -> None:
-        if not self.event_id.strip() or not self.nf_id.strip():
-            raise ValueError("event_id and nf_id must be non-empty")
+        require_name(self.event_id, "event_id")
+        require_name(self.nf_id, "nf_id")
         if self.occurred_at.tzinfo is None or self.occurred_at.utcoffset() is None:
             raise ValueError("occurred_at must include a timezone")
         if not self.metrics:
             raise ValueError("metrics must not be empty")
         for name, value in self.metrics.items():
-            if (
-                not name.strip()
-                or isinstance(value, bool)
-                or not isinstance(value, (int, float))
-                or not isfinite(value)
-            ):
+            if not is_name(name) or not is_number(value):
                 raise ValueError("metric names must be non-empty and values finite numbers")
             if value < 0:
                 raise ValueError(f"metric {name!r} must not be negative")

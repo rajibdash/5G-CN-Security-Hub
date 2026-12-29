@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from math import isfinite
+
+from security_hub.checks import is_name, is_number
 
 
 class AccessOutcome(str, Enum):
@@ -63,7 +64,7 @@ class AccessPolicy:
             raise ValueError("trust limits must satisfy 0 < deny <= production <= 1")
         if not _fraction(self.maximum_risk):
             raise ValueError("maximum_risk must be between 0 and 1")
-        if not _number(self.maximum_evidence_age_s) or self.maximum_evidence_age_s <= 0:
+        if not is_number(self.maximum_evidence_age_s) or self.maximum_evidence_age_s <= 0:
             raise ValueError("maximum_evidence_age_s must be positive")
         if not self.version.strip():
             raise ValueError("policy version must be non-empty")
@@ -77,7 +78,7 @@ class AccessPolicy:
             return self._decide(deny, "identity_not_verified")
         if (
             not isinstance(context.allowed_slices, (set, frozenset))
-            or not context.requested_slice
+            or not is_name(context.requested_slice)
             or context.requested_slice not in context.allowed_slices
         ):
             return self._decide(deny, "slice_not_allowed")
@@ -86,7 +87,7 @@ class AccessPolicy:
         if context.attestation_verified is not True:
             return self._decide(quarantine, "attestation_not_verified")
         if (
-            not _number(context.evidence_age_s)
+            not is_number(context.evidence_age_s)
             or not 0 <= context.evidence_age_s <= self.maximum_evidence_age_s
         ):
             return self._decide(quarantine, "evidence_not_fresh")
@@ -100,14 +101,5 @@ class AccessPolicy:
         return AccessDecision(outcome, reason, self.version)
 
 
-def _number(value: object) -> bool:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return False
-    try:
-        return isfinite(value)
-    except OverflowError:  # An integer too large for a float
-        return False
-
-
 def _fraction(value: object) -> bool:
-    return _number(value) and 0 <= value <= 1
+    return is_number(value) and 0 <= value <= 1

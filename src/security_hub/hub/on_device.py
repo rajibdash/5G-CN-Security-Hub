@@ -13,6 +13,7 @@ from collections.abc import Mapping
 
 from security_hub.agents.governance import GovernanceAgent
 from security_hub.agents.grants import GrantAuthority, GrantError
+from security_hub.checks import require_name
 from security_hub.models import DecisionOutcome
 
 from .audit import AuditLog
@@ -26,11 +27,9 @@ _VERSION = "lab-ps-access-v1"
 
 def agent_subject(device_id: str, agent_name: str) -> str:
     """The identity a grant must carry: one agent on one device."""
-    if not all(
-        isinstance(part, str) and part.strip() and "/" not in part
-        for part in (device_id, agent_name)
-    ):
-        raise ValueError("device and agent names must be non-empty and contain no '/'")
+    for label, part in (("device_id", device_id), ("agent name", agent_name)):
+        if "/" in require_name(part, label):
+            raise ValueError(f"{label} must not contain '/'")
     return f"{device_id}/{agent_name}"
 
 
@@ -64,8 +63,15 @@ class PsDomainGateway:
     ) -> AccessDecision:
         """Decide whether one on-device agent may reach one data network."""
         subject = agent_subject(device_id, agent_name)
-        if not isinstance(network, str) or not network.strip():
-            raise ValueError("network must be non-empty")
+        require_name(network, "network")
+        # Hold the device states: a device must not lose its clearance between
+        # the check and the recorded decision.
+        with self._devices.hold():
+            return self._decide(device_id, subject, grant, network)
+
+    def _decide(
+        self, device_id: str, subject: str, grant: str, network: str
+    ) -> AccessDecision:
         reason = self._reason(device_id, subject, grant, network)
         outcome = (
             AccessOutcome.ALLOW if reason == "policy_allow" else AccessOutcome.DENY
@@ -93,6 +99,9 @@ class PsDomainGateway:
         decision = self._governance.authorize(principal, CAPABILITY, network)
         if decision.outcome is not DecisionOutcome.ALLOW:
             return decision.reason
+        # Last, in case the checks above changed the state
+        if not self.device_cleared(device_id):
+            return "device_not_cleared"
         return "policy_allow"
 
 
@@ -113,7 +122,7 @@ class BootstrapAgent:
     ) -> None:
         for name, digest in approved_agents.items():
             agent_subject(device_id, name)
-            if len(digest) != 64 or set(digest) - set("0123456789abcdef"):
+            if not isinstance(digest, str) or len(digest) != 64 or set(digest) - set("0123456789abcdef"):
                 raise ValueError(f"{name}: expected a lower-case SHA-256 digest")
         self.device_id = device_id
         self._approved = dict(approved_agents)
@@ -123,7 +132,11 @@ class BootstrapAgent:
         self, agent_name: str, code: bytes, grant: str, network: str
     ) -> AccessDecision:
         """Check the calling agent locally, then ask the network."""
-        approved = self._approved.get(agent_name)
+        if not isinstance(code, bytes):
+            raise ValueError("code must be bytes")
+        approved = (
+            self._approved.get(agent_name) if isinstance(agent_name, str) else None
+        )
         if approved is None:
             return self._deny("agent_not_approved")
         if not hmac.compare_digest(approved, hashlib.sha256(code).hexdigest()):
