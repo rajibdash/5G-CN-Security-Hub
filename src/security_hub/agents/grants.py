@@ -17,7 +17,7 @@ from security_hub.checks import is_name, is_number, require_name
 from security_hub.keys import Key, SharedKey
 from security_hub.models import Principal
 
-from .revocations import MemoryRevocations, SharedRevocations
+from .revocations import MemoryRevocations, Revocations
 
 _CLAIMS = {
     "id", "issuer", "subject", "audience", "capabilities", "targets",
@@ -31,9 +31,8 @@ class GrantError(ValueError):
     """The grant is malformed, forged, expired, revoked, or not for this service."""
 
 
-# TODO: N7 - Take the keys from a managed issuer, and rotate them (Q7).
-# TODO: N8 - Add agent discovery, sessions across protocols, and revocations that
-# reach other hosts (Q7).
+# TODO: N7 - Take the keys from a managed issuer (Q7).
+# TODO: N8 - Carry one session across agent protocols (Q7).
 class GrantAuthority:
     """Issue and verify grants.
 
@@ -49,7 +48,7 @@ class GrantAuthority:
         *,
         maximum_lifetime_s: int = 300,
         clock: Callable[[], float] = time.time,
-        revocations: MemoryRevocations | SharedRevocations | None = None,
+        revocations: Revocations | None = None,
     ) -> None:
         require_name(issuer, "issuer")
         if maximum_lifetime_s <= 0:
@@ -123,10 +122,9 @@ class GrantAuthority:
     def verify(self, grant: str, audience: str) -> Principal:
         """Return a verified principal for GovernanceAgent, or raise GrantError."""
         claims = self._claims(grant, audience)
-        return Principal(
+        return Principal.from_credential(
             identity=claims["subject"],
             issuer=claims["issuer"],
-            verified=True,
             capabilities=frozenset(claims["capabilities"]),
             targets=frozenset(claims["targets"]),
         )

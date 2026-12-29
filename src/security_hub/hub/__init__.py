@@ -8,7 +8,13 @@ Description: Lab versions of the Hub's policy engine, audit log, quarantine, and
 # The service is not imported here, so that nothing else pulls in network code.
 # TODO: N4 - Add adapters for AMF, SMF, PCF, NRF, and NEF once Q1 is answered.
 from .attestation import AttestationError, AttestationPolicy, AttestationService
-from .audit import AuditLog, export_siem, verify_audit_log
+from .audit import (
+    AuditLog,
+    delete_archives,
+    export_siem,
+    verify_archives,
+    verify_audit_log,
+)
 from .on_device import BootstrapAgent, PsDomainGateway, agent_subject
 from .policy import AccessContext, AccessDecision, AccessOutcome, AccessPolicy
 from .quarantine import DeviceState, QuarantineController
@@ -27,6 +33,8 @@ __all__ = [
     "PsDomainGateway",
     "QuarantineController",
     "agent_subject",
+    "delete_archives",
     "export_siem",
+    "verify_archives",
     "verify_audit_log",
 ]

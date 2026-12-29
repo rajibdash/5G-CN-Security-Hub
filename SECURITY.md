@@ -37,7 +37,7 @@ These are known limits, not vulnerabilities:
 
 - `--demo-context` uses fixed, public keys.
 - The packet simulation uses stand-in cryptography.
-- A gateway restart clears the list of used tokens.
+- A gateway restart clears the list of used tokens, unless it is kept in a file.
 
 The [status tracker](docs/status.md#limitations) lists the other limits.
 

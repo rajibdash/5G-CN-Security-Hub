@@ -37,8 +37,8 @@ class RANSecurityAIAgent:
         self.trust_threshold = trust_threshold
 
         # TODO: P1 - Keep the key in secure hardware (Q3).
-        # TODO: N13 - Move certificates, grants, and TLS to post-quantum algorithms
-        # after an inventory. Only this request has a second signature today (Q10).
+        # TODO: N13 - Move certificates and TLS to post-quantum algorithms after an
+        # inventory (Q10).
         self._post_quantum_key = post_quantum.new_key() if use_post_quantum else None
         self.post_quantum_public_key = (
             self._post_quantum_key.public_key().public_bytes_raw()

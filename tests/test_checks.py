@@ -51,9 +51,8 @@ class CheckTests(TestCase):
             lambda: NetworkEvent("e", now, "n", {5: 1.0}),
             lambda: NetworkEvent("e", now.replace(tzinfo=None), "n", {"m": 1.0}),
             lambda: NetworkEvent(None, now, "n", {"m": 1.0}),
-            lambda: Principal("p", "i", True, frozenset({5}), names),
-            lambda: Principal("p", "i", True, "read", names),
-            lambda: Principal("p", "i", 1, names, names),
+            lambda: Principal("p", "i", frozenset({5}), names),
+            lambda: Principal("p", "i", "read", names),
             lambda: Intent(
                 None, "c", IntentScope.LOCAL_NF, DeadlineClass.SHORT, True,
                 ComputeClass.SUFFICIENT, "t",

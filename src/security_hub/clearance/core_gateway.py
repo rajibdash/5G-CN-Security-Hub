@@ -21,16 +21,20 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from security_hub.checks import is_name, is_number, require_name
 from security_hub.clearance import post_quantum
 from security_hub.clearance.certificates import read_device_certificate
+from security_hub.storage import UsedTokens
 
 
-# TODO: P2 - Take ``observed_trust`` from a real network monitor. The Hub service
-# accepts scores from a separate monitor client, but none exists yet (Q2).
+# TODO: P2 - Take ``observed_trust`` from measurements in a real network. The lab
+# monitor in ``ml/monitor.py`` scores synthetic telemetry (Q11).
 # TODO: N11 - Connect to the 6G AI domain when its interfaces are final (Q8).
 class FiveGCoreAIDomainGateway:
     """5G Core Security Gateway protecting the AI Domain (NWDAF / RIC / Core AI)."""
 
     def __init__(
-        self, min_required_trust: float = 0.72, max_token_age_sec: int = 30
+        self,
+        min_required_trust: float = 0.72,
+        max_token_age_sec: int = 30,
+        used_tokens: Optional[UsedTokens] = None,
     ):
         if not _is_trust_score(min_required_trust) or min_required_trust == 0:
             raise ValueError("min_required_trust must be above 0 and at most 1")
@@ -46,6 +50,8 @@ class FiveGCoreAIDomainGateway:
         self.allowed_slices: Dict[str, FrozenSet[str]] = {}
         self.certificate_expiry: Dict[str, datetime] = {}
         self.post_quantum_keys: Dict[str, bytes] = {}
+        # A file that also survives a restart and is shared between gateways
+        self._used_tokens = used_tokens
         # Accepted (device, nonce) pairs and the time each token was issued
         self.used_nonces: Dict[Tuple[str, str], datetime] = {}
         # Two copies of one token must not pass the replay check at the same time
@@ -221,6 +227,16 @@ class FiveGCoreAIDomainGateway:
                 False,
                 f"REJECTED: Trust score {min(scores)} below Core policy.",
             )
+
+        if self._used_tokens is not None:
+            try:
+                first_use = self._used_tokens.claim(
+                    device_id, nonce, token_time.timestamp(), now.timestamp()
+                )
+            except OSError:
+                return False, "REJECTED: The list of used tokens is not available."
+            if not first_use:
+                return False, "REJECTED: Duplicate nonce (Replay Attack detected)."
 
         # Expired tokens fail the freshness check, so their nonces can be dropped
         self.used_nonces = {

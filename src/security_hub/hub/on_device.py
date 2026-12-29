@@ -2,7 +2,7 @@
 
 """
 Author: Rajib Dash
-Description: Lab model of on-device agents reaching the PS domain; no real sockets.
+Description: Lab model of on-device agents reaching the PS domain.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 from collections.abc import Mapping
+from pathlib import Path
 
 from security_hub.agents.governance import GovernanceAgent
 from security_hub.agents.grants import GrantAuthority, GrantError
@@ -19,6 +20,7 @@ from security_hub.models import DecisionOutcome
 from .audit import AuditLog
 from .policy import AccessDecision, AccessOutcome
 from .quarantine import DeviceState, QuarantineController
+from .socket_filter import SocketFilter
 
 CAPABILITY = "ps_domain.connect"
 AUDIENCE = "ps-domain-gateway"
@@ -105,13 +107,13 @@ class PsDomainGateway:
         return "policy_allow"
 
 
-# TODO: N6 - Replace this model with an eBPF socket filter in C, which must also
-# close connections that are open when the device loses its clearance.
+# TODO: N6 - Run this with the filter on a target device, started by its boot chain (Q3).
 class BootstrapAgent:
     """Device-side gate: every other on-device agent is locked out by default.
 
-    It stands in for the eBPF socket filter of the design. An agent must be on the
-    approved list with unchanged code, and the network must have cleared the device.
+    An agent must be on the approved list with unchanged code, and the network must
+    have cleared the device. With a ``socket_filter``, the kernel enforces both, also
+    for connections that are already open. Call ``sync`` regularly to update it.
     """
 
     def __init__(
@@ -119,6 +121,7 @@ class BootstrapAgent:
         device_id: str,
         approved_agents: Mapping[str, str],
         gateway: PsDomainGateway,
+        socket_filter: SocketFilter | None = None,
     ) -> None:
         for name, digest in approved_agents.items():
             agent_subject(device_id, name)
@@ -127,24 +130,50 @@ class BootstrapAgent:
         self.device_id = device_id
         self._approved = dict(approved_agents)
         self._gateway = gateway
+        self._filter = socket_filter
+
+    def sync(self) -> bool:
+        """Set the filter to the device's present state. Any doubt locks it."""
+        cleared = False
+        try:
+            cleared = self._gateway.device_cleared(self.device_id) is True
+        finally:
+            if self._filter:
+                self._filter.set_cleared(cleared)
+        return cleared
+
+    def start_agent(self, agent_name: str, code: bytes, cgroup: str | Path) -> AccessDecision:
+        """Give an agent's cgroup its place in the filter if its code is approved."""
+        reason = self._code_problem(agent_name, code)
+        if self._filter:
+            (self._filter.withdraw if reason else self._filter.approve)(cgroup)
+        if reason:
+            return self._deny(reason)
+        return AccessDecision(AccessOutcome.ALLOW, "agent_approved", _VERSION)
 
     def connect(
         self, agent_name: str, code: bytes, grant: str, network: str
     ) -> AccessDecision:
         """Check the calling agent locally, then ask the network."""
+        reason = self._code_problem(agent_name, code)
+        if reason:
+            return self._deny(reason)
+        # Read each time: access ends as soon as the device loses its clearance
+        if not self._gateway.device_cleared(self.device_id):
+            return self._deny("sockets_locked")
+        return self._gateway.connect(self.device_id, agent_name, grant, network)
+
+    def _code_problem(self, agent_name: str, code: bytes) -> str:
         if not isinstance(code, bytes):
             raise ValueError("code must be bytes")
         approved = (
             self._approved.get(agent_name) if isinstance(agent_name, str) else None
         )
         if approved is None:
-            return self._deny("agent_not_approved")
+            return "agent_not_approved"
         if not hmac.compare_digest(approved, hashlib.sha256(code).hexdigest()):
-            return self._deny("agent_code_changed")
-        # Read each time: access ends as soon as the device loses its clearance
-        if not self._gateway.device_cleared(self.device_id):
-            return self._deny("sockets_locked")
-        return self._gateway.connect(self.device_id, agent_name, grant, network)
+            return "agent_code_changed"
+        return ""
 
     @staticmethod
     def _deny(reason: str) -> AccessDecision:

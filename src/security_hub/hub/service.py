@@ -12,13 +12,14 @@ import ssl
 import sys
 import threading
 import time
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from http.client import HTTPException, HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Protocol
 
+from security_hub.agents.revocations import MemoryRevocations, Revocations
 from security_hub.checks import is_name, is_number, require_name
 from security_hub.files import parse_json
 
@@ -42,7 +43,7 @@ class _Assessment:
     received_at: float
 
 
-# TODO: N1 - Keep state across a restart and run more than one instance (Q5).
+# TODO: N1 - Run more than one instance, and agree on rules for an outage (Q5).
 class HubService:
     """Decide requests from clients whose name and role a certificate proved.
 
@@ -58,6 +59,7 @@ class HubService:
         allowed_slices: Mapping[str, Collection[str]],
         events: EventSink,
         *,
+        revocations: Revocations | None = None,
         maximum_assessment_age_s: float = 60.0,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -71,6 +73,7 @@ class HubService:
         self._gateway = gateway
         self._slices = {name: frozenset(items) for name, items in allowed_slices.items()}
         self._events = events
+        self._revocations = revocations or MemoryRevocations()
         self._maximum_age_s = maximum_assessment_age_s
         self._clock = clock
         self._assessments: dict[str, _Assessment] = {}
@@ -84,6 +87,8 @@ class HubService:
             "/v1/assessment": ("monitor", self._assess),
             "/v1/release": ("operator", self._release),
             "/v1/event": ("simulation", self._event),
+            "/v1/revoke": ("issuer", self._revoke),
+            "/v1/revoked": ("service", self._revoked),
         }
 
     def handle(
@@ -156,6 +161,21 @@ class HubService:
             raise ValueError("unknown event type")
         self._events.publish({**body, "received_from": name}, event_id=event_id)
         return {"event_id": event_id}
+
+    def _revoke(self, name: str, body: dict) -> dict[str, object]:
+        if set(body) != {"grant_id", "expires_at"} or not is_number(body["expires_at"]):
+            raise ValueError("expected grant_id and expires_at")
+        grant_id = require_name(body["grant_id"], "grant_id")
+        self._revocations.add(grant_id, body["expires_at"], time.time())
+        return {"revoked": True}
+
+    def _revoked(self, name: str, body: dict) -> dict[str, object]:
+        ids = body.get("grant_ids")
+        if set(body) != {"grant_ids"} or not isinstance(ids, list):
+            raise ValueError("expected grant_ids")
+        if not all(is_name(item) for item in ids):
+            raise ValueError("expected a list of grant ids")
+        return {"revoked": self._revocations.contains_any(ids)}
 
     def _context(self, device_id: str, requested: str) -> AccessContext:
         assessment = self._assessment(device_id)
@@ -318,6 +338,25 @@ class HubClient:
             return answer
         kind = {400: ValueError, 403: PermissionError}.get(response.status, OSError)
         raise kind(str(answer.get("error", f"status {response.status}")))
+
+
+class HubRevocations:
+    """Revocations kept by the Hub, for services on other hosts.
+
+    Pass it to a ``GrantAuthority``. Every check asks the Hub, so a revocation
+    applies at once, and no grant is accepted while the Hub cannot be reached.
+    """
+
+    def __init__(self, client: HubClient) -> None:
+        self._client = client
+
+    def add(self, grant_id: str, expires_at: float, now: float) -> None:
+        self._client.post("/v1/revoke", {"grant_id": grant_id, "expires_at": expires_at})
+
+    def contains_any(self, grant_ids: Iterable[str]) -> bool:
+        answer = self._client.post("/v1/revoked", {"grant_ids": sorted(grant_ids)})
+        # Anything but a clear "no" counts as revoked
+        return answer.get("revoked") is not False
 
 
 class HubEventSink:

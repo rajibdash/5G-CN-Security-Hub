@@ -8,6 +8,7 @@
 - The simulation model is new. Version 1 was trained on hand-written random numbers and flagged every attacked run. Version 2 learns from simulator runs and tells blocked attacks from successful ones.
 - The simulation model ships inside the Python package, so `security-hub-run-ota` works from any folder.
 - `security-hub-train-ota-baseline` writes to `artifacts/` unless you name another file.
+- Only a verified grant can produce a verified `Principal`. Its `verified` argument is gone.
 - `docs/README.md` is now an index. The main design document moved to `docs/design/`.
 - Reference PDFs have short, consistent names and an [index](references/README.md).
 - The delivery ZIP includes every tracked file in `deploy/`, `docs/`, and `examples/`.
@@ -35,7 +36,9 @@
 - A lab Hub service over mutual TLS, with a role for each client, and a demo. Simulation events can be sent to it.
 - An eBPF socket filter in C that keeps on-device agents off the network until the device is cleared.
 - An operator policy file, signed attestation results, and a syslog export of the audit log.
-- Ed25519 grants, a revocation file that several processes can share, device certificates, and an optional ML-DSA-65 signature.
+- Ed25519 grants, key replacement, revocation across processes and hosts, an agent registry, device certificates, and optional ML-DSA-65 signatures.
+- Files that keep device states, revoked grants, and used tokens across a restart; archives and a retention limit for the audit log.
+- A monitor that measures the trust and risk scores for the Hub.
 - Six agents that verify the repository, and three AI reviewer definitions.
 - `security-hub-score-telemetry`, the `cipher_app_auth` protection mode, records of failed and cancelled runs, and measured [results](docs/results.md).
 - A [security policy](SECURITY.md), weekly dependency updates, and CodeQL code scanning.

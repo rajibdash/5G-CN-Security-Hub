@@ -5,13 +5,28 @@ Author: Rajib Dash
 Description: Load the socket filter into a Linux kernel and test it. Needs root.
 """
 
+import hashlib
 import shutil
 import socket
 import subprocess
 import sys
 import tempfile
 import threading
+from dataclasses import replace
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from security_hub.agents import GovernanceAgent, GrantAuthority  # noqa: E402
+from security_hub.hub import (  # noqa: E402
+    AccessContext,
+    AccessPolicy,
+    AuditLog,
+    BootstrapAgent,
+    PsDomainGateway,
+    QuarantineController,
+)
+from security_hub.hub.socket_filter import SocketFilter  # noqa: E402
 
 SOURCE = Path(__file__).with_name("ps_domain_filter.bpf.c")
 PINS = Path("/sys/fs/bpf/security_hub_test")
@@ -64,22 +79,6 @@ class Agent:
         self.process.stdin.flush()
         return self.process.stdout.readline().strip()
 
-    def approve(self) -> None:
-        key = self.cgroup.stat().st_ino.to_bytes(8, sys.byteorder)
-        update("approved_agents", key)
-
-
-def update(name: str, key: bytes, value: int = 1) -> None:
-    run(
-        "bpftool", "map", "update", "pinned", PINS / "maps" / name,
-        "key", "hex", *(f"{byte:02x}" for byte in key),
-        "value", "hex", *(f"{byte:02x}" for byte in value.to_bytes(4, sys.byteorder)),
-    )
-
-
-def set_cleared(value: int) -> None:
-    update("device_cleared", bytes(4), value)
-
 
 def echo_server(family: socket.AddressFamily, address: str) -> int:
     server = socket.create_server((address, 0), family=family)
@@ -102,31 +101,52 @@ def expect(label: str, actual: str, wanted: str) -> None:
         raise SystemExit(1)
 
 
-def check() -> None:
+def check(folder: Path) -> None:
     port = echo_server(socket.AF_INET, "127.0.0.1")
     port6 = echo_server(socket.AF_INET6, "::1")
-    approved, unknown = Agent(CGROUP / "telemetry"), Agent(CGROUP / "miner")
+    telemetry, unknown = Agent(CGROUP / "telemetry"), Agent(CGROUP / "miner")
     refused = "PermissionError"
 
-    expect("nothing is set up yet", approved.ask("connect", port), refused)
-    approved.approve()
-    expect("approved agent, device not cleared", approved.ask("connect", port), refused)
-    expect("the same over IPv6", approved.ask("connect", port6, "AF_INET6"), refused)
-    expect("the same over UDP", approved.ask("udp", port), refused)
-    set_cleared(1)
+    # The real Hub decisions control the real filter
+    audit = AuditLog(folder / "audit.jsonl", b"k" * 32)
+    hub = QuarantineController(AccessPolicy(), audit)
+    grants = GrantAuthority("lab", b"g" * 32)
+    gateway = PsDomainGateway(hub, grants, GovernanceAgent({"lab"}, {"x"}), audit)
+    good = AccessContext("d", "ps", frozenset({"ps"}), True, True, 0.95, 0.1, 1.0)
+    code = AGENT.encode()
+    bootstrap = BootstrapAgent(
+        "d", {"telemetry": hashlib.sha256(code).hexdigest()}, gateway,
+        SocketFilter(PINS / "maps"),
+    )
+
+    expect("nothing is set up yet", telemetry.ask("connect", port), refused)
+    nonce = hub.admit("d")
+    bootstrap.start_agent("telemetry", code, telemetry.cgroup)
+    bootstrap.start_agent("miner", code, unknown.cgroup)
+    bootstrap.sync()
+    expect("approved agent, device in quarantine", telemetry.ask("connect", port), refused)
+    expect("the same over IPv6", telemetry.ask("connect", port6, "AF_INET6"), refused)
+    expect("the same over UDP", telemetry.ask("udp", port), refused)
+    hub.submit_evidence("d", nonce, good)
+    bootstrap.sync()
     expect("unknown agent, device cleared", unknown.ask("connect", port), refused)
     expect("unknown agent over UDP", unknown.ask("udp", port), refused)
-    expect("approved agent over IPv6", approved.ask("connect", port6, "AF_INET6"), "ok")
-    expect("approved agent over UDP", approved.ask("udp", port), "ok")
-    expect("approved agent, device cleared", approved.ask("connect", port), "ok")
-    expect("data on the open connection", approved.ask("send"), "ok")
-    set_cleared(0)
-    expect("open connection after clearance is lost", approved.ask("send"), "TimeoutError")
-    expect("new connection after that", approved.ask("connect", port), refused)
-    child = Agent(approved.cgroup / "child")
-    set_cleared(1)
+    expect("approved agent over IPv6", telemetry.ask("connect", port6, "AF_INET6"), "ok")
+    expect("approved agent over UDP", telemetry.ask("udp", port), "ok")
+    expect("approved agent, device cleared", telemetry.ask("connect", port), "ok")
+    expect("data on the open connection", telemetry.ask("send"), "ok")
+    child = Agent(telemetry.cgroup / "child")
     expect("a new cgroup below an approved agent", child.ask("connect", port), refused)
-    for agent in (child, approved, unknown):
+    hub.recheck(replace(good, trust_score=0.1))
+    bootstrap.sync()
+    expect("open connection after trust is lost", telemetry.ask("send"), "TimeoutError")
+    expect("new connection after that", telemetry.ask("connect", port), refused)
+    hub.submit_evidence("d", hub.release("d", "operator"), good)
+    bootstrap.sync()
+    expect("the device is cleared again", telemetry.ask("connect", port), "ok")
+    bootstrap.start_agent("telemetry", b"changed", telemetry.cgroup)
+    expect("the agent's code changed", telemetry.ask("connect", port), refused)
+    for agent in (child, telemetry, unknown):
         agent.process.kill()
         agent.process.wait()
         agent.cgroup.rmdir()
@@ -154,7 +174,7 @@ def main() -> None:
                     "bpftool", "cgroup", "attach", CGROUP, hook,
                     "pinned", PINS / "programs" / name,
                 )
-            check()
+            check(Path(directory))
         finally:
             # Removing the pins and the cgroup also unloads the programs
             shutil.rmtree(PINS, ignore_errors=True)

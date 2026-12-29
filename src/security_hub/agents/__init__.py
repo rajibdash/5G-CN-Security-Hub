@@ -12,9 +12,12 @@ from .local_inference import LocalInferenceAgent
 from .network_analysis import NetworkAnalysisAgent
 from .ota_simulation import OtaSimulationAnalysisAgent
 from .placement import PlacementPolicy
+from .registry import AgentEntry, AgentRegistry
 from .translator import CapabilityTranslatorAgent
 
 __all__ = [
+    "AgentEntry",
+    "AgentRegistry",
     "CapabilityTranslatorAgent",
     "GovernanceAgent",
     "GrantAuthority",

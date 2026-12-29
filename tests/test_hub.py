@@ -12,8 +12,10 @@ import re
 import tempfile
 import threading
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import TestCase
+from unittest.mock import patch
 
 from security_hub.agents import GovernanceAgent, GrantAuthority
 from security_hub.hub import (
@@ -27,10 +29,14 @@ from security_hub.hub import (
     PsDomainGateway,
     QuarantineController,
     agent_subject,
+    delete_archives,
     export_siem,
+    verify_archives,
     verify_audit_log,
 )
+from security_hub.hub.socket_filter import SocketFilter
 from security_hub.keys import SharedKey
+from security_hub.storage import DeviceStore
 
 KEY = b"k" * 32
 GOOD = AccessContext("d", "ps", frozenset({"ps"}), True, True, 0.95, 0.1, 1.0)
@@ -170,6 +176,43 @@ class QuarantineTests(HubTestCase):
             self.hub.recheck(replace(GOOD, device_id="inside", trust_score=0.1))
         self.assertIs(self.hub.state("inside"), DeviceState.BLOCKED)
 
+    def test_a_restart_keeps_blocks_and_ends_production(self) -> None:
+        path = self.path.with_name("devices.db")
+
+        def start(log="audit.jsonl"):
+            return QuarantineController(
+                AccessPolicy(), AuditLog(self.path.with_name(log), KEY),
+                store=DeviceStore(path), clock=lambda: self.now,
+            )
+
+        hub = start()
+        for name in ("clear", "bad", "trying"):
+            nonce = hub.admit(name)
+            if name == "clear":
+                hub.submit_evidence(name, nonce, replace(GOOD, device_id=name))
+        for _ in range(3):
+            hub.submit_evidence("bad", "x", replace(GOOD, device_id="bad"))
+        for _ in range(2):
+            hub.submit_evidence("trying", "x", replace(GOOD, device_id="trying"))
+        self.assertIs(hub.state("clear"), DeviceState.PRODUCTION)
+
+        hub = start()
+        states = [hub.state(name).value for name in ("clear", "bad", "trying")]
+        self.assertEqual(states, ["quarantined", "blocked", "quarantined"])
+        # A restart does not give back the failed attempts
+        hub.submit_evidence("trying", "x", replace(GOOD, device_id="trying"))
+        self.assertIs(hub.state("trying"), DeviceState.BLOCKED)
+        good = replace(GOOD, device_id="clear")
+        hub.submit_evidence("clear", hub.next_nonce("clear"), good)
+        self.assertIs(hub.state("clear"), DeviceState.PRODUCTION)
+
+        # Without the file nothing is granted
+        nonce = hub.admit("late")
+        path.unlink()
+        with self.assertRaises(OSError):
+            hub.submit_evidence("late", nonce, replace(GOOD, device_id="late"))
+        self.assertIs(hub.state("late"), DeviceState.BLOCKED)
+
     def test_a_signed_result_replaces_the_callers_flag(self) -> None:
         wall = 500.0
         key = SharedKey(b"v" * 32)
@@ -245,7 +288,7 @@ class QuarantineTests(HubTestCase):
                 call("nobody")
 
 
-# TODO: N3 - Test protected storage and retention.
+# TODO: N3 - Test storage that the Hub's own host cannot change.
 class AuditTests(HubTestCase):
     def test_changes_are_detected(self) -> None:
         for number in range(3):
@@ -285,6 +328,70 @@ class AuditTests(HubTestCase):
             thread.join()
         self.assertEqual(verify_audit_log(self.path, KEY)[0], 400)
 
+    def test_archives_form_one_chain(self) -> None:
+        moments = iter(range(1, 100))
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        audit = AuditLog(
+            self.path, KEY, clock=lambda: start + timedelta(days=next(moments))
+        )
+        folder = self.path.with_name("archive")
+        for _ in range(3):
+            audit.append(**RECORD)
+            audit.append(**RECORD)
+            audit.archive(folder)
+        audit.append(**RECORD)
+        self.assertEqual(verify_archives(folder, self.path, KEY), 10)
+        self.assertEqual(AuditLog(self.path, KEY).count, 10)
+        with self.assertRaisesRegex(ValueError, "reserved"):
+            audit.append(**{**RECORD, "event": "log_continued"})
+        first, second, third = sorted(folder.iterdir())
+        with self.assertRaises(OSError):
+            AuditLog(self.path.with_name("empty.jsonl"), KEY).archive(folder)
+        # An archive that is missing from the middle is noticed, and stops deletion
+        second.rename(self.path.with_name("taken"))
+        with self.assertRaisesRegex(ValueError, "missing"):
+            delete_archives(folder, self.path, KEY, start + timedelta(days=99))
+        self.path.with_name("taken").rename(second)
+        self.assertEqual(
+            delete_archives(folder, self.path, KEY, start + timedelta(days=4)), [first.name]
+        )
+        self.assertEqual(verify_archives(folder, self.path, KEY), 8)
+        self.assertEqual(sorted(folder.iterdir()), [second, third])
+
+    def test_archiving_survives_a_crash_between_its_steps(self) -> None:
+        folder = self.path.with_name("archive")
+        self.audit.append(**RECORD)
+        with patch.object(Path, "rename", side_effect=OSError("stopped")):
+            with self.assertRaises(OSError):
+                self.audit.archive(folder)
+        restarted = AuditLog(self.path, KEY)
+        self.assertEqual(restarted.count, 1)
+        target = restarted.archive(folder)
+        # Stopped after the first of the two renames
+        self.path.rename(self.path.with_name(self.path.name + ".next"))
+        self.assertEqual(AuditLog(self.path, KEY).count, 2)
+        self.assertEqual(verify_archives(folder, self.path, KEY), 2)
+        self.assertEqual(target.name, "audit-000000000001.jsonl")
+
+    def test_a_copy_of_the_head_shows_missing_records(self) -> None:
+        copy = self.path.with_name("head")
+        audit = AuditLog(self.path, KEY, head_copy=copy)
+        for _ in range(3):
+            audit.append(**RECORD)
+        text, saved = self.path.read_text(), copy.read_text()
+        lines = text.splitlines(keepends=True)
+        for content in ("".join(lines[:2]), ""):
+            self.path.write_text(content)
+            with self.assertRaisesRegex(ValueError, "missing"):
+                AuditLog(self.path, KEY, head_copy=copy)
+        self.path.write_text(text)
+        copy.write_text(saved[:-1] + ("0" if saved[-1] != "0" else "1"))
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            AuditLog(self.path, KEY, head_copy=copy)
+        # The Hub stopped after writing a record and before updating the copy
+        copy.write_text(f"2 {json.loads(lines[1])['mac']}")
+        self.assertEqual(AuditLog(self.path, KEY, head_copy=copy).count, 3)
+
     def test_siem_export(self) -> None:
         hostile = 'a"] \\ [x="1"]\n<13>1 forged\u2028'
         self.audit.append(**{**RECORD, "subject": hostile, "outcome": "deny"})
@@ -314,7 +421,7 @@ class AuditTests(HubTestCase):
 
 
 # The eBPF filter itself is tested in a Linux kernel by bpf/test_filter.py.
-# TODO: N6 - Test the filter on a target device, driven by the bootstrap agent.
+# TODO: N6 - Test the filter on a target device.
 class PsDomainTests(HubTestCase):
     CODE = b"agent v1"
 
@@ -425,6 +532,40 @@ class PsDomainTests(HubTestCase):
             elif record["event"] == "ps_domain_connect":
                 if record["outcome"] == "allow":
                     self.assertNotIn(record["subject"].split("/")[0], blocked)
+
+    def test_the_bootstrap_agent_sets_the_filter(self) -> None:
+        calls = []
+
+        class Filter:
+            def set_cleared(self, cleared):
+                calls.append(cleared)
+
+            def approve(self, cgroup):
+                calls.append(f"approve {cgroup}")
+
+            def withdraw(self, cgroup):
+                calls.append(f"withdraw {cgroup}")
+
+        approved = {"telemetry": hashlib.sha256(self.CODE).hexdigest()}
+        agent = BootstrapAgent("d", approved, self.gateway, Filter())
+        agent.sync()
+        self.clear()
+        agent.sync()
+        self.hub.recheck(replace(GOOD, trust_score=0.1))
+        agent.sync()
+        with patch.object(self.gateway, "device_cleared", side_effect=OSError("down")):
+            with self.assertRaises(OSError):
+                agent.sync()
+        self.assertEqual(calls, [False, True, False, False])
+        calls.clear()
+        for name, code in (("telemetry", self.CODE), ("telemetry", b"new"), ("x", self.CODE)):
+            agent.start_agent(name, code, "g")
+        self.assertEqual(calls, ["approve g", "withdraw g", "withdraw g"])
+
+    def test_a_failed_filter_command_is_an_error(self) -> None:
+        for tool in ("false", "/does/not/exist"):
+            with self.subTest(tool=tool), self.assertRaises(OSError):
+                SocketFilter("/maps", tool).set_cleared(True)
 
     def test_wrong_types_from_an_agent_are_refused(self) -> None:
         self.clear()
