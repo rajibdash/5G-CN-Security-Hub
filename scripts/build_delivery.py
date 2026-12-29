@@ -65,6 +65,7 @@ def main() -> None:
             "docs/README.md",
             "docs/conclusion.md",
             "docs/poster.md",
+            "docs/poster.svg",
             "docs/design/6g-access-stratum-security.md",
             "docs/design/6g-core-ai-infusion.md",
             "docs/design/agentic-ai-identity-framework.md",

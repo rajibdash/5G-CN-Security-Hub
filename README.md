@@ -186,6 +186,7 @@ This is a research prototype, not a production security product. See the [AI age
 │   ├── README.md                                               # Complete design document and diagrams
 │   ├── conclusion.md                                           # Conclusions and next steps
 │   ├── poster.md                                               # One-page visual summary
+│   ├── poster.svg                                              # Poster image shown in poster.md
 │   ├── reference-synthesis.md                                  # Summary of the reference material
 │   └── security-hub-framework-design-for-5g-core-networks.pdf  # PDF edition
 ├── examples/

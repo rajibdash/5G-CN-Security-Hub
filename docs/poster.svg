@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1590" font-family="Helvetica, Arial, sans-serif" role="img" aria-labelledby="title desc">
+  <!-- Author: Rajib Dash -->
+  <title id="title">Security Hub for 5G Core Networks: project poster</title>
+  <desc id="desc">The Security Hub sits beside the 5G Core and outside the user-data path. A device is cleared in five steps. In simulation, 49 of 100 altered packets were accepted with encryption only, 1 with experimental bit shuffling, and 0 with integrity protection.</desc>
+  <defs>
+    <marker id="navy" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#12395f"/></marker>
+    <marker id="green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2f7d43"/></marker>
+  </defs>
+  <rect width="1200" height="1590" fill="#ffffff"/>
+
+  <rect width="1200" height="200" fill="#12395f"/>
+  <text x="60" y="88" font-size="54" font-weight="bold" fill="#ffffff">Security Hub for 5G Core Networks</text>
+  <text x="60" y="135" font-size="25" fill="#dbe7f3">Check every device and AI agent before it reaches the core.</text>
+  <text x="60" y="170" font-size="21" fill="#dbe7f3">Rajib Dash  |  Research prototype</text>
+
+  <text x="60" y="252" font-size="30" font-weight="bold" fill="#12395f">Where the Hub sits</text>
+  <g fill="#e8eef5" stroke="#12395f" stroke-width="2">
+    <rect x="60" y="285" width="270" height="100" rx="8"/>
+    <rect x="870" y="285" width="270" height="100" rx="8"/>
+    <rect x="350" y="445" width="500" height="56" rx="8"/>
+  </g>
+  <rect x="430" y="275" width="340" height="120" rx="8" fill="#12395f"/>
+  <g text-anchor="middle" fill="#12395f" font-size="22">
+    <text x="195" y="329">Device posture</text><text x="195" y="358">and attestation</text>
+    <text x="1005" y="329">Operator review</text><text x="1005" y="358">Alerts and audit</text>
+    <text x="600" y="481">Operator policy and admission controls</text>
+    <text x="600" y="327" font-size="32" font-weight="bold" fill="#ffffff">SECURITY HUB</text>
+    <text x="600" y="364" fill="#dbe7f3">Identity, posture, risk, audit</text>
+  </g>
+  <g fill="none" stroke="#12395f" stroke-width="2.5" stroke-dasharray="7 6" marker-end="url(#navy)">
+    <path d="M330 335H428"/><path d="M770 335H868"/><path d="M600 395V443"/>
+    <path d="M435 501V563"/><path d="M600 501V563"/><path d="M765 501V563"/>
+  </g>
+  <g fill="#ffffff" stroke="#5b6b7c" stroke-width="2">
+    <rect x="372" y="565" width="126" height="84" rx="8"/><rect x="537" y="565" width="126" height="84" rx="8"/><rect x="702" y="565" width="126" height="84" rx="8"/>
+  </g>
+  <g fill="none" stroke="#12395f" stroke-width="2.5" marker-start="url(#navy)" marker-end="url(#navy)">
+    <path d="M500 607H535"/><path d="M665 607H700"/><path d="M435 651V728"/><path d="M765 651V728"/>
+  </g>
+  <g text-anchor="middle" fill="#1c2733">
+    <g font-size="25" font-weight="bold"><text x="435" y="602">AMF</text><text x="600" y="602">PCF</text><text x="765" y="602">SMF</text></g>
+    <g font-size="20"><text x="435" y="630">Access</text><text x="600" y="630">Policy</text><text x="765" y="630">Sessions</text></g>
+  </g>
+  <g fill="#e3f3e6" stroke="#2f7d43" stroke-width="2">
+    <rect x="60" y="730" width="200" height="84" rx="8"/><rect x="335" y="730" width="200" height="84" rx="8"/><rect x="665" y="730" width="200" height="84" rx="8"/><rect x="940" y="730" width="200" height="84" rx="8"/>
+  </g>
+  <g fill="none" stroke="#2f7d43" stroke-width="6" marker-start="url(#green)" marker-end="url(#green)">
+    <path d="M263 772H332"/><path d="M538 772H662"/><path d="M868 772H937"/>
+  </g>
+  <g text-anchor="middle" fill="#173d21">
+    <g font-size="25" font-weight="bold"><text x="160" y="767">Device</text><text x="435" y="767">gNB</text><text x="765" y="767">UPF</text><text x="1040" y="767">Data network</text></g>
+    <g font-size="20"><text x="160" y="796">UE</text><text x="435" y="796">Base station</text><text x="765" y="796">Forwarding</text><text x="1040" y="796">Services</text></g>
+  </g>
+  <g font-size="21">
+    <text x="60" y="602" fill="#12395f">Dashed: proposed</text><text x="60" y="630" fill="#12395f">Solid: standard 5G</text>
+    <text x="880" y="602" fill="#2f7d43" font-weight="bold">Green: user data.</text><text x="880" y="630" fill="#2f7d43">It never enters the Hub.</text>
+  </g>
+
+  <path d="M60 850H1140" stroke="#c3ccd6" stroke-width="2"/>
+  <text x="60" y="900" font-size="30" font-weight="bold" fill="#12395f">How the prototype clears a device</text>
+  <g fill="#e8eef5" stroke="#12395f" stroke-width="2">
+    <rect x="60" y="930" width="184" height="130" rx="8"/><rect x="284" y="930" width="184" height="130" rx="8"/><rect x="508" y="930" width="184" height="130" rx="8"/><rect x="732" y="930" width="184" height="130" rx="8"/><rect x="956" y="930" width="184" height="130" rx="8"/>
+  </g>
+  <g stroke="#12395f" stroke-width="2.5" marker-end="url(#navy)"><path d="M246 995H282"/><path d="M470 995H506"/><path d="M694 995H730"/><path d="M918 995H954"/></g>
+  <g text-anchor="middle" fill="#12395f">
+    <g font-size="25" font-weight="bold"><text x="152" y="972">1. Learn</text><text x="376" y="972">2. Score</text><text x="600" y="972">3. Sign</text><text x="824" y="972">4. Verify</text><text x="1048" y="972">5. Decide</text></g>
+    <g font-size="20" fill="#1c2733">
+      <text x="152" y="1007">Normal device</text><text x="152" y="1033">behavior</text>
+      <text x="376" y="1007">Low trust means</text><text x="376" y="1033">no request</text>
+      <text x="600" y="1007">Trusted device</text><text x="600" y="1033">signs a token</text>
+      <text x="824" y="1007">Gateway runs</text><text x="824" y="1033">five checks</text>
+      <text x="1048" y="1007">Cleared, or</text><text x="1048" y="1033">rejected</text>
+    </g>
+  </g>
+
+  <path d="M60 1100H1140" stroke="#c3ccd6" stroke-width="2"/>
+  <text x="60" y="1150" font-size="30" font-weight="bold" fill="#12395f">Encryption alone is not enough</text>
+  <text x="60" y="1182" font-size="20" fill="#44566a">Altered packets accepted, out of 100 (simulation)</text>
+  <g font-size="21" fill="#1c2733"><text x="60" y="1226">Encryption only</text><text x="60" y="1306">Encryption + bit shuffling (experimental)</text><text x="60" y="1386">Encryption + integrity protection</text></g>
+  <g fill="#edf0f3"><rect x="60" y="1238" width="440" height="34"/><rect x="60" y="1318" width="440" height="34"/><rect x="60" y="1398" width="440" height="34"/></g>
+  <g fill="#a4322a"><rect x="60" y="1238" width="215.6" height="34"/><rect x="60" y="1318" width="4.4" height="34"/></g>
+  <g font-size="30" font-weight="bold" fill="#1c2733"><text x="516" y="1266">49</text><text x="516" y="1346">1</text><text x="516" y="1426">0</text></g>
+
+  <text x="640" y="1150" font-size="30" font-weight="bold" fill="#12395f">Three design rules</text>
+  <g fill="#12395f"><rect x="640" y="1182" width="6" height="66"/><rect x="640" y="1274" width="6" height="66"/><rect x="640" y="1366" width="6" height="66"/></g>
+  <g font-size="24" font-weight="bold" fill="#12395f"><text x="664" y="1206">Supplement, do not replace</text><text x="664" y="1298">Stay out of the data path</text><text x="664" y="1390">Keep AI advisory</text></g>
+  <g font-size="21" fill="#1c2733"><text x="664" y="1238">Subscriber authentication stays as it is.</text><text x="664" y="1330">Existing network functions enforce access.</text><text x="664" y="1422">Agents recommend. People or NFs decide.</text></g>
+
+  <rect y="1480" width="1200" height="110" fill="#12395f"/>
+  <g font-size="21" fill="#ffffff"><text x="60" y="1526"><tspan font-weight="bold">Runs today, on synthetic data:</tspan> device clearance, advisory agents, bit-flip simulation</text><text x="60" y="1560"><tspan font-weight="bold">Design only:</tspan> 5G Core integration, quarantine slice, agent credentials, 6G extensions</text></g>
+</svg>

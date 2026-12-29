@@ -4,6 +4,10 @@
 
 <p align="center">Rajib Dash · Research prototype · <a href="https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN">Repository</a> · <a href="README.md">Full design document</a></p>
 
+<p align="center"><a href="poster.svg"><img src="poster.svg" width="900" alt="Project poster. The Security Hub sits beside the 5G Core, outside the user-data path. A device is cleared in five steps. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
+
+<p align="center"><em>Select the poster to open it at full size. The sections below give the details.</em></p>
+
 | 49 of 100 | 0 of 100 | 0 |
 | :---: | :---: | :---: |
 | altered packets **accepted** when traffic is only encrypted | altered packets **accepted** when integrity protection is added | network actions the AI agents can **execute** on their own |
