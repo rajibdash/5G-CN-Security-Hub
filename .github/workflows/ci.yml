@@ -59,6 +59,14 @@ jobs:
           python -m venv "$RUNNER_TEMP/source-venv"
           "$RUNNER_TEMP/source-venv/bin/python" -m pip install packages/*.tar.gz
           "$RUNNER_TEMP/source-venv/bin/security-hub-run-ota" examples/ota_packet_scenario.json --demo-context --no-pacing --output-dir source-artifacts > /dev/null
+      - name: Test the installer
+        run: sh "$RUNNER_TEMP/delivery/deploy/install.sh" --with-clearance-demo "$RUNNER_TEMP/installer-venv"
+      - name: Test the container image
+        run: |
+          cd "$RUNNER_TEMP/delivery"
+          docker build -f deploy/Dockerfile -t security-hub:ci .
+          docker run --rm --network none --read-only --cap-drop ALL -v security-hub-data:/data security-hub:ci > container-result.json
+          python -c 'import json; result = json.load(open("container-result.json")); assert result["metrics"]["accepted_modified_packets"] == 49'
       - uses: actions/upload-artifact@v4
         with:
           name: security-hub-customer-delivery
