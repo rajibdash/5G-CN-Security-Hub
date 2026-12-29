@@ -220,7 +220,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       └── security-reviewer.md                                # AI reviewer for security flaws
 ├── .github/
 │   ├── workflows/
-│   │   ├── ci.yml                                              # Tests, clearance demo, and delivery build
+│   │   ├── ci.yml                                              # Tests, repository checks, eBPF filter, and delivery build
 │   │   └── codeql.yml                                          # Code scanning
 │   └── dependabot.yml                                          # Weekly dependency updates
 ├── bpf/
@@ -288,7 +288,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   ├── core_gateway.py                                 # Core ingress gateway
 │       │   ├── device_agent.py                                 # Edge clearance agent
 │       │   └── post_quantum.py                                 # ML-DSA-65 signatures
-│       ├── hub/                                                # Lab version of the Hub's decisions
+│       ├── hub/                                                # Lab version of the Hub and its service
 │       │   ├── __init__.py
 │       │   ├── attestation.py                                  # Signed attestation results
 │       │   ├── audit.py                                        # Tamper-evident audit log
