@@ -36,7 +36,7 @@ Add `--help` to any command to see its options. Example input files are in the [
 - [Poster: the design on one page](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/blob/main/docs/poster.md)
 - [AI agent and model guide](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/blob/main/docs/guides/ai-agents.md)
 - [Deployment guide](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/blob/main/docs/guides/deployment.md)
-- [What is done and what is not](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/blob/main/docs/status.md)
+- [What is done and what is not yet](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/blob/main/docs/status.md)
 - [Changelog](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/blob/main/CHANGELOG.md)
 - [Report a security problem](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/blob/main/SECURITY.md)
 
