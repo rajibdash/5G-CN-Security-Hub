@@ -17,6 +17,7 @@
 ### Added
 
 - A stricter trust limit for devices with AI agents (0.95 against 0.90), `AccessContext.runs_agents`, and `PsDomainGateway(agent_devices=...)` for the operator's list of devices that may run agents.
+- The delivery ZIP includes `simulations/`, which the documents link to.
 - A [defense-in-depth document](docs/design/defense-in-depth.md) for each layer, with what happens when the network changes during a clearance.
 - `QuarantineController.return_for_clearance`.
 - `SliceWatchdog` and `RemoteSlices`: a watchdog on another host withdraws every slice about 15 seconds after the Hub stops renewing it. A [design document](docs/design/hub-outage-security.md) describes the threats while the Hub is down, and `scripts/measure_outage.py` measures them.

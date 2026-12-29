@@ -13,6 +13,7 @@ See `docs/guides/ai-agents.md` for the integration and safety boundaries.
 - `bpf/`: socket filter for on-device agents, with its Linux test.
 - `deploy/`: installer and container recipe; see `docs/guides/deployment.md`.
 - `examples/`: synthetic input and the Hub, satellite handover, and device clearance demos.
+- `simulations/`: the SGP4, ProVerif, and ns-3 checks of the satellite rules. The ns-3 program is licensed under GPL-2.0-only.
 - `docs/` and `README.md`: design and usage documentation. Start with `docs/README.md`.
 - `CHANGELOG.md`: changes in each version, including moved files.
 - `BUILD_INFO.json`: package version and source commit.

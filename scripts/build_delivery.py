@@ -27,6 +27,7 @@ CONTENTS = (
     "deploy",
     "docs",
     "examples",
+    "simulations",
 )
 SOURCES = (
     "README.md",
