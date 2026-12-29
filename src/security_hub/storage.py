@@ -8,6 +8,7 @@ Description: State that survives a restart, in SQLite files on one host.
 from __future__ import annotations
 
 import sqlite3
+import time
 from collections.abc import Iterable
 from contextlib import closing
 from pathlib import Path
@@ -65,6 +66,53 @@ class DeviceStore:
             return database.execute(
                 "SELECT id, state, failures FROM devices ORDER BY id"
             ).fetchall()
+
+
+class ActiveLock:
+    """Held by the one Hub that may decide, while others on the same host wait.
+
+    Take it before opening the audit log and the device states. The operating system
+    releases it when the process ends, even after a crash, so no clock is involved.
+    The file must be on a local disk: locks on network storage are not reliable.
+    """
+
+    def __init__(self, path: str | Path) -> None:
+        self._path = Path(path)
+        self._held: sqlite3.Connection | None = None
+
+    def acquire(self, timeout_s: float | None = None) -> bool:
+        """Wait for the lock. Return False if the time runs out first."""
+        if self._held:
+            return True
+        end = None if timeout_s is None else time.monotonic() + timeout_s
+        while not self._try():
+            if end is not None and time.monotonic() >= end:
+                return False
+            time.sleep(0.05)
+        return True
+
+    def _try(self) -> bool:
+        """Take the lock if it is free. Any fault but "in use" is an OSError."""
+        connection = None
+        try:
+            connection = sqlite3.connect(
+                self._path, timeout=0, isolation_level=None, check_same_thread=False
+            )
+            connection.execute("BEGIN EXCLUSIVE")
+        except sqlite3.Error as error:
+            if connection:
+                connection.close()
+            if "locked" in str(error):
+                return False
+            raise OSError(f"cannot use the lock file: {error}") from error
+        self._held = connection
+        return True
+
+    def release(self) -> None:
+        """Let a waiting Hub take over."""
+        if self._held:
+            self._held.close()
+            self._held = None
 
 
 class UsedTokens:

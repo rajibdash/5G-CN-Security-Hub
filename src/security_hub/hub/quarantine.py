@@ -11,7 +11,7 @@ import functools
 import secrets
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from enum import Enum
 
@@ -278,6 +278,33 @@ class QuarantineController:
             device.state = DeviceState.BLOCKED
         self._record("production_recheck", context.device_id, decision)
         return decision
+
+    def in_production(self) -> list[str]:
+        """Return the devices that are in production now."""
+        with self._lock:
+            return [
+                name for name, device in self._devices.items()
+                if device.state is DeviceState.PRODUCTION
+            ]
+
+    @_locked
+    def withdraw(self, device_ids: Iterable[str], reason: str) -> None:
+        """Return devices from production to quarantine, for example without a monitor.
+
+        Every device loses its access, even if one of the records cannot be written.
+        A call without devices only repeats the unconfirmed slice withdrawals.
+        """
+        failure = None
+        for device_id in device_ids:
+            if self._get(device_id).state is not DeviceState.PRODUCTION:
+                continue
+            self._to_withdraw.add(device_id)
+            try:
+                self._quarantine(device_id, "returned", reason)
+            except OSError as error:
+                failure = error
+        if failure:
+            raise failure
 
     @_locked
     def release(self, device_id: str, operator: str) -> str:

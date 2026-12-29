@@ -111,6 +111,7 @@ def main() -> None:
         assessment = agent.analyze(report.to_mapping())
         advisory: dict[str, object] = {
             "anomaly": assessment.anomaly,
+            "unauthenticated": assessment.unauthenticated,
             "score": assessment.score,
             "threshold": assessment.threshold,
             "recommendation": assessment.recommendation,
@@ -119,6 +120,7 @@ def main() -> None:
     else:
         advisory = {
             "anomaly": None,
+            "unauthenticated": None,
             "score": None,
             "threshold": agent.threshold,
             "recommendation": (

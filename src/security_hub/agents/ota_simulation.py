@@ -15,11 +15,17 @@ from security_hub.ml.ota_detector import OtaSimulationDetector
 
 @dataclass(frozen=True)
 class OtaSimulationAssessment:
-    """Advice about one simulation run. It can never be executed."""
+    """Advice about one simulation run. It can never be executed.
+
+    ``anomaly`` is the model's result. ``unauthenticated`` is a plain rule: packets were
+    altered, but no integrity or authentication check ever rejected one. It also finds
+    a run without protection in which no altered packet happened to get through.
+    """
 
     run_id: str
     scenario_id: str
     anomaly: bool
+    unauthenticated: bool
     score: float
     threshold: float
     model_version: str
@@ -51,7 +57,17 @@ class OtaSimulationAnalysisAgent:
         if report.get("state") != "COMPLETED":
             raise ValueError("only completed simulation reports may be analyzed")
         result = self._detector.score_report(report)
-        if result.anomaly:
+        rates = report["metrics"]["rates"]
+        unauthenticated = not any(
+            rates.get(name, 0) > 0
+            for name in ("pdcp_integrity_reject_rate", "application_auth_reject_rate")
+        )
+        if unauthenticated and not result.anomaly:
+            recommendation = (
+                "No altered packet was accepted, but no integrity check rejected one "
+                "either; require operator review of the configured protection."
+            )
+        elif result.anomaly:
             recommendation = (
                 "Lab run exceeds the validated synthetic baseline; require operator "
                 "review and do not apply any production policy or network action."
@@ -65,6 +81,7 @@ class OtaSimulationAnalysisAgent:
             run_id=str(report["run_id"]),
             scenario_id=str(report["scenario_id"]),
             anomaly=result.anomaly,
+            unauthenticated=unauthenticated,
             score=result.score,
             threshold=result.threshold,
             model_version=result.model_version,

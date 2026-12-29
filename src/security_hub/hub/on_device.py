@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import threading
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Protocol
 
 from security_hub.agents.governance import GovernanceAgent
 from security_hub.agents.grants import GrantAuthority, GrantError
@@ -110,20 +112,30 @@ class PsDomainGateway:
         return "policy_allow"
 
 
+class Gateway(Protocol):
+    """What a device needs: a ``PsDomainGateway``, or a ``HubGateway`` over the network."""
+
+    def device_cleared(self, device_id: str) -> bool: ...
+
+    def connect(
+        self, device_id: str, agent_name: str, grant: str, network: str
+    ) -> AccessDecision: ...
+
+
 # TODO: N6 - Run this with the filter on a target device, started by its boot chain (Q3).
 class BootstrapAgent:
     """Device-side gate: every other on-device agent is locked out by default.
 
     An agent must be on the approved list with unchanged code, and the network must
     have cleared the device. With a ``socket_filter``, the kernel enforces both, also
-    for connections that are already open. Call ``sync`` regularly to update it.
+    for connections that are already open. ``run`` keeps it up to date.
     """
 
     def __init__(
         self,
         device_id: str,
         approved_agents: Mapping[str, str],
-        gateway: PsDomainGateway,
+        gateway: Gateway,
         socket_filter: SocketFilter | None = None,
     ) -> None:
         for name, digest in approved_agents.items():
@@ -144,6 +156,23 @@ class BootstrapAgent:
             if self._filter:
                 self._filter.set_cleared(cleared)
         return cleared
+
+    def run(self, stop: threading.Event, interval_s: float = 1.0) -> None:
+        """Call ``sync`` until told to stop, then lock the filter.
+
+        After trust is lost, access ends within about ``interval_s``. Without an answer
+        from the Hub it ends when the filter's lease does, so the lease must be longer.
+        """
+        try:
+            while not stop.is_set():
+                try:
+                    self.sync()
+                except OSError:
+                    pass  # Locked by sync, or else by the end of the lease
+                stop.wait(interval_s)
+        finally:
+            if self._filter:
+                self._filter.set_cleared(False)
 
     def start_agent(self, agent_name: str, code: bytes, cgroup: str | Path) -> AccessDecision:
         """Give an agent's cgroup its place in the filter if its code is approved."""

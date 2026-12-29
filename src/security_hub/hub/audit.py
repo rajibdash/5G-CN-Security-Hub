@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
 import re
 import threading
 from collections.abc import Callable, Iterator
@@ -119,8 +120,15 @@ class AuditLog:
             **fields,
         }
         record["mac"] = _mac(self._key, self.head, record)
-        with path.open(mode, encoding="utf-8") as stream:
-            stream.write(json.dumps(record, sort_keys=True) + "\n")
+        start = self._size if mode == "a" else 0
+        try:
+            with path.open(mode, encoding="utf-8") as stream:
+                stream.write(json.dumps(record, sort_keys=True) + "\n")
+        except OSError:
+            # A full disk can leave half a record, which would make the log unusable
+            if path.exists():
+                os.truncate(path, start)
+            raise
         self._size = path.stat().st_size
         self.count, self.head = self.count + 1, str(record["mac"])
         return record

@@ -13,9 +13,11 @@ import ssl
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from datetime import timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 try:
     from security_hub.clearance.certificates import (
@@ -35,16 +37,19 @@ from security_hub.hub import (
     AttestationService,
     AuditLog,
     AuditWitness,
+    BootstrapAgent,
     PsDomainGateway,
     QuarantineController,
     RemoteWitness,
     agent_subject,
+    verify_audit_log,
 )
 from security_hub.hub.service import (
     HYBRID_GROUP,
     MAXIMUM_BODY,
     HubClient,
     HubEventSink,
+    HubGateway,
     HubRevocations,
     HubServer,
     HubService,
@@ -55,11 +60,12 @@ from security_hub.simulation.ota.cli import demo_context
 from security_hub.simulation.ota.config import ScenarioConfig
 from security_hub.simulation.ota.reporting import LocalJsonlSink, persist_and_export
 from security_hub.simulation.ota.runner import ExperimentRunner
+from security_hub.storage import ActiveLock, DeviceStore
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-# TODO: N1 - Test a second instance of the service and an outage.
+# TODO: N1 - Test instances on several hosts.
 class ServiceTests(unittest.TestCase):
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
@@ -94,7 +100,8 @@ class ServiceTests(unittest.TestCase):
         return server.server_address[1]
 
     def context(
-        self, name, role, *, server=False, authority=None, post_quantum=False, **options
+        self, name, role, *, server=False, authority=None, post_quantum=False,
+        revoked=None, **options
     ):
         issuer = authority or self.authority
         private, public = new_key()
@@ -107,8 +114,15 @@ class ServiceTests(unittest.TestCase):
         trusted.write_bytes(self.authority.certificate_pem)
         return tls_context(
             base.with_suffix(".pem"), base.with_suffix(".key"), trusted, server=server,
-            post_quantum=post_quantum,
+            post_quantum=post_quantum, revoked=revoked,
         )
+
+    def clear(self) -> None:
+        """Take the device from quarantine to production."""
+        self.assess()
+        nonce = self.client().post("/v1/nonce", {})["nonce"]
+        answer = self.client().post("/v1/evidence", self.evidence(nonce))
+        self.assertEqual(answer["state"], "production")
 
     def client(self, name="d", role="device", **options) -> HubClient:
         return HubClient("127.0.0.1", self.port, self.context(name, role, **options))
@@ -147,6 +161,13 @@ class ServiceTests(unittest.TestCase):
         self.now += 61
         with self.assertRaisesRegex(ValueError, "no recent assessment"):
             device.post("/v1/connect", self.connection())
+        # The monitor has stopped: access ends, and does not return with its next report
+        self.service.maintain()
+        self.assertEqual(self.assess()["state"], "quarantined")
+        self.assertEqual(device.post("/v1/connect", self.connection())["outcome"], "deny")
+        self.clear()
+        self.service.maintain()
+        self.assertEqual(device.post("/v1/state", {})["state"], "production")
         self.assertEqual(self.assess(0.2)["state"], "blocked")
         self.assertEqual(device.post("/v1/connect", self.connection())["outcome"], "deny")
         answer = self.client("alice", "operator").post("/v1/release", {"device_id": "d"})
@@ -224,6 +245,183 @@ class ServiceTests(unittest.TestCase):
             device.post("/v1/evidence", self.evidence(nonce))
         self.assertNotEqual(self.devices.state("d").value, "production")
 
+    def test_a_revoked_certificate_is_refused_from_the_next_connection_on(self) -> None:
+        revoked = self.folder / "revoked.pem"
+        revoked.write_bytes(self.authority.revocation_list())
+        context = self.context("hub", "hub", server=True, revoked=revoked)
+        server = HubServer(self.service, context)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+        self.port = server.server_address[1]
+        stolen, other = self.client(), self.client("e")
+        self.assertIn("nonce", stolen.post("/v1/admit", {}))
+        certificate = (self.folder / "d-device.pem").read_bytes()
+        # Also when two lists are issued within the same second
+        self.authority.revoke(certificate)
+        revoked.write_bytes(self.authority.revoke(certificate))
+        server.load_revocations(revoked)
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(OSError):
+                stolen.post("/v1/nonce", {})
+        with self.assertRaisesRegex(ValueError, "not enrolled"):  # Reaches the Hub
+            other.post("/v1/admit", {})
+        # The same device with a new certificate
+        self.assertIn("nonce", self.client().post("/v1/nonce", {}))
+        with self.assertRaisesRegex(ValueError, "another issuer"):
+            LabCertificateAuthority().revoke(certificate)
+        with self.assertRaisesRegex(ValueError, "without a revocation list"):
+            with HubServer(
+                self.service, self.context("hub", "hub", server=True)
+            ) as plain:
+                plain.load_revocations(revoked)
+
+    def test_a_connection_cannot_be_resumed(self) -> None:
+        # Resuming would skip the check of the certificate, also of a revoked one
+        context = self.context("d", "device")
+        with socket.create_connection(("127.0.0.1", self.port), 5) as plain:
+            with context.wrap_socket(plain, server_hostname="127.0.0.1") as link:
+                link.sendall(b"POST /v1/state HTTP/1.0\r\nContent-Length: 2\r\n\r\n{}")
+                self.assertIn(b"400", link.recv(200))
+                self.assertFalse(link.session and link.session.has_ticket)
+
+    def test_a_revocation_list_that_is_missing_or_expired_refuses_everyone(self) -> None:
+        revoked = self.folder / "revoked.pem"
+        for content in (
+            self.authority.revocation_list(timedelta(seconds=-3)),
+            LabCertificateAuthority("other").revocation_list(),
+        ):
+            revoked.write_bytes(content)
+            self.port = self.serve(
+                self.service, self.context("hub", "hub", server=True, revoked=revoked)
+            )
+            with self.subTest(), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(OSError):
+                    self.client().post("/v1/admit", {})
+
+    def test_a_device_over_the_network_is_cut_off_soon(self) -> None:
+        times: list[tuple[float, bool]] = []
+
+        class Filter:
+            def set_cleared(self, cleared):
+                times.append((time.monotonic(), cleared))
+
+        def wait_for(cleared) -> float:
+            end = time.monotonic() + 5
+            while time.monotonic() < end:
+                if times and times[-1][1] is cleared:
+                    return times[-1][0]
+                time.sleep(0.005)
+            self.fail(f"the filter was not set to {cleared}")
+
+        gateway = HubGateway(self.client())
+        self.assertFalse(gateway.device_cleared("d"))  # Not admitted yet
+        self.client().post("/v1/admit", {})
+        agent = BootstrapAgent("d", {}, gateway, Filter())
+        stop = threading.Event()
+        worker = threading.Thread(target=agent.run, args=(stop, 0.05), daemon=True)
+        worker.start()
+        self.addCleanup(stop.set)
+        wait_for(False)
+        self.clear()
+        wait_for(True)
+        self.assertFalse(gateway.device_cleared("e"))  # The certificate is for "d"
+        self.assertEqual(
+            gateway.connect("d", "a", self.connection()["grant"], "n").reason, "policy_allow"
+        )
+        self.assess(0.2)
+        lost = time.monotonic()
+        self.assertLess(wait_for(False) - lost, 2)
+        stop.set()
+        worker.join(5)
+        self.assertFalse(times[-1][1])
+
+    def test_the_server_keeps_maintaining_after_a_failure(self) -> None:
+        calls, failures = threading.Semaphore(0), []
+
+        class Broken:
+            def handle(self, *arguments):
+                return 200, {}
+
+            def maintain(self):
+                calls.release()
+                if len(failures) < 2:
+                    failures.append(1)
+                    raise RuntimeError
+
+        with contextlib.redirect_stderr(io.StringIO()):
+            with patch.object(HubServer, "maintenance_interval_s", 0.01):
+                self.serve(Broken(), self.context("hub", "hub", server=True))
+                for _ in range(3):
+                    self.assertTrue(calls.acquire(timeout=5))
+
+    def test_a_standby_takes_over(self) -> None:
+        def start(port: int = 0) -> HubServer:
+            """What each instance does once it holds the lock."""
+            audit = AuditLog(folder / "audit.jsonl", b"a" * 32)
+            devices = QuarantineController(
+                AccessPolicy(), audit, store=DeviceStore(folder / "devices.db"),
+                attestation=AttestationPolicy("v", self.attestation_key.public, {"good"}),
+            )
+            gateway = PsDomainGateway(
+                devices, GrantAuthority("lab", self.grant_key.public),
+                GovernanceAgent({"lab"}, {"ps_domain.connect"}), audit,
+            )
+            service = HubService(
+                devices, gateway, {"d": ["ps"], "bad": ["ps"]},
+                LocalJsonlSink(folder / "events.jsonl"),
+            )
+            server = HubServer(
+                service, self.context("hub", "hub", server=True), port=port
+            )
+            threading.Thread(
+                target=server.serve_forever, args=(0.01,), daemon=True
+            ).start()
+            return server
+
+        folder = self.folder / "shared"
+        folder.mkdir()
+        first_lock, second_lock = (ActiveLock(folder / "active.lock") for _ in range(2))
+        self.assertTrue(first_lock.acquire(0))
+        self.assertFalse(second_lock.acquire(0.1))
+        first = start()
+        # Reserve the standby's address without listening on it
+        with socket.create_server(("127.0.0.1", 0)) as reserved:
+            standby = reserved.getsockname()
+        ports = [first.server_address[:2], standby]
+        device, bad, monitor = (
+            HubClient(*ports[0], self.context(name, role), standby=ports[1:])
+            for name, role in (("d", "device"), ("bad", "device"), ("m", "monitor"))
+        )
+        for name, client, trust in (("d", device, 0.95), ("bad", bad, 0.95), ("bad", bad, 0.1)):
+            monitor.post(
+                "/v1/assessment", {"device_id": name, "trust_score": trust, "risk_score": 0.1}
+            )
+            if trust > 0.9:
+                nonce = client.post("/v1/admit", {})["nonce"]
+                result = self.verifier.attest(name, nonce, "good")
+                client.post(
+                    "/v1/evidence", {"nonce": nonce, "attestation": result, "slice": "ps"}
+                )
+        self.assertEqual(bad.post("/v1/state", {})["state"], "blocked")
+        self.assertEqual(device.post("/v1/state", {})["state"], "production")
+        first.shutdown()
+        first.server_close()
+        with self.assertRaises(OSError):  # An outage: no Hub, no access
+            HubGateway(device).device_cleared("d")
+        first_lock.release()
+        self.assertTrue(second_lock.acquire(5))
+        self.addCleanup(second_lock.release)
+        second = start(standby[1])
+        self.addCleanup(second.server_close)
+        self.addCleanup(second.shutdown)
+        self.assertEqual(bad.post("/v1/state", {})["state"], "blocked")
+        self.assertEqual(device.post("/v1/state", {})["state"], "quarantined")
+        # The first instance, if it still ran, could not write to the log any more
+        with self.assertRaisesRegex(OSError, "changed by something else"):
+            first.service._devices.release("bad", "alice")
+        verify_audit_log(folder / "audit.jsonl", b"a" * 32)
+
     def test_attestation_is_required(self) -> None:
         plain = QuarantineController(AccessPolicy(), self.audit)
         with self.assertRaisesRegex(ValueError, "attestation policy"):
@@ -291,6 +489,47 @@ class ServiceTests(unittest.TestCase):
         classical.set_groups("X25519")
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(OSError):
             HubClient("127.0.0.1", port, classical).post("/v1/nonce", {})
+
+    def test_post_quantum_certificates(self) -> None:
+        try:
+            self.authority = LabCertificateAuthority(post_quantum=True)
+        except ValueError as error:
+            self.assertRegex(str(error), "ML-DSA")  # Refused, not silently weaker
+            self.skipTest("this cryptography version cannot create ML-DSA certificates")
+        private, public = new_key(post_quantum=True)
+        certificate = self.authority.issue("d", "device", public)
+        trusted = self.authority.certificate_pem
+        self.assertEqual(read_device_certificate(certificate, trusted)[:2], ("d", public))
+        with self.assertRaises(ValueError):
+            read_device_certificate(
+                certificate, LabCertificateAuthority(post_quantum=True).certificate_pem
+            )
+        if ssl.OPENSSL_VERSION_INFO < (3, 5):
+            self.skipTest("TLS with ML-DSA certificates needs OpenSSL 3.5")
+        revoked = self.folder / "revoked.pem"
+        revoked.write_bytes(self.authority.revocation_list())
+        (self.folder / "authority.pem").write_bytes(trusted)
+
+        def context(name, role, server=False):
+            key, public = new_key(post_quantum=True)
+            base = self.folder / f"pq-{name}"
+            base.with_suffix(".key").write_bytes(key)
+            base.with_suffix(".pem").write_bytes(
+                self.authority.issue(name, role, public, server=server)
+            )
+            return tls_context(
+                base.with_suffix(".pem"), base.with_suffix(".key"),
+                self.folder / "authority.pem", server=server,
+                revoked=revoked if server else None,
+            )
+
+        port = self.serve(self.service, context("hub", "hub", server=True))
+        device = HubClient("127.0.0.1", port, context("d", "device"))
+        self.assertIn("nonce", device.post("/v1/admit", {}))
+        revoked.write_bytes(self.authority.revoke((self.folder / "pq-d.pem").read_bytes()))
+        port = self.serve(self.service, context("hub", "hub", server=True))
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(OSError):
+            HubClient("127.0.0.1", port, device._context).post("/v1/nonce", {})
 
     def test_an_audit_witness_on_another_host(self) -> None:
         port = self.serve(

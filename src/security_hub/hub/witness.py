@@ -67,6 +67,9 @@ class AuditWitness:
         except OSError:
             return 503, {"error": "the witness cannot store the hash"}
 
+    def maintain(self) -> None:
+        """Nothing to do between requests."""
+
     def _store(self, name: str, count: int, head: str) -> None:
         """Append a newer hash. A second hash for the same record is refused."""
         saved_count, saved_head = self._heads.get(name, (0, START))

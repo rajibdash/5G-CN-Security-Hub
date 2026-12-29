@@ -72,6 +72,19 @@ class OtaMlTests(TestCase):
                     self.assertTrue(result.human_approval_required)
                     self.assertFalse(result.executable)
 
+    def test_a_run_without_protection_is_found_even_if_nothing_got_through(self) -> None:
+        for mode, expected in (
+            ("cipher_only", True), ("cipher_shuffle", True),
+            ("cipher_nia", False), ("cipher_app_auth", False),
+        ):
+            for seed in range(3):
+                with self.subTest(mode=mode, seed=seed):
+                    report = simulate(mode=mode, packets=100, seed=seed, **PAIR)
+                    result = self.agent.analyze(report)
+                    self.assertIs(result.unauthenticated, expected)
+                    if expected:
+                        self.assertIn("operator", result.recommendation)
+
     def test_one_accepted_packet_in_a_full_run_is_enough(self) -> None:
         rates = dict.fromkeys(OTA_FEATURE_NAMES, 0.0)
         self.assertFalse(self.model.score(rates).anomaly)
