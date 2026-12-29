@@ -15,6 +15,7 @@ This guide covers installing, checking, and removing the Security Hub prototype 
 | Repository verification (needs a git checkout) | `security-hub-verify-repo` | No |
 | Hub demo: quarantine and on-device agents | `examples/run_hub_demo.py` | No |
 | Hub service demo (optional) | `examples/run_hub_service_demo.py` | Only during installation |
+| Satellite handover demo | `examples/run_ntn_demo.py` | No |
 | Device clearance demo (optional) | `examples/run_clearance_demo.py` | Only during installation |
 
 ## Requirements
@@ -82,6 +83,9 @@ The simulation prints one JSON result. With the included scenario, expect:
 - **Run names:** a run never replaces an existing report. Choose a new `--run-id` or leave it out.
 - **Keys:** `--demo-context` uses fixed, public keys. For other lab runs, pass lab-only keys with `--context-file` and restrict who can read that file.
 - **Data:** do not load subscriber data, credentials, or live network telemetry.
+- **Hub service:** the Hub must run for devices to keep their access. Without it, a cleared device's socket filter locks within about five seconds. Do not use this for emergency communication.
+- **Standby:** let your start-up code take an `ActiveLock` before it opens the audit log and the device states. A second Hub on the same host then waits until the first one stops. Give clients its address with `HubClient(standby=...)`. After a takeover, monitors and the network have to report again, and devices have to show fresh evidence. `scripts/measure_hub.py` shows an example.
+- **Stolen device key:** start the Hub with a revocation list, even an empty one, because it cannot load one later otherwise. When a key is stolen, revoke the certificate, copy the new revocation list to the Hub, call `load_revocations`, and block the device as an operator (`/v1/block`). Renew the list before it expires, after 24 hours by default; an expired list makes the Hub refuse everyone. The separate clearance gateway does not read the list; call its `revoke_device`.
 - **Origin:** checksums detect damaged files but do not prove who made the package. Get the ZIP from a trusted source. `BUILD_INFO.json` records the version and source commit.
 
 ## Upgrade, roll back, and remove

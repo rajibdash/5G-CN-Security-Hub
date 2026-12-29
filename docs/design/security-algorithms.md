@@ -10,7 +10,8 @@ This document lists every security algorithm that the Security Hub prototype use
 - **New methods verified in the lab:** ML-DSA-65 signatures next to the classical ones, and a TLS key exchange that combines X25519 with ML-KEM-768.
 - **5G radio algorithms verified in the lab:** 128-NEA2 and 128-NIA2, the AES-based pair, checked against published 3GPP test vectors.
 - **Main finding:** encryption alone does not protect an agent's data against changes. With encryption only, 49 of 100 altered packets were accepted. With integrity protection, none were.
-- **Not ready yet:** 256-bit radio algorithms, post-quantum certificates, and post-quantum protection of the subscriber identity.
+- **Only with a recent library:** post-quantum certificates (ML-DSA-65).
+- **Not ready yet:** 256-bit radio algorithms, and post-quantum protection of the subscriber identity.
 
 ## 2. Where each algorithm protects an on-device agent
 
@@ -59,7 +60,7 @@ This is also the inventory that a move to post-quantum algorithms starts from. "
 | --- | --- | --- | --- | --- |
 | Connection encryption | AES-256-GCM first; ChaCha20-Poly1305 or AES-128-GCM if the other side needs it | RFC 8446 | Low | [service.py](../../src/security_hub/hub/service.py) |
 | Connection key exchange | Chosen by OpenSSL, or X25519 with ML-KEM-768 if required | RFC 7748, FIPS 203 | At risk unless ML-KEM is required | [service.py](../../src/security_hub/hub/service.py) |
-| Certificates | ECDSA P-256 with SHA-256 | FIPS 186-5 | At risk | [certificates.py](../../src/security_hub/clearance/certificates.py) |
+| Certificates and revocation lists | ECDSA P-256 with SHA-256, or ML-DSA-65 | FIPS 186-5, FIPS 204 | At risk unless ML-DSA is used | [certificates.py](../../src/security_hub/clearance/certificates.py) |
 | Clearance requests | ECDSA P-256, optionally with ML-DSA-65 | FIPS 186-5, FIPS 204 | At risk unless ML-DSA is enrolled | [device_agent.py](../../src/security_hub/clearance/device_agent.py) |
 | Agent grants and attestation results | Ed25519, optionally with ML-DSA-65 | RFC 8032, FIPS 204 | At risk unless the hybrid key is used | [keys.py](../../src/security_hub/keys.py) |
 | Audit records | HMAC-SHA-256 chain | RFC 2104, FIPS 180-4 | Low | [audit.py](../../src/security_hub/hub/audit.py) |
@@ -97,7 +98,7 @@ The operator's network provides these. The Hub relies on them and does not imple
 | **Audit witness on another host** | A Hub host that rewrites its own history | A shortened or rewritten log is detected, even by someone who has the audit key | Verified |
 | **Keyed bit shuffling** | Targeted bit flips | Fewer altered packets get through, but some still do | Experiment only; never a replacement for integrity protection |
 | **256-NEA and 256-NIA (SNOW 5G, AES-256, ZUC-256)** | Lower long-term margin of 128-bit keys | The algorithms are specified, but TS 33.501 version 20.3.0 has no identifiers for them, so a 5G SA network cannot select them by that specification | Not implemented |
-| **Post-quantum certificates** | A forged device or Hub identity | The certificate builder of the Python library used here (cryptography 48.0.1) does not accept ML-DSA keys | Not possible here yet |
+| **Post-quantum certificates** | A forged device or Hub identity | The lab authority can issue and revoke ML-DSA-65 certificates, and TLS 1.3 accepts them. Needs OpenSSL 3.5 and a recent `cryptography` version; 48.0.1 refuses, and 51.0.1 works. | Verified in CI; not on the computer used for the costs below |
 | **Post-quantum SUCI** | Tracking of subscribers | 3GPP recommends one hybrid and one purely post-quantum profile but has not fixed the algorithms | Waiting for 3GPP |
 
 The direction matches the 3GPP study on post-quantum cryptography, TR 33.703 version 20.1.0 (September 2026). It names hybrid key exchange for TLS 1.3, and ML-DSA certificates, among the documents to consider for the specifications.
@@ -112,10 +113,10 @@ Measured on 29 December 2026 on one Intel computer with Python 3.15 and OpenSSL 
 | Ed25519 | 32 bytes | 64 bytes | 0.12 ms | 0.24 ms |
 | ML-DSA-65 | 1,952 bytes | 3,309 bytes | 5.5 ms | 1.0 ms |
 
-| TLS 1.3 handshake, certificates on both sides | Device sends | Hub sends | Time |
+| TLS 1.3 handshake, ECDSA certificates on both sides | Device sends | Hub sends | Time |
 | --- | --- | --- | --- |
-| X25519 | 1,327 bytes | 2,800 bytes | 1.7 ms |
-| X25519 with ML-KEM-768 | 2,503 bytes | 3,889 bytes | 1.9 ms |
+| X25519 | 1,325 bytes | 1,362 bytes | 1.5 ms |
+| X25519 with ML-KEM-768 | 2,503 bytes | 2,450 bytes | 1.7 ms |
 
 - **The hybrid key exchange is cheap.** It adds about 2.3 KB to each new connection and little time. Start with it, because recorded traffic is the threat that exists today.
 - **Post-quantum signatures are large.** Each ML-DSA-65 signature adds 3.3 KB. Use it for clearance, grants, and attestation, not for every message.
@@ -148,7 +149,7 @@ To require the hybrid key exchange, pass `post_quantum=True` to `tls_context`. O
 
 | Open point | Needs | Tracker |
 | --- | --- | --- |
-| Post-quantum certificates | Library support, then a choice of certificate format | N13, Q10 |
+| Post-quantum certificates | A decision on what moves first and on the certificate format | N13, Q10 |
 | Keys in the device's secure hardware | A target device | P1, Q3 |
 | A connection to a real NSSAAF | An operator's test network | N4, N5, Q1 |
 | Cost on a small device and over a radio link | A target device and a radio lab | I8 |

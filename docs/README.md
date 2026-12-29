@@ -20,6 +20,7 @@ New here? Start with the [poster](poster.md), then check the [status tracker](st
 | [Security Hub design](design/security-hub-design.md) | Understand the main design and its network diagrams |
 | [Implementation design notes](design/design-notes.md) | See the Hub's components, integration points, and quarantine flow |
 | [Security algorithms](design/security-algorithms.md) | See which algorithms protect on-device agents, and which new ones are being tested |
+| [TN-NTN security](design/ntn-security.md) | See what changes when a device moves between ground and satellite networks |
 | [Agentic AI identity framework](design/agentic-ai-identity-framework.md) | See how AI agents get identities and limited permissions |
 | [AI infusion in the 6G Core](design/6g-core-ai-infusion.md) | See where AI runs in a 6G core |
 | [6G access-stratum security](design/6g-access-stratum-security.md) | Follow the radio-side security changes |

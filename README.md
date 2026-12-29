@@ -51,6 +51,7 @@
 - [Conclusion](#conclusion)
 - [Disclaimer](#disclaimer)
 - [Author and License](#author-and-license)
+- [Citation](#citation)
 
 ## Overview
 
@@ -73,7 +74,7 @@ people stay in control of every decision that AI supports.
 **Objectives:** what the project works toward
 
 1. Add a security layer to 5G Core networks that supports the 3GPP security controls and does not replace them.
-2. Stay outside the user-data path, so that a fault in the Hub does not stop calls or data that are already flowing.
+2. Stay outside the user-data path, so that a fault in the Hub does not stop the network's own calls and data. AI agents on a device are the exception: without the Hub they lose access within seconds ([Q5](docs/status.md#needs-more-design-information)).
 3. Give each device and AI agent only the access it needs, for a short time, and withdraw it when trust is lost.
 4. Keep AI advisory: it supplies evidence, and the responsible network function or operator decides.
 5. Prepare for post-quantum cryptography and 6G without a redesign.
@@ -86,6 +87,7 @@ people stay in control of every decision that AI supports.
 | Keep on-device agents off the PS domain until their device is cleared | Works in a Linux kernel; not tested on a device |
 | Measure how well each kind of protection stops altered packets | Done in simulation; see the [results](docs/results.md) |
 | Record every access decision so that later changes are noticed | Works in the lab |
+| Keep the protection when a device moves between ground and satellite networks | Works on simulated orbits; [open-source tests](docs/design/ntn-security.md#tasks) are planned |
 | Connect the Hub to a 5G Core and test it with an operator | Not started; needs [outside decisions](docs/status.md#needs-more-design-information) |
 
 ### Operational Resilience
@@ -155,18 +157,14 @@ Before going into domain-specific rules, a cybersecurity architect should design
 
 ### Install a Released Version
 
-Each version is published on [PyPI](https://pypi.org/project/security-hub-ai/), and on the [releases page](https://github.com/rajibdash/5G-CN-Security-Hub/releases) as a Python wheel, a source archive, and a complete delivery
-ZIP. Python 3.10 or later is required.
-
-```sh
-python -m pip install security-hub-ai
-```
-
-To install this version from GitHub instead:
+Each version is on the [releases page](https://github.com/rajibdash/5G-CN-Security-Hub/releases) as a Python wheel, a source archive,
+and a complete delivery ZIP. Python 3.10 or later is required.
 
 ```sh
 python -m pip install https://github.com/rajibdash/5G-CN-Security-Hub/releases/download/v0.2.2/security_hub_ai-0.2.2-py3-none-any.whl
 ```
+
+The package is not on PyPI yet.
 
 To use a container instead:
 
@@ -190,6 +188,7 @@ python -m unittest discover -s tests
 | Task | Command |
 | --- | --- |
 | See a device leave quarantine and its agents reach the PS domain | `python examples/run_hub_demo.py` |
+| See which ground and satellite handovers are accepted | `python examples/run_ntn_demo.py` |
 | Train a telemetry baseline | `security-hub-train-baseline examples/normal_telemetry.jsonl baseline-model.json` |
 | Score new telemetry with it | `security-hub-score-telemetry baseline-model.json examples/mixed_telemetry.jsonl` |
 | Run the bit-flip simulation | `security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing` |
@@ -206,10 +205,11 @@ This is a research prototype, not a production security product. See the [AI age
 | May the device leave quarantine? | `hub` | Applies the access policy, tracks the device, and records each decision |
 | May an agent on the device reach the PS domain? | `hub` | Keeps agents locked until the device is cleared, then checks each agent's grant on the device and in the network |
 | What may an AI agent do? | `agents` | Checks identity, grants, and an allowlist; results are advice for a person |
+| Is a device's connection safe after it moves between ground and satellite? | `hub` | Checks encryption, keys, links from orbit, the satellite, and the position |
 | Is network behavior unusual? | `ml` | Learns a baseline and scores telemetry or simulation reports |
 | What happens when bits are flipped in transit? | `simulation` | Compares four kinds of protection on synthetic packets |
 
-`run_hub_service_demo.py` runs the Hub as a lab service: a device, a monitor, and an operator connect over mutual TLS, each with its own certificate. Only one instance can run at a time (N1 in the [status tracker](docs/status.md#partially-done)).
+`run_hub_service_demo.py` runs the Hub as a lab service: a device and a monitor connect over mutual TLS, each with its own certificate. A second Hub on the same host can take over when the first one stops; several hosts are not supported yet (N1 in the [status tracker](docs/status.md#partially-done)).
 
 **Which languages?** The decisions are written in Python, where clarity matters more than speed. The on-device socket filter runs inside the Linux kernel, so it is written in [C as an eBPF program](bpf/ps_domain_filter.bpf.c). Nothing here needs C++.
 
@@ -255,6 +255,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 | --- | --- |
 | [Implementation design notes](docs/design/design-notes.md) | Hub placement, runtime components, NF integration, and the quarantine-slice flow |
 | [Security algorithms](docs/design/security-algorithms.md) | Algorithms that protect on-device AI agents with a 5G SA core, and new methods being tested |
+| [TN-NTN security](docs/design/ntn-security.md) | Checks for handovers between ground and satellite networks, and open-source verification tasks |
 | [Agentic AI identity framework](docs/design/agentic-ai-identity-framework.md) | Design and implementation guide for agent identity and access management |
 | [AI infusion in the 6G Core](docs/design/6g-core-ai-infusion.md) | Detailed, diagrammed design based on the supplied 6G Core AI Infusion presentation |
 | [6G access-stratum security](docs/design/6g-access-stratum-security.md) | Detailed notes and diagrams |
@@ -293,6 +294,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── 6g-core-ai-infusion.md                              # AI integration architecture for the 6G Core
 │   │   ├── agentic-ai-identity-framework.md                    # Agent IAM design and implementation
 │   │   ├── design-notes.md                                     # Hub implementation notes
+│   │   ├── ntn-security.md                                     # Ground and satellite handovers (TN-NTN)
 │   │   ├── ota-bit-flip-simulation-design.md                   # Simulation contracts and examples
 │   │   ├── security-algorithms.md                              # Security algorithms for on-device agents and 5G SA
 │   │   └── security-hub-design.md                              # Main design document and diagrams
@@ -315,7 +317,8 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── ota_packet_scenario.json                                # OTA simulation scenario
 │   ├── run_clearance_demo.py                                   # Device clearance demo (clearance extra)
 │   ├── run_hub_demo.py                                         # Quarantine and on-device agent demo
-│   └── run_hub_service_demo.py                                 # Hub service over mutual TLS (clearance extra)
+│   ├── run_hub_service_demo.py                                 # Hub service over mutual TLS (clearance extra)
+│   └── run_ntn_demo.py                                         # Ground and satellite handover demo
 ├── references/
 │   ├── industry/                                               # Vendor and industry publications (PDF)
 │   ├── research/                                               # Academic papers and surveys (PDF)
@@ -327,6 +330,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── generate_telemetry.py                                   # Recreates the example telemetry
 │   ├── measure_crypto.py                                       # Measures the cost of the algorithms
 │   ├── measure_hub.py                                          # Load, cut-off time, and takeover of the lab Hub
+│   ├── measure_ntn.py                                          # Attacks the satellite position check
 │   ├── release_notes.py                                        # Checks a version tag and prints its notes
 │   └── run_evidence.py                                         # Recreates docs/results.md
 ├── src/
@@ -355,7 +359,9 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   ├── __init__.py
 │       │   ├── attestation.py                                  # Signed attestation results
 │       │   ├── audit.py                                        # Tamper-evident audit log
+│       │   ├── ntn.py                                          # Checks of ground and satellite paths
 │       │   ├── on_device.py                                    # On-device agents and the PS domain
+│       │   ├── orbit.py                                        # Satellite orbits and position checks
 │       │   ├── policy.py                                       # Access policy
 │       │   ├── quarantine.py                                   # Quarantine flow
 │       │   ├── service.py                                      # Hub service and client over mutual TLS
@@ -404,6 +410,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── test_hub.py                                             # Policy, quarantine, audit, and PS access
 │   ├── test_ml.py                                              # Telemetry detector
 │   ├── test_nr_aes.py                                          # Real 5G algorithms (clearance extra)
+│   ├── test_ntn.py                                             # Ground and satellite handovers
 │   ├── test_ota_cli.py                                         # OTA CLI, end to end
 │   ├── test_ota_ml.py                                          # OTA model and agent
 │   ├── test_ota_packets.py                                     # Packets and bit operations
@@ -540,7 +547,37 @@ This table is a summary. The [license text](LICENSE) is what counts.
   this license does not cover them.
 - The [socket filter](bpf/ps_domain_filter.bpf.c) may also be used under `GPL-2.0-only`, the license of the Linux kernel.
 
-**To credit this work,** use:
+## Citation
 
-> Rajib Dash, *Security Hub Framework Design for 5G Core Networks*, 2026.
+If you use this work, please cite this article and its author, **Rajib Dash**.
+
+| Article information | Details |
+| --- | --- |
+| Title | Security Hub Framework Design for 5G Core Networks |
+| Author | Rajib Dash |
+| Published | 29 December 2026, version 0.2.2 |
+| Type | Technical article with a research prototype |
+| Where | GitHub, <https://github.com/rajibdash/5G-CN-Security-Hub> |
+| Full text | [PDF edition](docs/security-hub-framework-design-for-5g-core-networks.pdf) |
+| License | GPL-3.0-only |
+
+**Text:**
+
+> Dash, R. (2026, December 29). *Security Hub Framework Design for 5G Core Networks* (Version 0.2.2). GitHub.
 > <https://github.com/rajibdash/5G-CN-Security-Hub>
+
+**BibTeX:**
+
+```bibtex
+@misc{dash2026securityhub,
+  author       = {Dash, Rajib},
+  title        = {Security Hub Framework Design for {5G} Core Networks},
+  year         = {2026},
+  month        = dec,
+  howpublished = {GitHub},
+  note         = {Version 0.2.2},
+  url          = {https://github.com/rajibdash/5G-CN-Security-Hub}
+}
+```
+
+The article is self-published. It has no DOI and has not been peer reviewed.

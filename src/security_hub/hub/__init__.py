@@ -15,6 +15,7 @@ from .audit import (
     verify_archives,
     verify_audit_log,
 )
+from .ntn import AccessPath, AccessPathMonitor, NtnPolicy, PathDecision
 from .on_device import BootstrapAgent, PsDomainGateway, agent_subject
 from .policy import AccessContext, AccessDecision, AccessOutcome, AccessPolicy
 from .quarantine import DeviceState, QuarantineController
@@ -25,6 +26,8 @@ __all__ = [
     "AccessContext",
     "AccessDecision",
     "AccessOutcome",
+    "AccessPath",
+    "AccessPathMonitor",
     "AccessPolicy",
     "AttestationError",
     "AttestationPolicy",
@@ -34,6 +37,8 @@ __all__ = [
     "BootstrapAgent",
     "DeviceState",
     "LabCore",
+    "NtnPolicy",
+    "PathDecision",
     "PsDomainGateway",
     "QuarantineController",
     "RemoteWitness",

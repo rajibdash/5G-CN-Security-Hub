@@ -8,15 +8,29 @@
 
 ### Added
 
+- A citation with the article's details at the end of the README.
 - A [description of every security algorithm](docs/design/security-algorithms.md) that protects on-device AI agents with a 5G SA core, with an inventory, test results, and measured costs.
 - The real 5G algorithms 128-NEA2 and 128-NIA2 in the simulation (`--algorithms nr-aes`, clearance extra), checked against published 3GPP test vectors.
 - `tls_context(post_quantum=True)` requires a key exchange that combines X25519 with ML-KEM-768. It needs Python 3.15 and OpenSSL 3.5.
 - `AuditWitness` keeps the newest hash of the audit log on another host.
 - `QuarantineController(slices=...)` allows and revokes the production slice. `LabCore` models the 3GPP rules for tests.
 - `scripts/measure_crypto.py` measures the size and time of the algorithms.
+- Security for handovers between ground and satellite networks (TN-NTN): a [design document](docs/design/ntn-security.md), `AccessPathMonitor`, the Hub route `/v1/path`, a demo, and `scripts/measure_ntn.py`.
+- Certificate revocation: `LabCertificateAuthority.revoke` and `tls_context(revoked=...)`. Operators can block a device with `/v1/block`.
+- Post-quantum certificates with ML-DSA-65, where the installed `cryptography` version supports them.
+- A second Hub on the same host takes over when the first one stops (`ActiveLock`, `HubClient(standby=...)`).
+- `scripts/measure_hub.py` measures load, the time to cut off a device, and the takeover.
+- The simulation report assessment names runs whose packets had no integrity protection.
+
+### Security
+
+- The on-device socket filter locks by itself when the bootstrap agent stops.
+- A device goes back to quarantine when its monitor stops reporting.
+- A connection to the Hub ends after 30 seconds, so slow clients cannot hold every place.
 
 ### Fixed
 
+- A half-written audit record after a full disk no longer makes the log unreadable.
 - The design named the wrong 3GPP service for changing a device's slice. It now uses slice-specific authentication (TS 23.502 clause 4.2.9).
 - An audit log with a saved copy of its last hash no longer reports missing records after a crash during archiving.
 - Running all release jobs again no longer fails because the release exists, and an already published version can be uploaded to PyPI by hand.

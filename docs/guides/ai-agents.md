@@ -17,7 +17,8 @@ src/security_hub/
   agents/       governance, grants, intent planning, placement, local inference, analysis,
                 translation, simulation report assessment, repository verification
   clearance/    device agent, behavioral baseline, and core gateway (clearance extra)
-  hub/          access policy, quarantine, on-device agent access, audit log
+  hub/          access policy, quarantine, on-device agent access, audit log, and
+                checks of ground and satellite paths
   ml/           fixed telemetry features, robust baseline detectors, training and
                 scoring CLIs, and the pretrained simulation model
   simulation/   isolated OTA packet-model simulation and its CLI
@@ -67,7 +68,7 @@ Run `python examples/run_hub_demo.py`. It needs no extra packages and shows how 
 4. The gateway in front of the PS domain checks the device state and the grant again, because a compromised device could skip its own checks.
 5. When the device loses trust, its agents lose access at the next connection attempt.
 
-This demo models the decisions only and opens no sockets. The kernel side is a separate [eBPF filter](../../bpf/ps_domain_filter.bpf.c), which blocks agents until the device is cleared and stops connections that are already open. `BootstrapAgent` controls it through `bpftool`. Call its `sync` method regularly, because the filter changes only then.
+This demo models the decisions only and opens no sockets. The kernel side is a separate [eBPF filter](../../bpf/ps_domain_filter.bpf.c), which blocks agents until the device is cleared and stops connections that are already open. `BootstrapAgent` controls it through `bpftool`. Its `run` method asks the Hub every second and renews the filter. Without a renewal, the filter locks by itself after five seconds.
 
 To test the filter, use a Linux computer with cgroup v2, `clang`, `bpftool`, and the `libbpf` headers. The test needs root and removes everything it adds:
 
@@ -83,7 +84,8 @@ With the `clearance` extra installed, run `python examples/run_hub_service_demo.
 | --- | --- |
 | `device` | Ask for admission, send evidence, and request a connection, for itself only |
 | `monitor` | Report the trust and risk scores of a device |
-| `operator` | Release a blocked device back to quarantine |
+| `network` | Report how a device is connected, for example after a handover to a satellite |
+| `operator` | Block a device, or release a blocked device back to quarantine |
 | `simulation` | Send simulation events |
 | `issuer` | Revoke a grant |
 | `service` | Ask whether a grant is revoked |
@@ -128,6 +130,7 @@ This map covers the current components. The [status tracker](../status.md) lists
 | `LocalInferenceAgent` | Score one NF telemetry event using the trained baseline. |
 | `NetworkAnalysisAgent` | Correlate local assessments across distinct NFs as advisory signals. |
 | `GovernanceAgent` | Enforce a deterministic allowlist over verified identity, issuer, capability, and target inputs. |
+| `AccessPathMonitor` | Check how a device is connected after a handover between ground and satellite networks. |
 | `GrantAuthority` | Issue, narrow, verify, and revoke short-lived agent grants. |
 | `BootstrapAgent` | Keep other on-device agents locked until the device is cleared. |
 | `PsDomainGateway` | Decide again, on the network side, whether an on-device agent may reach the PS domain. |
@@ -184,7 +187,9 @@ attack. It is then tested on runs of 5,000 packets with other seeds and keys:
 | 30 with bit shuffling | 21 | No, reported only |
 
 In the nine shuffling runs that were not flagged, no altered packet was
-accepted, so nothing in the report set them apart from protected runs.
+accepted, so the rates that the model uses were the same as in protected runs.
+A separate fixed rule finds them: it names every run in which no integrity check
+rejected a packet.
 
 `OtaSimulationAnalysisAgent` requires a passed artifact, rejects no-injection
 reports, always requires human review, and sets `executable` to false. The

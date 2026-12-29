@@ -36,6 +36,7 @@ jobs:
       - name: Run the repository verification agents
         run: security-hub-verify-repo
       - run: python examples/run_hub_demo.py
+      - run: python examples/run_ntn_demo.py
       - name: Retrain the simulation model and compare it with the packaged one
         run: |
           python -m security_hub.ml.ota_train "$RUNNER_TEMP/model.json"
@@ -72,7 +73,8 @@ jobs:
             python -m pip install --quiet --root-user-action=ignore ".[clearance]"
             python -m unittest tests.test_service tests.test_nr_aes tests.test_clearance tests.test_grants
             python scripts/measure_crypto.py' | tee costs.md
-          grep -q "^| X25519MLKEM768 |" costs.md
+          grep -q "^| X25519MLKEM768, ECDSA P-256 certificates |" costs.md
+          grep -q "^| X25519MLKEM768, ML-DSA-65 certificates |" costs.md
 
   filter:
     runs-on: ubuntu-latest

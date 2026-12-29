@@ -1026,8 +1026,8 @@ encryption-only runs were, within the gates of at least `0.95` recall and at mos
 `0.05` false-positive rate.
 
 Shuffling is reported but not gated: 21 of 30 runs were flagged. The other nine
-contained no accepted altered packet, so their reports match those of protected
-runs. The artifact records these counts with its dataset version, seed, and
+contained no accepted altered packet, so the rates that the model uses match those
+of protected runs. A separate fixed rule names runs without integrity protection. The artifact records these counts with its dataset version, seed, and
 SHA-256 digest; `OtaSimulationAnalysisAgent` refuses to use an unvalidated
 artifact and cannot emit executable actions.
 

@@ -192,6 +192,6 @@
   <g font-size="21" fill="#1c2733"><text x="664" y="1238">Subscriber authentication stays as it is.</text><text x="664" y="1330">Existing network functions enforce access.</text><text x="664" y="1422">Agents recommend. People or NFs decide.</text></g>
 
   <rect y="1480" width="1200" height="110" fill="#12395f"/>
-  <g font-size="21" fill="#ffffff"><text x="60" y="1526"><tspan font-weight="bold">Runs today, on synthetic data:</tspan> device clearance, quarantine, on-device agent access, bit-flip simulation</text><text x="60" y="1560"><tspan font-weight="bold">Design only:</tspan> 5G Core and 6G AI domain integration, slice signaling, eBPF filter, managed agent credentials</text></g>
+  <g font-size="21" fill="#ffffff"><text x="60" y="1526"><tspan font-weight="bold">Runs today, on synthetic data:</tspan> device clearance, quarantine, agent access, satellite handovers, bit-flip simulation</text><text x="60" y="1560"><tspan font-weight="bold">Design only:</tspan> 5G Core and 6G AI domain integration, slice signaling, hardware attestation, managed credentials</text></g>
   </g>
 </svg>
