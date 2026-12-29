@@ -4,7 +4,7 @@
 
 <p align="center">Rajib Dash · Research prototype · <a href="https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN">Repository</a> · <a href="README.md">Full design document</a></p>
 
-<p align="center"><a href="poster.svg"><img src="poster.svg" width="900" alt="Project poster. The Security Hub sits beside the 5G Core, outside the user-data path. A device is cleared in five steps. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
+<p align="center"><a href="poster.svg"><img src="poster.svg" width="900" alt="Project poster. The Security Hub sits beside the 5G Core, outside the user-data path. A proposed 6G AI domain sits next to the core's PS domain. A device is cleared in five steps. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
 
 <p align="center"><em>Select the poster to open it at full size. The sections below give the details.</em></p>
 
@@ -81,6 +81,72 @@ flowchart TB
 
 Green marks the user-data path, which the Hub does not touch. This view is simplified: AMF and SMF events also feed the Hub, as shown in the [design notes](design/design-notes.md#hub-placement-trust-boundaries-and-interaction).
 
+### Where the AI domain fits
+
+3GPP's 6G studies include a dedicated **AI domain** in the core network. It sits beside the packet-switched (PS) domain, which is the evolved 5G Core, and is not part of it. It handles intents and the communication between AI agents.
+
+```mermaid
+%%{init: {"layout": "dagre"}}%%
+flowchart TB
+    accTitle: Every connection to the proposed 6G AI domain
+    UE["UE<br/>AI agents and<br/>intent client"]
+    UPF["UPF<br/>PS domain"]
+    AF["AF<br/>Application"]
+    EXP["Exposure<br/>layer"]
+    Hub["SECURITY HUB<br/>Clearance and risk"]
+    GW["AIGW with ACGW<br/>AI and agent gateway"]
+    H["AIHF<br/>AI handlers"]
+    S["AISF<br/>AI support"]
+    OSS["OSS / BSS"]
+    DATA["Data<br/>framework"]
+    NF["Network<br/>functions"]
+    NEF["Enhanced<br/>NEF"]
+    LOCAL["Local AI in<br/>functions"]
+
+    UE <-->|"1 and 3"| UPF
+    UPF <-->|"1 and 3"| GW
+    AF <-->|"2"| EXP
+    EXP <-->|"2"| GW
+    Hub -.->|"H"| GW
+    GW <-->|"4"| H
+    S <-->|"5"| H
+    OSS <-->|"10"| H
+    H <-->|"6"| NF
+    H <-->|"7"| NEF
+    H <-->|"8"| LOCAL
+    H <-->|"9"| DATA
+
+    classDef hub fill:#12395f,stroke:#12395f,color:#ffffff
+    classDef ai fill:#f2efff,stroke:#5b3fa8,color:#3a2478
+    classDef core fill:#f4f6f8,stroke:#8b9aab,color:#1c2733
+    class Hub hub
+    class GW,H,S ai
+    class UPF,NF,NEF,LOCAL core
+```
+
+| No. | Connection | What it carries | Source |
+| :---: | --- | --- | :---: |
+| 1 | Device to AI gateway (**AI1**) | Intents, agent messages, and AI service requests, in a dedicated AI session through the base station and UPF | A |
+| 2 | Application to AI gateway (**AI2**) | The same services plus network capability exposure, through an exposure layer. A trusted application can connect directly. | A |
+| 3 | Device agent to device agent | One-to-one and group messages through the agent communication gateway (ACGW) | A |
+| 4 | AI gateway to AI handlers | Requests sent to the right service function | A |
+| 5 | AI support to the rest of the domain | Identity, authentication, authorization, discovery, and context | A |
+| 6 | AI handlers to network functions (**SBI**) | Requested actions, capability exchange, and monitoring. Source B places a translator function here. | A, B |
+| 7 | Enhanced NEF to AI handlers | Closed-loop feedback on whether an intent is met | B |
+| 8 | AI domain to local AI in network functions | Models, policies, and operating parameters out; measured outcomes back | B |
+| 9 | AI handlers to the data framework | Data for AI services | A |
+| 10 | AI handlers to OSS/BSS | Exchanges with operations and business support systems | A |
+| H | Security Hub to AI gateway | Admission input. **This is the project's own proposal** and is in neither source. | None |
+
+**Sources:** A is Ericsson's [AI domain architecture paper](<../references/industry/Architecture of the AI domain in the 6G core network.pdf>). B is the [6G Core AI Infusion presentation](<../references/industry/6G Core AI Infusion.pdf>). Both are proposals to an ongoing 3GPP study, so names and interfaces may change. The other reference PDFs do not describe an AI domain.
+
+Compute and sensing resources can also support the AI domain. Source A shows them connected through the PS domain.
+
+- **Authority:** the AI domain asks for network services. The network functions still carry them out.
+- **Hub role:** the clearance prototype models admission to this domain. The link from the Hub to the AI gateway is this project's proposal, not part of the 3GPP studies.
+
+The [6G Core design](design/6g-core-ai-infusion.md#22-separate-logical-ai-subsystem-sv-183) compares this domain with AI built into network functions.
+
 ## 4. How a device gets access
 
 ### Built: signed device clearance
@@ -106,7 +172,7 @@ sequenceDiagram
         G->>G: 5. Is the slice allowed?
         G->>G: 6. Do device and network trust reach 0.72?
         alt All checks pass
-            G-->>D: Cleared for the slice
+            G-->>D: Cleared for the AI domain slice
         else Any check fails
             G-->>D: Rejected with a reason
         end
@@ -214,7 +280,7 @@ These priorities come from the published 5G vulnerability survey reviewed in the
 
 | Direction | Design response |
 | --- | --- |
-| **AI inside the core** | Fast decisions run near the network function. Training and network-wide analysis run in a separate AI subsystem. [Read more](design/6g-core-ai-infusion.md) |
+| **AI inside the core** | Fast decisions run near the network function. Training and network-wide analysis run in the separate AI domain. [Read more](design/6g-core-ai-infusion.md) |
 | **Protection below PDCP** | Extend integrity and replay protection to critical MAC signaling, and sign broadcast system information. [Read more](design/6g-access-stratum-security.md) |
 | **Changing cryptography** | Use separate keys for each role, 256-bit options, and negotiable algorithms so that post-quantum migration needs no redesign. |
 
@@ -228,7 +294,7 @@ These priorities come from the published 5G vulnerability survey reviewed in the
 | Hub integration with a 5G Core | Design only |
 | Quarantine slice and on-device socket control | Design only |
 | Agent credentials, discovery, and revocation | Design only |
-| 6G extensions | Design only, based on studies that are still changing |
+| 6G AI domain and other 6G extensions | Design only, based on studies that are still changing |
 
 **Limits:** the design has not been tested in an operator network, and the models are not calibrated for real traffic. Alignment with 3GPP, NIST, GSMA, ETSI, and ISO/IEC standards is a design aim, not a claim of compliance.
 

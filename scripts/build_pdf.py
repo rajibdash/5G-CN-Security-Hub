@@ -280,6 +280,18 @@ def render_code(content: str, language: str) -> str:
         return f"<pre><code>{html.escape(content)}</code></pre>"
 
 
+def split_image(image: str) -> list[str]:
+    """Cut a tall SVG at its ``data-print-break`` height, so it prints on two pages."""
+    match = re.search(r'viewBox="0 0 (\d+) (\d+)" data-print-break="(\d+)"', image)
+    if not match:
+        return [image]
+    width, height, cut = map(int, match.groups())
+    return [
+        image.replace(match[0], f'viewBox="0 {top} {width} {bottom - top}"')
+        for top, bottom in ((0, cut), (cut, height))
+    ]
+
+
 @dataclass(frozen=True)
 class Entry:
     level: int
@@ -399,8 +411,10 @@ def render_part(
     )
     if part.image:
         # Inline SVG keeps the text sharp and searchable in the PDF.
-        image = (ROOT / part.image).read_text(encoding="utf-8")
-        opener += f'<figure class="poster">{image}</figure>'
+        opener += "".join(
+            f'<figure class="poster">{piece}</figure>'
+            for piece in split_image((ROOT / part.image).read_text(encoding="utf-8"))
+        )
     article = (
         f'<article id="{part.anchor}" style="page: {part.anchor}">{opener}{body}</article>'
     )
