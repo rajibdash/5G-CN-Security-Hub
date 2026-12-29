@@ -20,7 +20,7 @@ This guide covers installing, checking, and removing the Security Hub prototype 
 ## Requirements
 
 - **Direct install:** Linux or macOS with Python 3.10 or later, including the `venv` module. For Windows, follow the manual steps in the [delivery guide](../../DELIVERY.md).
-- **Container install:** Docker or a compatible tool, with access to the `python:3.12-slim` base image.
+- **Container install:** Docker or a compatible tool, with access to the `python:3.15-slim` base image.
 
 ## Option A: direct install
 
