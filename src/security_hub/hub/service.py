@@ -89,13 +89,9 @@ class HubService:
     ) -> None:
         if not devices.verifies_attestation:
             raise ValueError("the service needs an attestation policy")
-        for device_id, slices in allowed_slices.items():
-            require_name(device_id, "device_id")
-            if isinstance(slices, str) or not all(is_name(item) for item in slices):
-                raise ValueError(f"{device_id}: expected a collection of slice names")
         self._devices = devices
         self._gateway = gateway
-        self._slices = {name: frozenset(items) for name, items in allowed_slices.items()}
+        self._slices = _enrollment(allowed_slices)
         self._events = events
         self._revocations = revocations or MemoryRevocations()
         self._maximum_age_s = maximum_assessment_age_s
@@ -107,7 +103,6 @@ class HubService:
             raise ValueError("slice_renewal_s must be positive")
         self._slice_renewal_s = slice_renewal_s
         self._next_renewal = float("-inf")
-        self._lock = threading.RLock()
         self._routes = {
             "/v1/admit": ("device", self._admit),
             "/v1/nonce": ("device", self._nonce),
@@ -135,7 +130,8 @@ class HubService:
         if not isinstance(body, dict):
             return 400, {"error": "expected a JSON object"}
         try:
-            with self._lock:
+            # A device waits for its state to renew its filter, so that must be quick
+            with self._devices.hold(send=path != "/v1/state"):
                 return 200, action(name, body)
         except ValueError as error:
             return 400, {"error": str(error)}
@@ -143,9 +139,33 @@ class HubService:
             # For example, the audit log cannot be written
             return 503, {"error": "the Hub cannot decide at the moment"}
 
+    def enroll(
+        self,
+        allowed_slices: Mapping[str, Collection[str]],
+        agent_devices: Collection[str] | None,
+    ) -> None:
+        """Replace the operator's lists while the Hub runs.
+
+        A cleared device whose slices changed, that was removed, or that may now run
+        agents or no longer, goes back to quarantine and needs a new clearance. Only the
+        program that runs the Hub can call this; no request leads here.
+        """
+        new = _enrollment(allowed_slices)
+        with self._devices.hold():
+            cleared = self._devices.in_production()
+            before = {name: (self._slices.get(name), self._gateway.allows_agents(name))
+                      for name in cleared}
+            self._gateway.enroll_agent_devices(agent_devices)  # Checks the list first
+            self._slices = new
+            self._devices.withdraw(
+                [name for name in cleared
+                 if before[name] != (new.get(name), self._gateway.allows_agents(name))],
+                "enrollment_changed",
+            )
+
     def maintain(self) -> None:
         """Withdraw access from devices without a recent assessment or a good path."""
-        with self._lock:
+        with self._devices.hold():
             reasons: dict[str, list[str]] = {"no_recent_assessment": []}
             for name in self._devices.in_production():
                 if not self._is_recent(name):
@@ -192,12 +212,13 @@ class HubService:
         return self._answer(name, self._gateway.connect(name, agent, grant, network))
 
     def _state(self, name: str, body: dict) -> dict[str, object]:
-        """Tell a device its own state, so that it can set its socket filter."""
+        """Tell a device its own state and agents, so that it can set its socket filter."""
         _text(body)
         return {
             "device_id": name,
             "state": self._devices.state(name).value,
             "agents_allowed": self._gateway.allows_agents(name),
+            "agents": sorted(self._gateway.cleared_agents(name) or ()),
         }
 
     def _assess(self, name: str, body: dict) -> dict[str, object]:
@@ -339,6 +360,15 @@ class HubService:
             "reason": decision.reason,
             "state": self._devices.state(name).value,
         }
+
+
+def _enrollment(allowed: Mapping[str, Collection[str]]) -> dict[str, frozenset[str]]:
+    """Check an operator's list of devices and the slices of each."""
+    for device_id, slices in allowed.items():
+        require_name(device_id, "device_id")
+        if isinstance(slices, str) or not all(is_name(item) for item in slices):
+            raise ValueError(f"{device_id}: expected a collection of slice names")
+    return {name: frozenset(items) for name, items in allowed.items()}
 
 
 def _text(body: dict, *names: str) -> list[str]:
@@ -623,16 +653,23 @@ class HubGateway:
 
     def device_cleared(self, device_id: str) -> bool:
         """Ask whether this device is in production and may run agents."""
+        return self.cleared_agents(device_id) is not None
+
+    def cleared_agents(self, device_id: str) -> Collection[str] | None:
+        """Ask which agents may use the network now. None means no clearance."""
         try:
             answer = self._client.post("/v1/state", {})
         except ValueError:
-            return False  # Unknown to the Hub
+            return None  # Unknown to the Hub
+        agents = answer.pop("agents", None)
         # The certificate decides whose state this is, so it must be the same device
-        return answer == {
+        if answer != {
             "device_id": device_id,
             "state": DeviceState.PRODUCTION.value,
             "agents_allowed": True,
-        }
+        } or not isinstance(agents, list) or not all(map(is_name, agents)):
+            return None
+        return frozenset(agents)
 
     def connect(
         self, device_id: str, agent_name: str, grant: str, network: str

@@ -35,11 +35,11 @@ class LeaseFilter(Filter):
         super().__init__()
         self.locked_at = 0.0
 
-    def set_cleared(self, cleared: bool) -> None:
+    def set_cleared(self, cleared: bool, age_s: float = 0.0) -> None:
         """Note until when the filter lets data through."""
         now = time.monotonic()
         if cleared:
-            self.locked_at = now + FILTER_LEASE_S
+            self.locked_at = now + FILTER_LEASE_S - age_s
         else:
             self.locked_at = min(self.locked_at, now)
         super().set_cleared(cleared)

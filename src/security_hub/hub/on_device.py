@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import random
 import threading
+import time
 from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import Protocol
@@ -48,6 +49,9 @@ class PsDomainGateway:
     ``agent_devices`` lists the devices that may run AI agents. They need a higher
     trust score to leave quarantine. Without the list, every device may run agents,
     so every device needs the higher score.
+
+    An allowed connection lasts as long as its grant. When a grant ends or is revoked,
+    ``cleared_agents`` no longer names the agent, and its device closes the filter.
     """
 
     def __init__(
@@ -58,15 +62,17 @@ class PsDomainGateway:
         audit: AuditLog,
         agent_devices: Collection[str] | None = None,
     ) -> None:
-        if agent_devices is not None and (
-            isinstance(agent_devices, str) or not all(map(is_name, agent_devices))
-        ):
-            raise ValueError("agent_devices must be a collection of device names")
-        self._agent_devices = None if agent_devices is None else frozenset(agent_devices)
+        self._agent_devices = _device_names(agent_devices)
         self._devices = devices
         self._grants = grants
         self._governance = governance
         self._audit = audit
+        # Each device's clearance, and the grant for each agent and network allowed in it
+        self._in_use: dict[str, tuple[str | None, dict[str, dict[str, str]]]] = {}
+
+    def enroll_agent_devices(self, agent_devices: Collection[str] | None) -> None:
+        """Replace the list. ``HubService.enroll`` also withdraws the changed devices."""
+        self._agent_devices = _device_names(agent_devices)
 
     def allows_agents(self, device_id: str) -> bool:
         """Return whether a device may run AI agents, so that the higher limit applies."""
@@ -84,6 +90,39 @@ class PsDomainGateway:
             return False
         return state is DeviceState.PRODUCTION and self.allows_agents(device_id)
 
+    def cleared_agents(self, device_id: str) -> Collection[str] | None:
+        """Return the agents that may use the network now, or None without clearance.
+
+        One grant that no longer counts ends all access of its agent, because the filter
+        cannot tell networks apart. The agent returns with its next allowed connection.
+        After a loss of clearance, every agent has to connect again.
+        """
+        with self._devices.hold():
+            if not self.device_cleared(device_id):
+                self._in_use.pop(device_id, None)
+                return None
+            agents = self._agents_of(device_id)
+            for name, grants in list(agents.items()):
+                if not all(map(self._still_counts, grants.values())):
+                    del agents[name]
+            return frozenset(agents)
+
+    def _agents_of(self, device_id: str) -> dict[str, dict[str, str]]:
+        """Return the grants in use since the present clearance, never older ones."""
+        clearance = self._devices.clearance(device_id)
+        known = self._in_use.get(device_id)
+        if known is None or known[0] != clearance:
+            known = self._in_use[device_id] = (clearance, {})
+        return known[1]
+
+    def _still_counts(self, grant: str) -> bool:
+        """Return whether a grant that was accepted has neither ended nor been revoked."""
+        try:
+            self._grants.verify(grant, AUDIENCE)
+        except GrantError:
+            return False
+        return True
+
     def connect(
         self, device_id: str, agent_name: str, grant: str, network: str
     ) -> AccessDecision:
@@ -93,7 +132,10 @@ class PsDomainGateway:
         # Hold the device states: a device must not lose its clearance between
         # the check and the recorded decision.
         with self._devices.hold():
-            return self._decide(device_id, subject, grant, network)
+            decision = self._decide(device_id, subject, grant, network)
+            if decision.outcome is AccessOutcome.ALLOW:
+                self._agents_of(device_id).setdefault(agent_name, {})[network] = grant
+            return decision
 
     def _decide(
         self, device_id: str, subject: str, grant: str, network: str
@@ -140,10 +182,21 @@ class PsDomainGateway:
         return "policy_allow"
 
 
+def _device_names(names: Collection[str] | None) -> frozenset[str] | None:
+    """Check an operator's list of devices. None stands for every device."""
+    if names is None:
+        return None
+    if isinstance(names, str) or not all(map(is_name, names)):
+        raise ValueError("agent_devices must be a collection of device names")
+    return frozenset(names)
+
+
 class Gateway(Protocol):
     """What a device needs: a ``PsDomainGateway``, or a ``HubGateway`` over the network."""
 
     def device_cleared(self, device_id: str) -> bool: ...
+
+    def cleared_agents(self, device_id: str) -> Collection[str] | None: ...
 
     def connect(
         self, device_id: str, agent_name: str, grant: str, network: str
@@ -154,9 +207,10 @@ class Gateway(Protocol):
 class BootstrapAgent:
     """Device-side gate: every other on-device agent is locked out by default.
 
-    An agent must be on the approved list with unchanged code, and the network must
-    have cleared the device. With a ``socket_filter``, the kernel enforces both, also
-    for connections that are already open. ``run`` keeps it up to date.
+    An agent must be on the approved list with unchanged code, the network must have
+    cleared the device, and it must have allowed a connection of this agent whose grant
+    still counts. With a ``socket_filter``, the kernel enforces all of this, also for
+    connections that are already open. ``run`` keeps it up to date.
     """
 
     def __init__(
@@ -174,16 +228,49 @@ class BootstrapAgent:
         self._approved = dict(approved_agents)
         self._gateway = gateway
         self._filter = socket_filter
+        self._lock = threading.Lock()  # For the two below, and the filter's agents
+        self._cgroups: dict[str, str] = {}  # Started agents: cgroup and name
+        # Cgroups that the filter lets through. False: perhaps, because a change failed
+        self._open: dict[str, bool] = {}
+        self._emptied = False  # Whether entries of an earlier process are gone
 
     def sync(self) -> bool:
         """Set the filter to the device's present state. Any doubt locks it."""
-        cleared = False
+        cleared, asked_at = False, time.monotonic()
         try:
-            cleared = self._gateway.device_cleared(self.device_id) is True
+            agents = self._gateway.cleared_agents(self.device_id)
+            if agents is not None:
+                with self._lock:
+                    self._follow(agents)
+                cleared = True
         finally:
             if self._filter:
-                self._filter.set_cleared(cleared)
+                self._filter.set_cleared(cleared, time.monotonic() - asked_at)
         return cleared
+
+    def _follow(self, agents: Collection[str]) -> None:
+        """Open the filter for these agents, and close it for every other cgroup."""
+        if self._filter and not self._emptied:
+            self._filter.withdraw_all()
+            self._open.clear()
+            self._emptied = True
+        for cgroup in {*self._cgroups, *self._open}:
+            self._set(cgroup, self._cgroups.get(cgroup) in agents)
+
+    def _set(self, cgroup: str, opened: bool) -> None:
+        """Open or close the filter for one cgroup, if that is a change."""
+        if self._filter is None or self._open.get(cgroup) is (True if opened else None):
+            return
+        self._open[cgroup] = False  # Unknown, until the filter confirms
+        try:
+            (self._filter.approve if opened else self._filter.withdraw)(cgroup)
+        except FileNotFoundError:  # The agent has ended, and its cgroup is gone
+            self._cgroups.pop(cgroup, None)
+            opened = False
+        if opened:
+            self._open[cgroup] = True
+        else:
+            del self._open[cgroup]
 
     def run(self, stop: threading.Event, interval_s: float = 1.0) -> None:
         """Call ``sync`` until told to stop, then lock the filter.
@@ -204,10 +291,20 @@ class BootstrapAgent:
                 self._filter.set_cleared(False)
 
     def start_agent(self, agent_name: str, code: bytes, cgroup: str | Path) -> AccessDecision:
-        """Give an agent's cgroup its place in the filter if its code is approved."""
+        """Note an agent's cgroup if its code is approved.
+
+        The filter stays closed for it until the network allows its first connection.
+        """
         reason = self._code_problem(agent_name, code)
-        if self._filter:
-            (self._filter.withdraw if reason else self._filter.approve)(cgroup)
+        with self._lock:
+            key = str(cgroup)
+            self._cgroups.pop(key, None)
+            if self._filter:
+                self._open[key] = False  # If this fails, sync tries again
+                self._filter.withdraw(key)  # Also after a restart of this agent
+                del self._open[key]
+            if not reason:
+                self._cgroups[key] = agent_name
         if reason:
             return self._deny(reason)
         return AccessDecision(AccessOutcome.ALLOW, "agent_approved", _VERSION)
@@ -222,7 +319,13 @@ class BootstrapAgent:
         # Read each time: access ends as soon as the device loses its clearance
         if not self._gateway.device_cleared(self.device_id):
             return self._deny("sockets_locked")
-        return self._gateway.connect(self.device_id, agent_name, grant, network)
+        decision = self._gateway.connect(self.device_id, agent_name, grant, network)
+        if decision.outcome is AccessOutcome.ALLOW:
+            with self._lock:  # At once, not only at the next sync
+                for cgroup, name in list(self._cgroups.items()):
+                    if name == agent_name:
+                        self._set(cgroup, True)
+        return decision
 
     def _code_problem(self, agent_name: str, code: bytes) -> str:
         """Return why an agent may not run, or an empty text if it may."""

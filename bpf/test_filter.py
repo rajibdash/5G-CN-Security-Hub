@@ -26,6 +26,7 @@ from security_hub.hub import (  # noqa: E402
     BootstrapAgent,
     PsDomainGateway,
     QuarantineController,
+    agent_subject,
 )
 from security_hub.hub.socket_filter import SocketFilter  # noqa: E402
 
@@ -120,13 +121,24 @@ def check(folder: Path) -> None:
     audit = AuditLog(folder / "audit.jsonl", b"k" * 32)
     hub = QuarantineController(AccessPolicy(), audit)
     grants = GrantAuthority("lab", b"g" * 32)
-    gateway = PsDomainGateway(hub, grants, GovernanceAgent({"lab"}, {"x"}), audit)
+    gateway = PsDomainGateway(
+        hub, grants, GovernanceAgent({"lab"}, {"ps_domain.connect"}), audit
+    )
     good = AccessContext("d", "ps", frozenset({"ps"}), True, True, 0.95, 0.1, 1.0)
     code = AGENT.encode()
     bootstrap = BootstrapAgent(
         "d", {"telemetry": hashlib.sha256(code).hexdigest()}, gateway,
         SocketFilter(PINS / "maps", lease_s=60),
     )
+
+    def allow() -> str:
+        """Let the network decide about a connection with a new grant. Return the grant."""
+        grant = grants.issue(
+            subject=agent_subject("d", "telemetry"), audience="ps-domain-gateway",
+            capabilities=["ps_domain.connect"], targets=["n"],
+        )
+        expect("the Hub", bootstrap.connect("telemetry", code, grant, "n").reason, "policy_allow")
+        return grant
 
     expect("nothing is set up yet", telemetry.ask("connect", port), refused)
     nonce = hub.admit("d")
@@ -138,12 +150,20 @@ def check(folder: Path) -> None:
     expect("the same over UDP", telemetry.ask("udp", port), refused)
     hub.submit_evidence("d", nonce, good)
     bootstrap.sync()
+    expect("device cleared, but no grant shown", telemetry.ask("connect", port), refused)
+    grant = allow()
     expect("unknown agent, device cleared", unknown.ask("connect", port), refused)
     expect("unknown agent over UDP", unknown.ask("udp", port), refused)
     expect("approved agent over IPv6", telemetry.ask("connect", port6, "AF_INET6"), "ok")
     expect("approved agent over UDP", telemetry.ask("udp", port), "ok")
     expect("approved agent, device cleared", telemetry.ask("connect", port), "ok")
     expect("data on the open connection", telemetry.ask("send"), "ok")
+    grants.revoke(grant)
+    bootstrap.sync()
+    expect("open connection after the grant is revoked", telemetry.ask("send"), "TimeoutError")
+    expect("new connection after that", telemetry.ask("connect", port), refused)
+    allow()
+    expect("the agent has a new grant", telemetry.ask("connect", port), "ok")
     child = Agent(telemetry.cgroup / "child")
     expect("a new cgroup below an approved agent", child.ask("connect", port), refused)
     hub.recheck(replace(good, trust_score=0.1))
@@ -152,15 +172,35 @@ def check(folder: Path) -> None:
     expect("new connection after that", telemetry.ask("connect", port), refused)
     hub.submit_evidence("d", hub.release("d", "operator"), good)
     bootstrap.sync()
+    expect("cleared again, not connected again", telemetry.ask("connect", port), refused)
+    allow()
     expect("the device is cleared again", telemetry.ask("connect", port), "ok")
     # The bootstrap agent stops: nobody locks the filter, and the lease runs out
-    BootstrapAgent("d", {}, gateway, SocketFilter(PINS / "maps", lease_s=1)).sync()
+    SocketFilter(PINS / "maps", lease_s=1).set_cleared(True)
     expect("within the lease", telemetry.ask("send"), "ok")
     time.sleep(1.2)
     expect("open connection after the lease", telemetry.ask("send"), "TimeoutError")
     expect("new connection after the lease", telemetry.ask("connect", port), refused)
     bootstrap.sync()
     expect("the lease is renewed", telemetry.ask("connect", port), "ok")
+    # A new bootstrap agent does not trust what an earlier one left in the filter
+    bootstrap = BootstrapAgent(
+        "d", {"telemetry": hashlib.sha256(code).hexdigest()}, gateway,
+        SocketFilter(PINS / "maps", lease_s=60),
+    )
+    bootstrap.sync()
+    expect("the bootstrap agent restarted", telemetry.ask("connect", port), refused)
+    bootstrap.start_agent("telemetry", code, telemetry.cgroup)
+    allow()
+    expect("the agent was started again", telemetry.ask("connect", port), "ok")
+    # An agent that has ended does not disturb the others
+    ended = Agent(CGROUP / "ended")
+    bootstrap.start_agent("telemetry", code, ended.cgroup)
+    ended.process.kill()
+    ended.process.wait()
+    ended.cgroup.rmdir()
+    bootstrap.sync()
+    expect("another agent ended", telemetry.ask("connect", port), "ok")
     bootstrap.start_agent("telemetry", b"changed", telemetry.cgroup)
     expect("the agent's code changed", telemetry.ask("connect", port), refused)
     for agent in (child, telemetry, unknown):

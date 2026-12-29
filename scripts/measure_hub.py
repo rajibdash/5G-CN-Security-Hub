@@ -34,6 +34,7 @@ from security_hub.hub import (  # noqa: E402
     agent_subject,
     verify_audit_log,
 )
+from security_hub.hub.ntn import AccessPathMonitor  # noqa: E402
 from security_hub.hub.service import (  # noqa: E402
     HubClient,
     HubGateway,
@@ -60,7 +61,10 @@ class Filter(SocketFilter):
     def __init__(self) -> None:
         self.cleared, self.changed = False, threading.Condition()
 
-    def set_cleared(self, cleared: bool) -> None:
+    def withdraw_all(self) -> None:
+        """Do nothing: no agent has a cgroup here."""
+
+    def set_cleared(self, cleared: bool, age_s: float = 0.0) -> None:
         """Keep the newest state."""
         with self.changed:
             self.cleared = cleared
@@ -73,7 +77,10 @@ class Filter(SocketFilter):
                 raise RuntimeError("the filter did not change in time")
 
 
-def hub(folder: Path, port: int = 0, slices: SliceControl | None = None) -> HubServer:
+def hub(
+    folder: Path, port: int = 0, slices: SliceControl | None = None,
+    access_paths: AccessPathMonitor | None = None,
+) -> HubServer:
     """Create a Hub on the state in one folder."""
     audit = AuditLog(folder / "audit.jsonl", AUDIT_KEY)
     devices = QuarantineController(
@@ -87,7 +94,7 @@ def hub(folder: Path, port: int = 0, slices: SliceControl | None = None) -> HubS
     )
     service = HubService(
         devices, gateway, {f"{prefix}{number}": ["ps"] for prefix in "do" for number in range(DEVICES)},
-        LocalJsonlSink(folder / "events.jsonl"),
+        LocalJsonlSink(folder / "events.jsonl"), access_paths=access_paths,
     )
     context = tls_context(
         folder / "hub.pem", folder / "hub.key", folder / "authority.pem", server=True

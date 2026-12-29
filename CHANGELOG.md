@@ -1,5 +1,32 @@
 <h1 align="center">Changelog</h1>
 
+## Unreleased
+
+**Before you upgrade from 0.2.3:**
+
+- Upgrade the Hub and its devices together. The answer to `/v1/state` has a new field, and a device with this version does not open its socket filter without it.
+- Each agent now needs an allowed connection before the socket filter opens for it. A cleared device alone is not enough.
+- A program that has its own socket filter class needs `withdraw_all`, and its `set_cleared` gets the age of the answer as a second argument. One that has its own gateway class needs `cleared_agents`.
+
+### Changed
+
+- A grant that is revoked or ends also closes the open connections of its agent, at the device's next question to the Hub. Other agents on the device go on.
+- After a new clearance, every agent has to connect again.
+- Slice withdrawals are sent while the device states are unlocked, so a slow watchdog no longer holds up other devices with each one. After a missing answer, new clearances are refused at once until the watchdog answers again.
+- The filter's lease counts from when the device asked, not from when the answer came.
+
+### Added
+
+- `SeveralWatchdogs`: slice watchdogs on different hosts, so that one of them may fail together with the Hub.
+- `HubService.enroll` replaces the lists of slices and agent devices while the Hub runs. Only the devices that the change affects return to quarantine.
+- `scripts/measure_endurance.py` measures many path reports at once, a silent watchdog, and a long run.
+
+### Fixed
+
+- A bootstrap agent that restarts removes the agents that an earlier one left in the filter. Before, they kept their access.
+- A failed change of the filter is tried again, also when its result is not known.
+- A watchdog that refuses the Hub's certificate role counts as a refusal, not as a missing answer.
+
 ## 0.2.3 (2026-12-29)
 
 **Before you upgrade from 0.2.2:**

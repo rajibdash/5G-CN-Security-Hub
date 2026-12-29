@@ -7,12 +7,13 @@ Description: Lab model of the quarantine-slice flow; it sends nothing to a netwo
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import itertools
 import secrets
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, replace
 from enum import Enum
 
@@ -38,14 +39,11 @@ def _locked(method):
 
     @functools.wraps(method)
     def wrapper(self, *args, **kwargs):
-        with self._lock:
+        with self.hold():
             try:
                 return method(self, *args, **kwargs)
             finally:
-                try:
-                    self._save()
-                finally:
-                    self._withdraw_slices()
+                self._save()
 
     return wrapper
 
@@ -86,7 +84,8 @@ class QuarantineController:
 
     With ``slices``, the core allows the production slice only while a device is in
     production. A withdrawal that the core did not confirm is repeated at every later
-    call, and the device cannot be cleared again before it succeeds.
+    call, and the device cannot be cleared again before it succeeds. Withdrawals are sent
+    after the device states are unlocked, so a slow core does not hold up other devices.
     """
 
     def __init__(
@@ -118,6 +117,8 @@ class QuarantineController:
         self._clock = clock
         self._devices: dict[str, _Device] = {}
         self._lock = threading.RLock()
+        self._depth = 0  # How often the current thread holds the lock
+        self._sending = threading.Lock()  # One thread sends withdrawals at a time
         self._store = store
         self._unsaved: set[str] = set()
         self._slices = slices
@@ -201,42 +202,80 @@ class QuarantineController:
             self._unsaved |= changed  # Try again at the next call
             raise
 
-    def _withdraw_slices(self) -> None:
-        """Tell the core about every device that is no longer in production."""
-        if self._slices is None:
-            self._to_withdraw.clear()
-            return
-        # Those that failed last come last, and a slow core cannot hold the lock long
-        end = time.monotonic() + _WITHDRAWING_S
-        order = sorted(self._to_withdraw, key=lambda item: (self._failed.get(item, 0), item))
-        for start in range(0, len(order), _BATCH):
-            if time.monotonic() >= end:
-                break
-            batch = order[start:start + _BATCH]
-            try:
-                confirmed = set(self._slices.revoke_all(batch))
-            except OSError:
-                confirmed = set()
-            for name in batch:
-                if name in confirmed:
-                    self._to_withdraw.discard(name)
-                    self._failed.pop(name, None)
-                else:
-                    self._failed[name] = next(self._failures)  # Tried again later
+    def _withdraw_slices(self, slices: SliceControl) -> None:
+        """Tell the core about every device that is no longer in production.
+
+        Called without the lock. A device stays listed until the core confirms, and
+        cannot be cleared before that, so an answer always describes its present state.
+        """
+        if not self._sending.acquire(blocking=False):
+            return  # The thread that is sending also takes the new devices
+        try:
+            end = time.monotonic() + _WITHDRAWING_S
+            tried: set[str] = set()
+            while time.monotonic() < end:
+                with self._lock:
+                    # Those that failed last come last
+                    batch = sorted(
+                        self._to_withdraw - tried,
+                        key=lambda item: (self._failed.get(item, 0), item),
+                    )[:_BATCH]
+                if not batch:
+                    break
+                tried.update(batch)
+                try:
+                    confirmed = set(slices.revoke_all(batch))
+                except OSError:
+                    confirmed = set()
+                with self._lock:
+                    for name in batch:
+                        if name in confirmed:
+                            self._to_withdraw.discard(name)
+                            self._failed.pop(name, None)
+                        else:
+                            self._failed[name] = next(self._failures)  # Tried again later
+        finally:
+            self._sending.release()
 
     @property
     def unconfirmed_withdrawals(self) -> frozenset[str]:
         """Devices whose slice the core may still allow. An operator should watch this."""
-        return frozenset(self._to_withdraw)
+        with self._lock:
+            return frozenset(self._to_withdraw)
 
     @property
     def verifies_attestation(self) -> bool:
         """Whether signed attestation results are required."""
         return self._attestation is not None
 
-    def hold(self) -> threading.RLock:
-        """Lock every device state, so that a decision can depend on it."""
-        return self._lock
+    @contextlib.contextmanager
+    def hold(self, send: bool = True) -> Iterator[None]:
+        """Lock every device state, so that a decision can depend on it.
+
+        Slice withdrawals from inside are sent at the end, after the states are unlocked.
+        With ``send=False`` they are left to the next call, so that an answer which must
+        be quick does not wait for the watchdog.
+        """
+        outermost = False
+        try:
+            with self._lock:
+                self._depth += 1
+                try:
+                    yield
+                finally:
+                    self._depth -= 1
+                    outermost = self._depth == 0
+                    if self._slices is None:
+                        self._to_withdraw.clear()
+        finally:  # Also after a failure, for example of the audit log
+            if send and outermost and self._slices and self._to_withdraw:
+                self._withdraw_slices(self._slices)
+
+    def clearance(self, device_id: str) -> str | None:
+        """Return a value that is new for each clearance, or None outside production."""
+        with self._lock:
+            device = self._get(device_id)
+            return device.nonce if device.state is DeviceState.PRODUCTION else None
 
     def state(self, device_id: str) -> DeviceState:
         """Return the state of a device. An unknown device raises ValueError."""

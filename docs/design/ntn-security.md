@@ -298,7 +298,7 @@ Powers are the attacker's radiated power over 20 MHz. Shadowing is switched off,
 | False orbit data (SIB19) broadcast to devices | Devices calculate timing and the position from it. System information is not signed in 3GPP. Signed broadcasts are proposed in [research](https://vtechworks.lib.vt.edu/items/b2faf7aa-041a-46a0-94bb-8d9b890ec84b). | Checks the orbit data that the network reports, not what the device received | Device side open |
 | Jamming and false cells | Section 11 | Fails closed | Simulated |
 | False GNSS signals | The device reports a false position | The delay measurement finds a deceived device (section 5) | Tested |
-| Many handovers at the same moment | A low satellite crosses a cell in a few minutes, so all its devices change at once | Each path report is judged alone. The cost of many reports at once has not been measured. | Open (I6) |
+| Many handovers at the same moment | A low satellite crosses a cell in a few minutes, so all its devices change at once | Each path report is judged alone. 1,000 reports at once took 3.2 s, and all were judged correctly ([measurement](hub-outage-security.md#many-path-reports-at-once)). | Measured on one computer (I6) |
 | Feeder link switch | The satellite changes its ground station | Every report is checked in full, so a switch that drops a protection is refused | Tested |
 | Store and forward | The satellite has no ground contact | Refused | Tested |
 | Satellite behind a ground cell (backhaul) | The core sees an ordinary ground path | Not recognized | Open (section 10) |
