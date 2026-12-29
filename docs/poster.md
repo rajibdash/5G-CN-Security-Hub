@@ -103,7 +103,8 @@ sequenceDiagram
         G->>G: 2. Is the nonce unused?
         G->>G: 3. Is the token fresh (30 s)?
         G->>G: 4. Is the signature valid?
-        G->>G: 5. Is trust at least 0.72?
+        G->>G: 5. Is the slice allowed?
+        G->>G: 6. Do device and network trust reach 0.72?
         alt All checks pass
             G-->>D: Cleared for the slice
         else Any check fails

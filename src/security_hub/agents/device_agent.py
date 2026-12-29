@@ -8,13 +8,13 @@ Description: This module implements the AI Agent running on the gNodeB / Edge UE
 from datetime import datetime, timezone
 import hashlib
 import json
-import math
 import secrets
 from typing import Dict, Tuple
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from river import preprocessing
+
+from security_hub.agents.behavior import BehavioralBaseline
 
 
 class RANSecurityAIAgent:
@@ -23,10 +23,6 @@ class RANSecurityAIAgent:
     Evaluates behavioral trust via streaming ML, generates ECDSA signatures for
     5G Core AI Domain access, and continuously updates its model.
     """
-
-    MIN_TRAINING_SAMPLES = 20
-    COLD_START_TRUST = 0.0
-    MAX_NORMAL_DEVIATION = 3.0
 
     def __init__(self, device_id: str, trust_threshold: float = 0.70):
         self.device_id = device_id
@@ -41,8 +37,11 @@ class RANSecurityAIAgent:
 
         # Online / Continuous Learning baseline: streaming mean and variance per
         # metric, scored by the largest deviation from the learned behavior.
-        self.model = preprocessing.StandardScaler()
-        self.samples_trained = 0
+        self.baseline = BehavioralBaseline()
+
+    @property
+    def samples_trained(self) -> int:
+        return self.baseline.samples_trained
 
     def extract_telemetry_features(
         self, raw_telemetry: Dict[str, float]
@@ -58,38 +57,20 @@ class RANSecurityAIAgent:
 
     def evaluate_trust_score(self, features: Dict[str, float]) -> float:
         """Returns a behavioral trust score between 0.0 (anomalous) and 1.0 (trusted)."""
-        if self.samples_trained < self.MIN_TRAINING_SAMPLES:
-            # Fail closed: no clearance before a benign baseline exists
-            return self.COLD_START_TRUST
-        if not all(math.isfinite(value) for value in features.values()):
-            return 0.0
-
-        deviation = 0.0
-        for name, z_score in self.model.transform_one(features).items():
-            if self.model.vars[name] == 0:
-                # A constant metric has no spread, so any change is unexplained
-                if features[name] != self.model.means[name]:
-                    return 0.0
-                continue
-            deviation = max(deviation, abs(z_score))
-        if deviation <= self.MAX_NORMAL_DEVIATION:
-            return 1.0
-        return round(self.MAX_NORMAL_DEVIATION / deviation, 4)
+        return self.baseline.trust_score(features)
 
     def continuous_train(
         self, raw_telemetry: Dict[str, float], is_verified_benign: bool = True
-    ) -> None:
+    ) -> bool:
         """Incrementally updates the AI model on streaming 5G telemetry.
 
-        Only updates weights on verified benign traffic to prevent model
-        poisoning.
+        Only updates on verified benign traffic, and refuses corrupt samples and
+        samples far from the original baseline, to prevent model poisoning.
+        Returns whether the sample was learned.
         """
         if not is_verified_benign:
-            return
-
-        features = self.extract_telemetry_features(raw_telemetry)
-        self.model.learn_one(features)
-        self.samples_trained += 1
+            return False
+        return self.baseline.learn(self.extract_telemetry_features(raw_telemetry))
 
     def generate_signed_clearance_token(
         self, raw_telemetry: Dict[str, float], target_slice: str = "eMBB-AI-01"

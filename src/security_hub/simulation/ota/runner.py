@@ -18,7 +18,7 @@ from .adapters import (
 )
 from .attacks import AttackPlanner
 from .config import ScenarioConfig
-from .outcomes import ExperimentReport, OutcomeLedger
+from .outcomes import ExperimentReport, OutcomeLedger, validate_run_id
 from .packets import build_packet, decode_float3, flip_bits, hamming_distance
 from .traffic import TrafficGenerator
 
@@ -44,9 +44,9 @@ class ExperimentRunner:
         enforce_pacing: bool = True,
     ) -> ExperimentReport:
         scenario.validate()
-        selected_run_id = run_id or uuid.uuid4().hex
-        if not selected_run_id.strip():
-            raise ValueError("run_id must be non-empty")
+        selected_run_id = validate_run_id(
+            uuid.uuid4().hex if run_id is None else run_id
+        )
         config_hash = hashlib.sha256(
             json.dumps(
                 scenario.to_mapping(), sort_keys=True, separators=(",", ":")

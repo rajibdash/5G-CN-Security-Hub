@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 from typing import Protocol
 
-from .outcomes import ExperimentReport
+from .outcomes import ExperimentReport, validate_run_id
 
 
 class HubEventSink(Protocol):
@@ -75,6 +75,7 @@ def sanitized_hub_event(report: ExperimentReport) -> dict[str, object]:
 
 
 def persist_report(report: ExperimentReport, output_dir: str | Path) -> Path:
+    validate_run_id(report.run_id)
     directory = Path(output_dir)
     directory.mkdir(parents=True, exist_ok=True)
     destination = directory / f"{report.run_id}.json"

@@ -210,6 +210,7 @@ This is a research prototype, not a production security product. See the [AI age
 │   └── security_hub/
 │       ├── agents/                                             # Human-reviewed AI agents
 │       │   ├── __init__.py
+│       │   ├── behavior.py                                     # Behavioral baseline (legacy extra)
 │       │   ├── device_agent.py                                 # Edge clearance agent (legacy extra)
 │       │   ├── governance.py                                   # Deny-by-default authorization
 │       │   ├── intent.py                                       # Non-executable intent plans

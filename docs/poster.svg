@@ -68,7 +68,7 @@
       <text x="152" y="1007">Normal device</text><text x="152" y="1033">behavior</text>
       <text x="376" y="1007">Low trust means</text><text x="376" y="1033">no request</text>
       <text x="600" y="1007">Trusted device</text><text x="600" y="1033">signs a token</text>
-      <text x="824" y="1007">Gateway runs</text><text x="824" y="1033">five checks</text>
+      <text x="824" y="1007">Gateway runs</text><text x="824" y="1033">six checks</text>
       <text x="1048" y="1007">Cleared, or</text><text x="1048" y="1033">rejected</text>
     </g>
   </g>
