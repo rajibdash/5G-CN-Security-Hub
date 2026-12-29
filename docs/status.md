@@ -4,6 +4,8 @@ This page tracks what the repository has built, what is missing, and what is blo
 
 **Last checked:** 29 December 2026
 
+**In the code:** every open item has a `TODO:` comment with its ID in the source file and the test file where the work belongs. To list them, run `git grep "TODO:"`. A test checks that the comments and this page match.
+
 **To update it:** when work changes an item, move the item to its new section in the same commit and keep its ID. Update the date above only after checking the whole page against the code.
 
 | Section | Meaning |

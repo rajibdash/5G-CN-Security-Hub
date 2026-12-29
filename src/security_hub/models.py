@@ -34,6 +34,8 @@ class ComputeClass(str, Enum):
     CONSTRAINED = "constrained"
 
 
+# TODO: P3 - Accept only identities built from a verified credential. Today a
+# caller can set ``verified`` itself (Q7).
 @dataclass(frozen=True)
 class Principal:
     identity: str

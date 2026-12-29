@@ -64,3 +64,15 @@ class DocumentationTests(TestCase):
         if result.returncode == 128:
             self.skipTest("requires a git checkout")
         self.assertEqual(result.stdout, b"")
+
+    def test_every_open_item_has_a_todo_in_source_and_tests(self) -> None:
+        status = (ROOT / "docs" / "status.md").read_text(encoding="utf-8")
+        unfinished = status.split("## Partially done")[1].split("## Needs more")[0]
+        open_items = set(re.findall(r"^\| ([PN]\d+) \|", unfinished, re.M))
+        self.assertTrue(open_items)
+        for folder in ("src", "tests"):
+            code = "".join(
+                path.read_text(encoding="utf-8") for path in (ROOT / folder).rglob("*.py")
+            )
+            with self.subTest(folder=folder):
+                self.assertEqual(set(re.findall(r"# TODO: (\w+) - ", code)), open_items)

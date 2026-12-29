@@ -45,6 +45,10 @@ def normal(rng: random.Random) -> dict[str, float]:
     }
 
 
+# TODO: P1 - Test a hardware-held key and an expired device certificate.
+# TODO: P2 - Test a trust score that a separate monitor measured.
+# TODO: N11 - Test admission through the 6G AI gateway.
+# TODO: N13 - Test a post-quantum device signature.
 class ClearanceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.rng = random.Random(7)

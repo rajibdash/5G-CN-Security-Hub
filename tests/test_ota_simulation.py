@@ -71,6 +71,9 @@ def context() -> PrivateContext:
     return PrivateContext(b"c" * 32, b"i" * 32, b"s" * 32, "lab-test-context")
 
 
+# TODO: P6 - Test export to a Hub that rejects an unauthenticated sender.
+# TODO: N10 - Test a waveform run and a run through a real 5G stack.
+# TODO: N12 - Test 6G radio protection.
 class OtaSimulationTests(TestCase):
     def test_cipher_only_accepts_deterministic_modified_fixture(self) -> None:
         report = ExperimentRunner().run(

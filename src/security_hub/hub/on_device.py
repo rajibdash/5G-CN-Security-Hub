@@ -96,6 +96,8 @@ class PsDomainGateway:
         return "policy_allow"
 
 
+# TODO: N6 - Replace this model with an eBPF socket filter in C, which must also
+# close connections that are open when the device loses its clearance.
 class BootstrapAgent:
     """Device-side gate: every other on-device agent is locked out by default.
 

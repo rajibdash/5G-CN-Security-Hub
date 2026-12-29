@@ -44,6 +44,8 @@ class _Device:
     failures: int = 0
 
 
+# TODO: N5 - Change the slice through the 3GPP procedure, and verify real
+# attestation instead of trusting the caller's flag (Q3, Q4).
 class QuarantineController:
     """Hold each device in quarantine until fresh evidence satisfies the policy.
 

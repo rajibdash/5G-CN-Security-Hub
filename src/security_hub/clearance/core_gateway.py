@@ -20,6 +20,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 
+# TODO: P2 - Take ``observed_trust`` from an independent network monitor.
+# TODO: N11 - Connect to the 6G AI domain when its interfaces are final (Q8).
 class FiveGCoreAIDomainGateway:
     """5G Core Security Gateway protecting the AI Domain (NWDAF / RIC / Core AI)."""
 

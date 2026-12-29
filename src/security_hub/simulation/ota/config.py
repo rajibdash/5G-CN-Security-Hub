@@ -117,6 +117,7 @@ class ScenarioConfig:
             raise ScenarioConfigurationError("unknown fidelity tier")
         if self.mode not in {"controlled_mutation", "waveform_impairment"}:
             raise ScenarioConfigurationError("unknown injection mode")
+        # TODO: N10 - Support radio waveforms and a real 5G stack (Q9).
         if self.mode == "waveform_impairment":
             raise ScenarioConfigurationError(
                 "waveform_impairment is not implemented by the packet_model adapter"

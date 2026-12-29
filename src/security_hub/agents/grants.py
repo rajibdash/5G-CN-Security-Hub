@@ -27,6 +27,9 @@ class GrantError(ValueError):
     """The grant is malformed, forged, expired, revoked, or not for this service."""
 
 
+# TODO: N7 - Sign with asymmetric keys from a managed issuer (Q7).
+# TODO: N8 - Share revocations between processes, and add agent discovery and
+# sessions across protocols (Q7).
 class GrantAuthority:
     """Issue and verify grants with one shared key.
 

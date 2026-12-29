@@ -30,6 +30,8 @@ class RANSecurityAIAgent:
         self.device_id = device_id
         self.trust_threshold = trust_threshold
 
+        # TODO: P1 - Keep the key in secure hardware and issue a certificate (Q3).
+        # TODO: N13 - Support a post-quantum signature next to ECDSA (Q10).
         # Generate device cryptographic keypair (in production, load from TPM / Secure Enclave)
         self._private_key = ec.generate_private_key(ec.SECP256R1())
         self.public_key_pem = self._private_key.public_key().public_bytes(

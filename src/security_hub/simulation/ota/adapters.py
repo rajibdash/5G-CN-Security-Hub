@@ -86,6 +86,7 @@ class AdapterCapabilityError(RuntimeError):
     pass
 
 
+# TODO: N12 - Model 6G radio protection when 3GPP has settled it.
 class PacketModelAdapter:
     """Arithmetic-only PDCP fixture; it does not implement NEA, NIA, or PHY."""
 

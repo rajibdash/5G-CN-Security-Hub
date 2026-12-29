@@ -43,6 +43,7 @@ def baseline_rows() -> list[dict[str, float]]:
     ]
 
 
+# TODO: P3 - Test that an identity without a verified credential is refused.
 class AgentTests(TestCase):
     def test_local_inference_reports_anomaly_without_enforcing_action(self) -> None:
         detector = RobustBaselineDetector.fit(baseline_rows())

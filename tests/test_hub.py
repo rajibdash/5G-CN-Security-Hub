@@ -34,6 +34,8 @@ RECORD = {
 }
 
 
+# TODO: N1 - Test one device through clearance, quarantine, and PS access.
+# TODO: N2 - Test an operator policy file.
 class PolicyTests(TestCase):
     def test_only_complete_evidence_is_allowed(self) -> None:
         policy = AccessPolicy()
@@ -92,6 +94,8 @@ class HubTestCase(TestCase):
         self.hub.submit_evidence(device_id, nonce, replace(GOOD, device_id=device_id))
 
 
+# TODO: N4 - Test the network-function adapters against a recorded exchange.
+# TODO: N5 - Test with real attestation evidence and a slice change.
 class QuarantineTests(HubTestCase):
     def test_a_device_leaves_quarantine_only_with_good_evidence(self) -> None:
         nonce = self.hub.admit("d")
@@ -155,6 +159,7 @@ class QuarantineTests(HubTestCase):
                 call("nobody")
 
 
+# TODO: N3 - Test retention and SIEM export.
 class AuditTests(HubTestCase):
     def test_changes_are_detected(self) -> None:
         for number in range(3):
@@ -202,6 +207,7 @@ class AuditTests(HubTestCase):
             AuditLog(self.path, b"short")
 
 
+# TODO: N6 - Test the eBPF filter on a device, including open connections.
 class PsDomainTests(HubTestCase):
     CODE = b"agent v1"
 

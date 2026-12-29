@@ -17,6 +17,7 @@ class HubEventSink(Protocol):
     def publish(self, event: dict[str, object], *, event_id: str) -> None: ...
 
 
+# TODO: P6 - Add a sink that sends events to a Hub over an authenticated link.
 class LocalJsonlSink:
     """A lab-only deduplicating file sink, not an authenticated Hub transport."""
 

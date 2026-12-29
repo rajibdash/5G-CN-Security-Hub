@@ -13,6 +13,8 @@ from security_hub.agents import GovernanceAgent, GrantAuthority, GrantError
 KEY = b"k" * 32
 
 
+# TODO: N7 - Test that a service which can verify a grant cannot create one.
+# TODO: N8 - Test that a revocation reaches a second process in time.
 class GrantTests(TestCase):
     def setUp(self) -> None:
         self.now = 1_000.0

@@ -21,6 +21,7 @@ FIELDS = ("event", "subject", "target", "outcome", "reason", "policy_version")
 _START = "0" * 64
 
 
+# TODO: N3 - Add protected storage, retention, and SIEM export (Q6).
 class AuditLog:
     """Append-only log with one writer. Changed or reordered records fail verification.
 

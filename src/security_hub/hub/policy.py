@@ -39,6 +39,7 @@ class AccessDecision:
     policy_version: str
 
 
+# TODO: N2 - Load agreed limits from an operator policy file (Q2).
 @dataclass(frozen=True)
 class AccessPolicy:
     """Lab defaults, not agreed values: an operator has to choose its own.
