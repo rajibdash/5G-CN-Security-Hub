@@ -12,6 +12,7 @@ allowed slices, and enforces minimum AI trust scores.
 from datetime import datetime, timezone
 import json
 import math
+import threading
 from typing import Dict, FrozenSet, Iterable, Mapping, Tuple
 
 from cryptography.exceptions import InvalidSignature
@@ -19,18 +20,30 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 
+# TODO: P2 - Take ``observed_trust`` from an independent network monitor.
+# TODO: N11 - Connect to the 6G AI domain when its interfaces are final (Q8).
 class FiveGCoreAIDomainGateway:
     """5G Core Security Gateway protecting the AI Domain (NWDAF / RIC / Core AI)."""
 
     def __init__(
         self, min_required_trust: float = 0.72, max_token_age_sec: int = 30
     ):
+        if not _is_trust_score(min_required_trust) or min_required_trust == 0:
+            raise ValueError("min_required_trust must be above 0 and at most 1")
+        if (
+            isinstance(max_token_age_sec, bool)
+            or not isinstance(max_token_age_sec, (int, float))
+            or not 0 < max_token_age_sec <= 300
+        ):
+            raise ValueError("max_token_age_sec must be above 0 and at most 300")
         self.min_required_trust = min_required_trust
         self.max_token_age_sec = max_token_age_sec
         self.registered_devices: Dict[str, ec.EllipticCurvePublicKey] = {}
         self.allowed_slices: Dict[str, FrozenSet[str]] = {}
         # Accepted (device, nonce) pairs and the time each token was issued
         self.used_nonces: Dict[Tuple[str, str], datetime] = {}
+        # Two copies of one token must not pass the replay check at the same time
+        self._lock = threading.RLock()
 
     def register_device_public_key(
         self, device_id: str, public_key_pem: bytes, allowed_slices: Iterable[str]
@@ -38,9 +51,27 @@ class FiveGCoreAIDomainGateway:
         """Onboards a 5G RAN node or UE public key and the slices it may use."""
         if isinstance(allowed_slices, str):
             raise ValueError("allowed_slices must be a collection of slice names")
+        slices = frozenset(allowed_slices)
+        if not slices or not all(isinstance(s, str) and s.strip() for s in slices):
+            raise ValueError("allowed_slices needs at least one non-empty name")
+        if not isinstance(device_id, str) or not device_id.strip():
+            raise ValueError("device_id must be non-empty")
         public_key = serialization.load_pem_public_key(public_key_pem)
-        self.registered_devices[device_id] = public_key
-        self.allowed_slices[device_id] = frozenset(allowed_slices)
+        if not isinstance(public_key, ec.EllipticCurvePublicKey) or not isinstance(
+            public_key.curve, ec.SECP256R1
+        ):
+            raise ValueError("the device key must be an ECDSA P-256 key")
+        with self._lock:
+            if device_id in self.registered_devices:
+                raise ValueError("device is already registered; revoke it first")
+            self.registered_devices[device_id] = public_key
+            self.allowed_slices[device_id] = slices
+
+    def revoke_device(self, device_id: str) -> bool:
+        """Removes a device, so that its key can no longer obtain clearance."""
+        with self._lock:
+            self.allowed_slices.pop(device_id, None)
+            return self.registered_devices.pop(device_id, None) is not None
 
     def verify_and_grant_clearance(
         self, signed_request: Mapping, observed_trust: float
@@ -51,6 +82,12 @@ class FiveGCoreAIDomainGateway:
         compromised device can sign any score about itself, so the lower of the
         two scores decides.
         """
+        with self._lock:
+            return self._verify(signed_request, observed_trust)
+
+    def _verify(
+        self, signed_request: Mapping, observed_trust: float
+    ) -> Tuple[bool, str]:
         payload = (
             signed_request.get("payload")
             if isinstance(signed_request, Mapping)
@@ -110,7 +147,7 @@ class FiveGCoreAIDomainGateway:
                 canonical_bytes,
                 ec.ECDSA(hashes.SHA256()),
             )
-        except (InvalidSignature, TypeError, ValueError):
+        except (InvalidSignature, RecursionError, TypeError, ValueError):
             return (
                 False,
                 "REJECTED: Cryptographic ECDSA signature verification failed!",
@@ -124,8 +161,9 @@ class FiveGCoreAIDomainGateway:
             )
 
         # 6. Enforce AI Behavioral Trust policy on the device's own score and the
-        # network's. Maybe also re-register the device signature when the AI
-        # security policy changes with the network state.
+        # network's. The trust limit is fixed for the life of the gateway: a stricter
+        # policy needs a new gateway. To replace a device key, revoke the device
+        # and register it again.
         scores = (payload.get("trust_score"), observed_trust)
         if not all(_is_trust_score(score) for score in scores):
             return False, "REJECTED: Missing or invalid trust score."

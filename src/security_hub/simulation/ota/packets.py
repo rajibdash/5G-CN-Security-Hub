@@ -5,6 +5,8 @@ Description: Packet fixtures, checksums, and bit operations.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import ipaddress
 import math
 import struct
@@ -60,6 +62,31 @@ BASELINE_LAYOUT = PacketLayout(
     ),
 )
 
+APP_AUTH_TAG_BYTES = 16
+APP_AUTH_LAYOUT = PacketLayout(
+    name="ipv4_udp_seq_float3_tag_v1",
+    sdu_length_bytes=64,
+    udp_offset_bytes=20,
+    udp_length_bytes=44,
+    checksum_offset_bytes=26,
+    payload_offset_bytes=28,
+    payload_length_bytes=36,
+    fields=MappingProxyType(
+        {
+            "sequence": (28, 8),
+            "position": (36, 4),
+            "velocity": (40, 4),
+            "acceleration": (44, 4),
+            "tag": (48, APP_AUTH_TAG_BYTES),
+        }
+    ),
+)
+
+
+def layout_for(protection_mode: str) -> PacketLayout:
+    """The authenticated record has its own offsets; baseline masks do not apply."""
+    return APP_AUTH_LAYOUT if protection_mode == "cipher_app_auth" else BASELINE_LAYOUT
+
 
 @dataclass(frozen=True)
 class PacketFixture:
@@ -107,12 +134,46 @@ def build_packet(
 ) -> bytes:
     if not all(math.isfinite(value) for value in values):
         raise ValueError("application values must be finite")
+    return _build_udp_packet(
+        struct.pack("!fff", *values), src_port, dst_port, src_address, dst_address
+    )
+
+
+def build_authenticated_packet(
+    values: tuple[float, float, float], *, sequence: int, key: bytes
+) -> bytes:
+    """Build ``sequence || three float32 || tag`` with a lab HMAC. This is not NIA."""
+    if not all(math.isfinite(value) for value in values):
+        raise ValueError("application values must be finite")
+    record = struct.pack("!Qfff", sequence, *values)
+    return _build_udp_packet(
+        record + _application_tag(key, record), 9850, 10001, "192.0.2.1", "198.51.100.2"
+    )
+
+
+def verify_authenticated_record(packet: bytes, key: bytes) -> int | None:
+    """Return the authenticated sequence number, or None if the tag is wrong."""
+    payload = packet[APP_AUTH_LAYOUT.payload_offset_bytes :]
+    record, tag = payload[:-APP_AUTH_TAG_BYTES], payload[-APP_AUTH_TAG_BYTES:]
+    if not hmac.compare_digest(tag, _application_tag(key, record)):
+        return None
+    return int.from_bytes(record[:8], "big")
+
+
+def _application_tag(key: bytes, record: bytes) -> bytes:
+    return hmac.new(
+        key, b"packet-model-app-auth-v1" + record, hashlib.sha256
+    ).digest()[:APP_AUTH_TAG_BYTES]
+
+
+def _build_udp_packet(
+    payload: bytes, src_port: int, dst_port: int, src_address: str, dst_address: str
+) -> bytes:
     if not 0 < src_port <= 0xFFFF or not 0 < dst_port <= 0xFFFF:
         raise ValueError("UDP ports must be in 1..65535")
 
     src = ipaddress.IPv4Address(src_address).packed
     dst = ipaddress.IPv4Address(dst_address).packed
-    payload = struct.pack("!fff", *values)
     udp_length = 8 + len(payload)
     udp = struct.pack("!HHHH", src_port, dst_port, udp_length, 0) + payload
     udp_checksum = internet_checksum(
@@ -136,10 +197,11 @@ def build_packet(
     return ip + udp
 
 
-def validate_baseline_transport(packet: bytes) -> None:
-    layout = BASELINE_LAYOUT
+def validate_baseline_transport(
+    packet: bytes, layout: PacketLayout = BASELINE_LAYOUT
+) -> None:
     if len(packet) != layout.sdu_length_bytes:
-        raise PacketFormatError("unsupported baseline packet length")
+        raise PacketFormatError(f"unsupported packet length for {layout.name}")
     if packet[0] != 0x45 or packet[9] != 17:
         raise PacketFormatError("unsupported IPv4 header")
     if int.from_bytes(packet[2:4], "big") != len(packet):
@@ -161,9 +223,11 @@ def validate_baseline_transport(packet: bytes) -> None:
         raise PacketFormatError("invalid UDP checksum")
 
 
-def decode_float3(packet: bytes) -> tuple[float, float, float]:
-    validate_baseline_transport(packet)
-    values = struct.unpack("!fff", packet[BASELINE_LAYOUT.payload_offset_bytes :])
+def decode_float3(
+    packet: bytes, layout: PacketLayout = BASELINE_LAYOUT
+) -> tuple[float, float, float]:
+    validate_baseline_transport(packet, layout)
+    values = struct.unpack_from("!fff", packet, layout.field_span("position")[0])
     if not all(math.isfinite(value) for value in values):
         raise ApplicationSchemaError("application value is non-finite")
     return values
@@ -193,12 +257,14 @@ def hamming_distance(left: bytes, right: bytes) -> int:
     return sum((a ^ b).bit_count() for a, b in zip(left, right))
 
 
-def checksum_partner(payload_bit: int) -> int:
-    payload_start = BASELINE_LAYOUT.payload_offset_bytes * 8
-    if payload_bit < payload_start or payload_bit >= 8 * BASELINE_LAYOUT.sdu_length_bytes:
+def checksum_partner(
+    payload_bit: int, layout: PacketLayout = BASELINE_LAYOUT
+) -> int:
+    payload_start = layout.payload_offset_bytes * 8
+    if payload_bit < payload_start or payload_bit >= 8 * layout.sdu_length_bytes:
         raise ValueError("position is not in the UDP payload")
-    column = (payload_bit - 8 * BASELINE_LAYOUT.udp_offset_bytes) % 16
-    return 8 * BASELINE_LAYOUT.checksum_offset_bytes + column
+    column = (payload_bit - 8 * layout.udp_offset_bytes) % 16
+    return 8 * layout.checksum_offset_bytes + column
 
 
 def xor_equal(left: bytes, right: bytes) -> bytes:

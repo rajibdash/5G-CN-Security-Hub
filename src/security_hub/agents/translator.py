@@ -39,7 +39,7 @@ class CapabilityTranslatorAgent:
         if capability_spec is None:
             raise ValueError("capability is not registered")
         required_grant, allowed_parameters = capability_spec
-        if not target.strip():
+        if not isinstance(target, str) or not target.strip():
             raise ValueError("target must be non-empty")
         decision = self._governance.authorize(principal, required_grant, target)
         if decision.outcome is DecisionOutcome.DENY:

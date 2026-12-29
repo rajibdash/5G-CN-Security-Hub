@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Protocol
 
 from .config import ScenarioConfig
@@ -16,8 +17,10 @@ from .packets import (
     ApplicationSchemaError,
     PacketFormatError,
     decode_float3,
+    layout_for,
     permute_bits,
     validate_baseline_transport,
+    verify_authenticated_record,
     xor_equal,
 )
 
@@ -60,6 +63,7 @@ class PrivateContext:
     integrity_key: bytes
     shuffle_key: bytes
     context_ref: str
+    application_key: bytes | None = None  # Needed only by cipher_app_auth
 
     def __post_init__(self) -> None:
         for name, key in (
@@ -69,6 +73,11 @@ class PrivateContext:
         ):
             if not isinstance(key, bytes) or len(key) < 16:
                 raise ValueError(f"{name} must contain at least 16 bytes")
+        if self.application_key is not None and (
+            not isinstance(self.application_key, bytes)
+            or len(self.application_key) < 16
+        ):
+            raise ValueError("application_key must contain at least 16 bytes")
         if not self.context_ref.strip():
             raise ValueError("context_ref must be non-empty")
 
@@ -77,6 +86,7 @@ class AdapterCapabilityError(RuntimeError):
     pass
 
 
+# TODO: N12 - Model 6G radio protection when 3GPP has settled it.
 class PacketModelAdapter:
     """Arithmetic-only PDCP fixture; it does not implement NEA, NIA, or PHY."""
 
@@ -89,30 +99,36 @@ class PacketModelAdapter:
         self._context: PrivateContext | None = None
         self._protected_ids: set[int] = set()
         self._received_ids: set[int] = set()
+        self._received_sequences: set[int] = set()
+        self._layout = BASELINE_LAYOUT
         self._closed = False
 
     def validate_capabilities(self, scenario: ScenarioConfig) -> None:
         scenario.validate()
-        if scenario.protection.mode == "cipher_app_auth":
-            raise AdapterCapabilityError(
-                "cipher_app_auth requires the separate authenticated-payload profile"
-            )
         if scenario.protection.mode not in {
             "cipher_only",
             "cipher_nia",
             "cipher_shuffle",
+            "cipher_app_auth",
         }:
             raise AdapterCapabilityError("unsupported packet-model protection mode")
         self._scenario = scenario
+        self._layout = layout_for(scenario.protection.mode)
 
     def reset_session(self, private_context: PrivateContext) -> None:
         if self._scenario is None:
             raise RuntimeError("validate_capabilities must run before reset_session")
         if private_context.context_ref != self._scenario.protection.private_context_ref:
             raise ValueError("private context reference does not match the scenario")
+        if (
+            self._scenario.protection.mode == "cipher_app_auth"
+            and private_context.application_key is None
+        ):
+            raise ValueError("cipher_app_auth requires an application key")
         self._context = private_context
         self._protected_ids = set()
         self._received_ids = set()
+        self._received_sequences = set()
         self._closed = False
 
     def protect(self, sdu: bytes, packet_id: int) -> ProtectedPdu:
@@ -126,8 +142,7 @@ class PacketModelAdapter:
             raise ValueError("packet_id must fit an unsigned 24-bit COUNT")
         if packet_id in self._protected_ids:
             raise ValueError("COUNT reused for a newly protected PDU")
-        validate_baseline_transport(sdu)
-        decode_float3(sdu)
+        decode_float3(sdu, self._layout)
         header = packet_id.to_bytes(self.PDCP_HEADER_BYTES, "big")
         stream = _hmac_stream(
             self._context.cipher_key,
@@ -153,7 +168,7 @@ class PacketModelAdapter:
         return ProtectedPdu(
             wire=wire,
             sdu_offset_bytes=self.PDCP_HEADER_BYTES,
-            sdu_length_bytes=BASELINE_LAYOUT.sdu_length_bytes,
+            sdu_length_bytes=self._layout.sdu_length_bytes,
             packet_id=packet_id,
             context_ref=self._context.context_ref,
         )
@@ -173,10 +188,10 @@ class PacketModelAdapter:
             return ReceiveResult(None, "pdcp_state_reject", "packet-model:duplicate")
 
         begin = self.PDCP_HEADER_BYTES
-        end = begin + BASELINE_LAYOUT.sdu_length_bytes
+        end = begin + self._layout.sdu_length_bytes
         if (
             pdu.sdu_offset_bytes != begin
-            or pdu.sdu_length_bytes != BASELINE_LAYOUT.sdu_length_bytes
+            or pdu.sdu_length_bytes != self._layout.sdu_length_bytes
             or len(pdu.wire) < end
             or pdu.wire[:begin] != pdu.packet_id.to_bytes(begin, "big")
         ):
@@ -217,7 +232,21 @@ class PacketModelAdapter:
         )
         plaintext = xor_equal(protected, stream)
         try:
-            decode_float3(plaintext)
+            validate_baseline_transport(plaintext, self._layout)
+            if self._scenario.protection.mode == "cipher_app_auth":
+                # Authenticate and check for replay before parsing any value
+                sequence = verify_authenticated_record(
+                    plaintext, self._context.application_key
+                )
+                if sequence is None or sequence in self._received_sequences:
+                    self._received_ids.add(pdu.packet_id)
+                    return ReceiveResult(
+                        None,
+                        "application_auth_reject",
+                        f"packet-model:{pdu.packet_id}",
+                    )
+                self._received_sequences.add(sequence)
+            decode_float3(plaintext, self._layout)
         except PacketFormatError:
             self._received_ids.add(pdu.packet_id)
             return ReceiveResult(
@@ -264,7 +293,8 @@ def _hmac_stream(key: bytes, domain: bytes, count: bytes, length: int) -> bytes:
     return bytes(output[:length])
 
 
-def _keyed_permutation(key: bytes, count: bytes, size: int) -> list[int]:
+@lru_cache(maxsize=1)  # The receiver inverts the table the sender just used
+def _keyed_permutation(key: bytes, count: bytes, size: int) -> tuple[int, ...]:
     if size <= 0 or size > 0xFFFFFFFF:
         raise ValueError("permutation size is outside the supported range")
     table = list(range(size))
@@ -278,7 +308,7 @@ def _keyed_permutation(key: bytes, count: bytes, size: int) -> list[int]:
             sample = next(iterator)
         swap = sample % upper
         table[index], table[swap] = table[swap], table[index]
-    return table
+    return tuple(table)
 
 
 def _rejection_values(key: bytes, count: bytes):

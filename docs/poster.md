@@ -2,7 +2,7 @@
 
 <p align="center"><strong>Check every device and AI agent before it reaches the core, and leave the network in control of its own decisions.</strong></p>
 
-<p align="center">Rajib Dash · Research prototype · <a href="https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN">Repository</a> · <a href="README.md">Full design document</a></p>
+<p align="center">Rajib Dash · Research prototype · <a href="https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN">Repository</a> · <a href="design/security-hub-design.md">Full design document</a></p>
 
 <p align="center"><a href="poster.svg"><img src="poster.svg" width="900" alt="Project poster. The Security Hub sits beside the 5G Core, outside the user-data path. A proposed 6G AI domain sits next to the core's PS domain. A device is cleared in five steps. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
 
@@ -138,7 +138,7 @@ flowchart TB
 | 10 | AI handlers to OSS/BSS | Exchanges with operations and business support systems | A |
 | H | Security Hub to AI gateway | Admission input. **This is the project's own proposal** and is in neither source. | None |
 
-**Sources:** A is Ericsson's [AI domain architecture paper](<../references/industry/Architecture of the AI domain in the 6G core network.pdf>). B is the [6G Core AI Infusion presentation](<../references/industry/6G Core AI Infusion.pdf>). Both are proposals to an ongoing 3GPP study, so names and interfaces may change. The other reference PDFs do not describe an AI domain.
+**Sources:** A is Ericsson's [AI domain architecture paper](../references/industry/ericsson-6g-ai-domain-architecture.pdf). B is the [6G Core AI Infusion presentation](../references/industry/6g-core-ai-infusion.pdf). Both are proposals to an ongoing 3GPP study, so names and interfaces may change. The other reference PDFs do not describe an AI domain.
 
 Compute and sensing resources can also support the AI domain. Source A shows them connected through the PS domain.
 
@@ -181,7 +181,7 @@ sequenceDiagram
 
 ### Proposed: quarantine slice first
 
-This is a design only and is not implemented yet. A device starts in an isolated slice and moves to production after its attestation is verified.
+The prototype models these decisions in software. The network signaling, attestation, and socket filter are design only. A device starts in an isolated slice and moves to production after its attestation is verified.
 
 ```mermaid
 %%{init: {"layout": "dagre"}}%%
@@ -261,11 +261,11 @@ flowchart LR
 
 **Recommendation:** enable and verify user-plane integrity protection wherever the deployment supports it.
 
-The model uses synthetic packets and stand-in cryptography, with one run of 100 packets per mode. It does not show how likely such an attack is over the air. See the [simulation design](design/ota-bit-flip-simulation-design.md).
+The table shows one run of 100 packets per mode. Over five runs of 5,000 packets, 50.66%, 0.68%, and 0% were accepted; see the [full results](results.md). The model uses synthetic packets and stand-in cryptography. It does not show how likely such an attack is over the air. See the [simulation design](design/ota-bit-flip-simulation-design.md).
 
 ## 7. Which threats come first
 
-These priorities come from the published 5G vulnerability survey reviewed in the [design document](README.md#5g-control--and-user-plane-vulnerability-review). Each operator should score them again for its own network.
+These priorities come from the published 5G vulnerability survey reviewed in the [design document](design/security-hub-design.md#5g-control--and-user-plane-vulnerability-review). Each operator should score them again for its own network.
 
 | Priority | Threat | Main defenses |
 | --- | --- | --- |
@@ -292,9 +292,14 @@ These priorities come from the published 5G vulnerability survey reviewed in the
 | Advisory agents and telemetry detector | Run on synthetic data |
 | Bit-flip packet simulation and its anomaly model | Run on synthetic data |
 | Hub integration with a 5G Core | Design only |
-| Quarantine slice and on-device socket control | Design only |
-| Agent credentials, discovery, and revocation | Design only |
+| Access policy, quarantine flow, on-device agent access, and audit log | Lab version runs on example data |
+| Short-lived agent grants and revocation | Lab version runs with a shared key |
+| Repository verification agents | Run in CI |
+| Real slice change, attestation, and eBPF socket filter | Design only |
+| Managed agent credentials and discovery | Design only |
 | 6G AI domain and other 6G extensions | Design only, based on studies that are still changing |
+
+The [status tracker](status.md) lists each item, its missing parts, and the open design questions.
 
 **Limits:** the design has not been tested in an operator network, and the models are not calibrated for real traffic. Alignment with 3GPP, NIST, GSMA, ETSI, and ISO/IEC standards is a design aim, not a claim of compliance.
 
@@ -320,11 +325,12 @@ Run from a repository checkout with Python 3.10 or later. If you have the delive
 ```sh
 python -m venv .venv
 . .venv/bin/activate
-python -m pip install -e '.[legacy]'
-python examples/run_simulation.py
+python -m pip install -e '.[clearance]'
+python examples/run_clearance_demo.py
+python examples/run_hub_demo.py
 security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing
 ```
 
-The first demo shows device clearance, and the second runs the encryption-only simulation. For the other rows in section 6, copy the scenario file and set `protection.mode` to `cipher_shuffle` or `cipher_nia`.
+The first demo shows device clearance. The second shows quarantine and on-device agents reaching the PS domain. The last command runs the encryption-only simulation. For the other rows in section 6, copy the scenario file and set `protection.mode` to `cipher_shuffle` or `cipher_nia`.
 
-<p align="center"><a href="README.md">Design document</a> · <a href="guides/ai-agents.md">AI agents guide</a> · <a href="guides/deployment.md">Deployment guide</a> · <a href="reference-synthesis.md">Sources</a> · <a href="../LICENSE">GPLv3</a></p>
+<p align="center"><a href="design/security-hub-design.md">Design document</a> · <a href="guides/ai-agents.md">AI agents guide</a> · <a href="guides/deployment.md">Deployment guide</a> · <a href="reference-synthesis.md">Sources</a> · <a href="../LICENSE">GPLv3</a></p>

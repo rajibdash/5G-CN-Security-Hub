@@ -14,7 +14,7 @@ from typing import Dict, Tuple
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from security_hub.agents.behavior import BehavioralBaseline
+from security_hub.clearance.behavior import BehavioralBaseline
 
 
 class RANSecurityAIAgent:
@@ -25,9 +25,13 @@ class RANSecurityAIAgent:
     """
 
     def __init__(self, device_id: str, trust_threshold: float = 0.70):
+        if not 0 < trust_threshold <= 1:
+            raise ValueError("trust_threshold must be above 0 and at most 1")
         self.device_id = device_id
         self.trust_threshold = trust_threshold
 
+        # TODO: P1 - Keep the key in secure hardware and issue a certificate (Q3).
+        # TODO: N13 - Support a post-quantum signature next to ECDSA (Q10).
         # Generate device cryptographic keypair (in production, load from TPM / Secure Enclave)
         self._private_key = ec.generate_private_key(ec.SECP256R1())
         self.public_key_pem = self._private_key.public_key().public_bytes(

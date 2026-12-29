@@ -6,6 +6,7 @@ Description: Human-reviewed agents implementing the 6G AI-infusion design patter
 """
 
 from .governance import GovernanceAgent
+from .grants import GrantAuthority, GrantError
 from .intent import IntentCoordinatorAgent
 from .local_inference import LocalInferenceAgent
 from .network_analysis import NetworkAnalysisAgent
@@ -16,6 +17,8 @@ from .translator import CapabilityTranslatorAgent
 __all__ = [
     "CapabilityTranslatorAgent",
     "GovernanceAgent",
+    "GrantAuthority",
+    "GrantError",
     "IntentCoordinatorAgent",
     "LocalInferenceAgent",
     "NetworkAnalysisAgent",

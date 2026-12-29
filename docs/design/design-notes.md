@@ -1,8 +1,7 @@
 <h1 align="center">5G Core Security Hub — Implementation Design Notes</h1>
 
-> **Status:** draft for review and possible later integration into the README. These notes are personal
-> investigations. They are not final or authoritative project documentation and do not represent the
-> objectives of any telecom operator.
+> **Status:** design proposal by the author. It does not represent the objectives of any telecom operator, and it is
+> not a 3GPP specification. The [status tracker](../status.md) shows which parts have code.
 
 ## Purpose and placement
 
@@ -147,9 +146,9 @@ Collect only fields needed for a defined policy or detection purpose. Prefer pse
 
 Define stable internal event and policy schemas, with versioned adapters for NF/API variations and explicit handling of unknown fields or unsupported versions. Keep detectors and enforcement connectors replaceable. Track applicable 3GPP releases and deployment capabilities, and verify each integration against the operator’s supported interfaces; do not assume a future standard or optional feature is universally available.
 
-## README diagram guidance
+## Views an implementation needs
 
-When this draft is reviewed for possible README integration, include implementation-focused views showing:
+Before building an integration, document these views for the target network:
 
 - Security Hub placement alongside 5G core NFs, outside the user-data path.
 - Trust boundaries between NFs, the Hub, platform services, and external applications.
@@ -159,7 +158,7 @@ When this draft is reviewed for possible README integration, include implementat
 
 ## Other repository design diagrams
 
-The complete design document (`docs/README.md`) contains additional views whose distinctions should be retained when implementing or expanding these notes:
+The complete design document ([Security Hub design](security-hub-design.md)) contains additional views whose distinctions should be retained when implementing or expanding these notes:
 
 | Existing design view | Design detail to retain |
 | --- | --- |
@@ -176,7 +175,7 @@ The proposed approach has three stages:
 2. **5G core signaling:** the device first receives only a quarantine slice. After its attestation is verified, the core updates its allowed slice to the production PS domain, as shown below.
 3. **Continuous integrity:** an MLOps pipeline keeps checking device integrity after access is granted.
 
-Simulated behaviour for this flow will be added to this repository. The existing [`run_simulation.py`](../../examples/run_simulation.py) example covers only signed device clearance and telemetry-based blocking.
+The prototype models stages 1 and 2 in software: [`run_hub_demo.py`](../../examples/run_hub_demo.py) shows a device leaving quarantine and its on-device agents then reaching the PS domain. The eBPF filter, hardware attestation, and the 3GPP signaling below are not built. The [status tracker](../status.md#partially-done) follows them as N5 and N6.
 
 ```text
 
@@ -210,4 +209,4 @@ Simulated behaviour for this flow will be added to this repository. The existing
 
 ## Reference
 
-- [A Systematic Analysis of 5G Networks With a Focus on 5G Core Security](../../references/research/A_Systematic_Analysis_of_5G_Networks_With_a_Focus_.pdf)
+- [A Systematic Analysis of 5G Networks With a Focus on 5G Core Security](../../references/research/5g-core-security-systematic-analysis.pdf)

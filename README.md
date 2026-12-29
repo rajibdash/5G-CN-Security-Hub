@@ -4,7 +4,7 @@
   <a href="https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/actions/workflows/ci.yml"><img src="https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.10%2B-blue?logo=python&logoColor=white" alt="Python 3.10+"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-blue" alt="License: GPL v3"></a>
-  <a href="docs/README.md"><img src="https://img.shields.io/badge/docs-design%20document-informational" alt="Docs"></a>
+  <a href="docs/design/security-hub-design.md"><img src="https://img.shields.io/badge/docs-design%20document-informational" alt="Docs"></a>
   <a href="DELIVERY.md"><img src="https://img.shields.io/badge/status-research%20prototype-orange" alt="Status: research prototype"></a>
 </p>
 
@@ -27,6 +27,9 @@
   - [Core Standardization Frameworks](#core-standardization-frameworks)
   - [Security Needs by Layer](#security-needs-by-layer)
 - [Getting Started](#getting-started)
+- [How the Code Fits Together](#how-the-code-fits-together)
+- [Project Status](#project-status)
+- [Security](#security)
 - [Documentation](#documentation)
   - [Main Documents](#main-documents)
   - [Design Documents](#design-documents)
@@ -130,24 +133,62 @@ python -m unittest discover -s tests
 
 | Task | Command |
 | --- | --- |
-| Train the telemetry baseline | `security-hub-train-baseline examples/normal_telemetry.jsonl baseline-model.json` |
-| Run the OTA packet simulation | `security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing` |
-| Run the device clearance demo | `python -m pip install -e '.[legacy]'`, then `python examples/run_simulation.py` |
+| See a device leave quarantine and its agents reach the PS domain | `python examples/run_hub_demo.py` |
+| Train a telemetry baseline | `security-hub-train-baseline examples/normal_telemetry.jsonl baseline-model.json` |
+| Score new telemetry with it | `security-hub-score-telemetry baseline-model.json examples/mixed_telemetry.jsonl` |
+| Run the bit-flip simulation | `security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing` |
+| Verify the repository | `security-hub-verify-repo` |
+| Run the signed device clearance demo | `python -m pip install -e '.[clearance]'`, then `python examples/run_clearance_demo.py` |
 
 This is a research prototype, not a production security product. See the [AI agents guide](docs/guides/ai-agents.md) for its safety boundaries.
+
+## How the Code Fits Together
+
+| Question | Package | What it does |
+| --- | --- | --- |
+| Is this device what it claims to be, and does it behave normally? | `clearance` | The device signs a request; the gateway checks it and both trust scores |
+| May the device leave quarantine? | `hub` | Applies the access policy, tracks the device, and records each decision |
+| May an agent on the device reach the PS domain? | `hub` | Keeps agents locked until the device is cleared, then checks each agent's grant on the device and in the network |
+| What may an AI agent do? | `agents` | Checks identity, grants, and an allowlist; results are advice for a person |
+| Is network behavior unusual? | `ml` | Learns a baseline and scores telemetry or simulation reports |
+| What happens when bits are flipped in transit? | `simulation` | Compares four kinds of protection on synthetic packets |
+
+`clearance` and `hub` are separate examples. They are not yet joined into one running service (N1 in the [status tracker](docs/status.md#not-done)).
+
+**Why only Python?** The code models decisions on synthetic data, where clarity matters more than speed. Nothing here handles live packets. The one planned part that needs C is the on-device eBPF socket filter, which has to be tested on a real device (N6).
+
+## Project Status
+
+The [status tracker](docs/status.md) lists every item with an ID, so progress can be followed over time:
+
+| Section | What it lists |
+| --- | --- |
+| [Done](docs/status.md#done) | Working parts of the prototype |
+| [Partially done](docs/status.md#partially-done) | What works and what is still missing |
+| [Not done](docs/status.md#not-done) | Designed parts that have no code |
+| [Needs more design information](docs/status.md#needs-more-design-information) | Open questions, and who can answer them |
+| [Limitations](docs/status.md#limitations) | Limits that apply to the current work |
+
+## Security
+
+Report vulnerabilities privately, as described in the [security policy](SECURITY.md). Do not open a public issue for them.
 
 ## Documentation
 
 ### Main Documents
 
+The [documentation index](docs/README.md) helps you choose where to start.
+
 | Document | Contents |
 | --- | --- |
 | [Project poster](docs/poster.md) | One-page visual summary of the problem, architecture, flows, results, and status |
-| [Complete design document](docs/README.md) | Original README prose and embedded Mermaid diagrams, including the simplified Diagram 5 |
+| [Complete design document](docs/design/security-hub-design.md) | Main design: layered controls, network flows, zero-trust access, and vulnerability review |
 | [Full PDF edition](docs/security-hub-framework-design-for-5g-core-networks.pdf) | Consolidated, print-formatted documentation authored by Rajib Dash |
 | [Customer delivery guide](DELIVERY.md) | Package contents, installation, demonstrations, and limitations |
 | [Deployment guide](docs/guides/deployment.md) | Direct and container installation, checks, safe operation, and removal |
-| [AI agents and ML baseline](docs/guides/ai-agents.md) | Runnable, defensive reference code for intent, placement, governance, inference, analysis, and model training |
+| [AI agents and ML baseline](docs/guides/ai-agents.md) | How to use the package, what each agent does, and its safety boundaries |
+| [Changelog](CHANGELOG.md) | Changes in each version, including moved and renamed files |
+| [Simulation results](docs/results.md) | Measured numbers and how to reproduce them |
 | [Conclusion](docs/conclusion.md) | Main conclusions, limits of the work, and recommended next steps |
 | [Security reference synthesis](docs/reference-synthesis.md) | Findings from the reference material and what they mean for the Hub |
 
@@ -163,17 +204,24 @@ This is a research prototype, not a production security product. See the [AI age
 
 ### Key Sections of the Design Document
 
-- [Core network architectures and flows](docs/README.md#core-network-architectures-and-flows)
-- [Diagram 5: 5G reference architecture with representative attack boundaries](docs/README.md#diagram-5-5g-reference-architecture-with-representative-attack-boundaries)
-- [5G control- and user-plane vulnerability review](docs/README.md#5g-control--and-user-plane-vulnerability-review)
+- [Core network architectures and flows](docs/design/security-hub-design.md#core-network-architectures-and-flows)
+- [Diagram 5: 5G reference architecture with representative attack boundaries](docs/design/security-hub-design.md#diagram-5-5g-reference-architecture-with-representative-attack-boundaries)
+- [5G control- and user-plane vulnerability review](docs/design/security-hub-design.md#5g-control--and-user-plane-vulnerability-review)
 
 ## Repository Structure
 
 ```text
 .
+├── .claude/
+│   └── agents/
+│       ├── model-reviewer.md                                   # AI reviewer for the models
+│       ├── purpose-verifier.md                                 # AI reviewer for claims against code
+│       └── security-reviewer.md                                # AI reviewer for security flaws
 ├── .github/
-│   └── workflows/
-│       └── ci.yml                                              # Tests, legacy demo, and delivery build
+│   ├── workflows/
+│   │   ├── ci.yml                                              # Tests, clearance demo, and delivery build
+│   │   └── codeql.yml                                          # Code scanning
+│   └── dependabot.yml                                          # Weekly dependency updates
 ├── deploy/
 │   ├── Dockerfile                                              # Container image for the command-line tools
 │   └── install.sh                                              # Verifies, installs, and smoke-tests the package
@@ -183,51 +231,68 @@ This is a research prototype, not a production security product. See the [AI age
 │   │   ├── 6g-core-ai-infusion.md                              # AI integration architecture for the 6G Core
 │   │   ├── agentic-ai-identity-framework.md                    # Agent IAM design and implementation
 │   │   ├── design-notes.md                                     # Hub implementation notes
-│   │   └── ota-bit-flip-simulation-design.md                   # Simulation contracts and examples
+│   │   ├── ota-bit-flip-simulation-design.md                   # Simulation contracts and examples
+│   │   └── security-hub-design.md                              # Main design document and diagrams
 │   ├── guides/
 │   │   ├── ai-agents.md                                        # AI agent and ML implementation guide
 │   │   └── deployment.md                                       # Deployment guide
-│   ├── README.md                                               # Complete design document and diagrams
+│   ├── README.md                                               # Documentation index
 │   ├── conclusion.md                                           # Conclusions and next steps
 │   ├── poster.md                                               # One-page visual summary
 │   ├── poster.svg                                              # Poster image shown in poster.md
 │   ├── reference-synthesis.md                                  # Summary of the reference material
-│   └── security-hub-framework-design-for-5g-core-networks.pdf  # PDF edition
+│   ├── results.md                                              # Measured simulation results
+│   ├── security-hub-framework-design-for-5g-core-networks.pdf  # PDF edition
+│   └── status.md                                               # Status tracker
 ├── examples/
+│   ├── mixed_telemetry.jsonl                                   # Normal events and simulated attacks to score
 │   ├── normal_telemetry.jsonl                                  # Synthetic benign telemetry
 │   ├── ota_packet_scenario.json                                # OTA simulation scenario
-│   └── run_simulation.py                                       # Device clearance demo (legacy extra)
-├── models/
-│   └── ota-simulation-anomaly-v1.json                          # Validated OTA simulation model
+│   ├── run_clearance_demo.py                                   # Device clearance demo (clearance extra)
+│   └── run_hub_demo.py                                         # Quarantine and on-device agent demo
 ├── references/
 │   ├── industry/                                               # Vendor and industry publications (PDF)
 │   ├── research/                                               # Academic papers and surveys (PDF)
-│   └── standards-and-guidance/                                 # Standards and government guidance (PDF)
+│   ├── standards-and-guidance/                                 # Standards and government guidance (PDF)
+│   └── README.md                                               # Index of every reference PDF
 ├── scripts/
 │   ├── build_delivery.py                                       # Builds the customer delivery ZIP
-│   └── build_pdf.py                                            # Builds the PDF edition
+│   ├── build_pdf.py                                            # Builds the PDF edition
+│   ├── generate_telemetry.py                                   # Recreates the example telemetry
+│   └── run_evidence.py                                         # Recreates docs/results.md
 ├── src/
 │   └── security_hub/
 │       ├── agents/                                             # Human-reviewed AI agents
 │       │   ├── __init__.py
-│       │   ├── behavior.py                                     # Behavioral baseline (legacy extra)
-│       │   ├── device_agent.py                                 # Edge clearance agent (legacy extra)
 │       │   ├── governance.py                                   # Deny-by-default authorization
+│       │   ├── grants.py                                       # Short-lived agent grants
 │       │   ├── intent.py                                       # Non-executable intent plans
 │       │   ├── local_inference.py                              # NF-local anomaly inference
 │       │   ├── network_analysis.py                             # Cross-NF analysis
 │       │   ├── ota_simulation.py                               # OTA report assessment
 │       │   ├── placement.py                                    # Inference placement policy
+│       │   ├── repository.py                                   # Repository verification agents
 │       │   └── translator.py                                   # Read-only telemetry requests
-│       ├── gateway/
+│       ├── clearance/                                          # Device clearance (clearance extra)
 │       │   ├── __init__.py
-│       │   └── core_gateway.py                                 # Core ingress gateway (legacy extra)
-│       ├── ml/
+│       │   ├── behavior.py                                     # Behavioral baseline
+│       │   ├── core_gateway.py                                 # Core ingress gateway
+│       │   └── device_agent.py                                 # Edge clearance agent
+│       ├── hub/                                                # Lab version of the Hub's decisions
+│       │   ├── __init__.py
+│       │   ├── audit.py                                        # Tamper-evident audit log
+│       │   ├── on_device.py                                    # On-device agents and the PS domain
+│       │   ├── policy.py                                       # Access policy
+│       │   └── quarantine.py                                   # Quarantine flow
+│       ├── ml/                                                 # Detectors, training, and the packaged model
+│       │   ├── pretrained/
+│       │   │   └── ota-simulation-anomaly-v2.json              # Validated OTA simulation model
 │       │   ├── __init__.py
 │       │   ├── detector.py                                     # Telemetry baseline detector
 │       │   ├── features.py                                     # Telemetry features
 │       │   ├── ota_detector.py                                 # OTA anomaly detector
 │       │   ├── ota_train.py                                    # OTA model training CLI
+│       │   ├── score.py                                        # Telemetry scoring CLI
 │       │   └── train.py                                        # Telemetry training CLI
 │       ├── simulation/
 │       │   ├── ota/                                            # Isolated OTA packet-model simulation
@@ -243,23 +308,31 @@ This is a research prototype, not a production security product. See the [AI age
 │       │   │   └── traffic.py                                  # Synthetic traffic
 │       │   └── __init__.py
 │       ├── __init__.py
+│       ├── files.py                                            # JSON loading and command errors
 │       └── models.py                                           # Shared data models
 ├── tests/
 │   ├── __init__.py
 │   ├── test_agents.py                                          # Agents
-│   ├── test_clearance.py                                       # Device clearance (legacy extra)
+│   ├── test_clearance.py                                       # Device clearance (clearance extra)
+│   ├── test_commands.py                                        # Command-line input and errors
+│   ├── test_docs.py                                            # Documentation links and indexes
+│   ├── test_grants.py                                          # Agent grants
+│   ├── test_hub.py                                             # Policy, quarantine, audit, and PS access
 │   ├── test_ml.py                                              # Telemetry detector
 │   ├── test_ota_cli.py                                         # OTA CLI, end to end
 │   ├── test_ota_ml.py                                          # OTA model and agent
 │   ├── test_ota_packets.py                                     # Packets and bit operations
 │   ├── test_ota_simulation.py                                  # OTA runner and reports
-│   └── test_readme.py                                          # README contents and structure
+│   ├── test_readme.py                                          # README contents and structure
+│   └── test_repository.py                                      # Repository verification agents
 ├── .gitignore
+├── CHANGELOG.md                                                # Changes and moved files
 ├── DELIVERY.md                                                 # Customer delivery guide
 ├── LICENSE
+├── MANIFEST.in                                                 # Extra files for the source archive
 ├── README.md
-├── pyproject.toml                                              # Python package and CLI metadata
-└── requirements.txt                                            # Dependencies of the optional legacy modules
+├── SECURITY.md                                                 # Security policy
+└── pyproject.toml                                              # Python package and CLI metadata
 ```
 
 Diagrams remain alongside their explanations in the design document. No separate `diagrams/` or `assets/` folder is needed for the current files.
@@ -292,10 +365,12 @@ These elements handle identity verification, dynamic group control, and applicat
 
 ### Repository References
 
-- [Cybersecurity specification decision (2026-01)](references/standards-and-guidance/20260217-SP-Cybersecurity-Spec-1.1-Decision-2026-01.pdf)
-- [Next-Generation Security in the 6G Era: The Role of AI in Safeguarding Future Networks](references/research/Next-Generation_Security_in_the_6G_Era_The_Role_of_AI_in_Safeguarding_Future_Networks.pdf)
-- [Security Vulnerabilities in 5G Control and User Planes](references/research/Security%20Vulnerabilities%20in%205G%20Control%20and%20User%20Planes.pdf)
-- [Novel Zero-Trust Identity Framework for Agentic AI](references/research/Novel%20Zero-Trust%20Identity%20Framework%20for%20Agentic%20AI.pdf)
+The [reference library](references/README.md) lists every PDF. Key documents:
+
+- [Cybersecurity specification decision (2026-01)](references/standards-and-guidance/eu-rail-cybersecurity-spec-1.1-decision.pdf)
+- [Next-Generation Security in the 6G Era: The Role of AI in Safeguarding Future Networks](references/research/6g-ai-security-survey.pdf)
+- [Security Vulnerabilities in 5G Control and User Planes](references/research/5g-control-user-plane-vulnerabilities.pdf)
+- [Novel Zero-Trust Identity Framework for Agentic AI](references/research/agentic-ai-zero-trust-identity.pdf)
 
 ### External References
 

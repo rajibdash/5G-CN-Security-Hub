@@ -5,10 +5,13 @@ Description: Packet dispositions, outcome ledger, and report metrics.
 
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from .adapters import ReceiveResult
@@ -26,6 +29,17 @@ DISPOSITIONS = (
     "delivery_timeout",
     "unresolved",
 )
+
+
+@lru_cache(maxsize=1)
+def build_hash() -> str:
+    """Identify the installed code, so a report can be traced to what produced it."""
+    package = Path(__file__).resolve().parents[2]
+    digest = hashlib.sha256()
+    for path in sorted(package.rglob("*.py")):
+        digest.update(path.relative_to(package).as_posix().encode() + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
 
 
 def validate_run_id(run_id: str) -> str:
@@ -207,6 +221,7 @@ class ExperimentReport:
     tier: str
     completed_at: str
     config_hash: str
+    build_hash: str
     source_workload_identity: str
     baseline: dict[str, Any]
     records: tuple[OutcomeRecord, ...]
@@ -232,6 +247,7 @@ class ExperimentReport:
             tier=tier,
             completed_at=datetime.now(timezone.utc).isoformat(),
             config_hash=config_hash,
+            build_hash=build_hash(),
             source_workload_identity="security-hub.packet-model",
             baseline=baseline,
             records=records,
@@ -247,6 +263,7 @@ class ExperimentReport:
             "tier": self.tier,
             "completed_at": self.completed_at,
             "config_hash": self.config_hash,
+            "build_hash": self.build_hash,
             "source_workload_identity": self.source_workload_identity,
             "baseline": dict(self.baseline),
             "records": [

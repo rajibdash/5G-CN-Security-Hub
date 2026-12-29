@@ -34,6 +34,10 @@ class OtaSimulationAnalysisAgent:
             raise ValueError("OTA model artifact has not passed validation gates")
         self._detector = detector
 
+    @property
+    def threshold(self) -> float:
+        return self._detector.threshold
+
     def analyze(self, report: Mapping[str, Any]) -> OtaSimulationAssessment:
         if report.get("tier") != "packet_model":
             raise ValueError("the committed model is validated only for packet_model runs")

@@ -20,7 +20,7 @@ execution, reporting, and implementation gates.
 ## 1. Source evidence and what this design adds
 
 Source: *Bit-Flipping Attack Exploration and Countermeasure in 5G Network*, arXiv:2511.04882v1, 6 November 2025.
-The [repository PDF](../../references/research/Bit-Flipping_Attack_Exploration_and_Countermeasure.pdf) is reviewed at commit 
+The [repository PDF](../../references/research/5g-bit-flipping-attack.pdf) is reviewed at commit 
 `81fe413f1e5e4c3fae4dcfd160c6628cc3598f8b`, blob `bafcf89924fe1ed61e9b584d1c26662a1610e8e2`.
 
 The paper assumes an adversary can intercept a physical-layer signal, reconstruct
@@ -971,7 +971,7 @@ silently to a packet model.
 
 ## References and implementation targets
 
-- Reviewed paper: [Bit-Flipping Attack Exploration and Countermeasure in 5G Network](../../references/research/Bit-Flipping_Attack_Exploration_and_Countermeasure.pdf),
+- Reviewed paper: [Bit-Flipping Attack Exploration and Countermeasure in 5G Network](../../references/research/5g-bit-flipping-attack.pdf),
   Sections II-VI and Algorithm 1, at the source revision in Section 1.
 - Existing project context: [Security Hub implementation design notes](design-notes.md),
   particularly placement, runtime components, and data handling.
@@ -996,27 +996,39 @@ explicit denominators, Wilson intervals, local JSON reports, and sanitized
 `lab.ota_simulation.completed.v1` export records. The adapter never opens a
 socket, addresses a radio, or implements NEA, NIA, OAI, or NR PHY coding.
 
-`nr_loopback`, `oai_integration`, waveform injection, and
-`cipher_app_auth` are intentionally rejected by the packet-model capability
-validator rather than silently falling back. Their contracts and acceptance
-gates remain the required implementation targets for a separately pinned stack
-and radio fixture.
+`cipher_app_auth` is implemented with its own 64-byte layout, attack masks, and
+key, as Section 6.2 requires. It protects the application record only: random
+flips that cancel out inside the IPv4 or UDP header can still be accepted.
+
+`nr_loopback`, `oai_integration`, and waveform injection are intentionally
+rejected by the packet-model capability validator rather than silently falling
+back. Their contracts and acceptance gates remain the required implementation
+targets for a separately pinned stack and radio fixture.
+
+Failed and cancelled runs are saved with their counts, and every record carries a
+configuration hash and a hash of the installed code. A paced run may last at most
+one hour. An existing report is never overwritten.
 
 The committed model artifact is
-`models/ota-simulation-anomaly-v1.json`. It is a dependency-free robust-z
-baseline trained on 320 deterministic synthetic nominal runs and validated on
-240 held-out rows (120 nominal and 120 review cases). The recorded held-out
-result is recall `1.0` and false-positive rate `0.0`, within the configured
-gates of at least `0.95` recall and at most `0.05` false-positive rate. The
-artifact records its dataset version, seed, SHA-256 digest, and validation
-result; `OtaSimulationAnalysisAgent` refuses to use an unvalidated artifact and
-cannot emit executable actions.
+`src/security_hub/ml/pretrained/ota-simulation-anomaly-v2.json`. It is a
+dependency-free robust-z baseline trained on 320 simulator runs whose protection
+authenticated every byte the attack could change. The label is the configured
+protection, not the outcome. Validation uses other seeds and keys, with 5,000
+packets per run. None of the 60 protected runs was flagged, and all 30
+encryption-only runs were, within the gates of at least `0.95` recall and at most
+`0.05` false-positive rate.
+
+Shuffling is reported but not gated: 21 of 30 runs were flagged. The other nine
+contained no accepted altered packet, so their reports match those of protected
+runs. The artifact records these counts with its dataset version, seed, and
+SHA-256 digest; `OtaSimulationAnalysisAgent` refuses to use an unvalidated
+artifact and cannot emit executable actions.
 
 The model is specific to aggregate synthetic `packet_model` outcomes. It is
 not trained on production traffic, does not identify attackers, does not prove
 cryptographic security, and must not drive admission, quarantine, or network
 policy. Reproduce the committed artifact with
-`python -m security_hub.ml.ota_train models/ota-simulation-anomaly-v1.json`.
+`python -m security_hub.ml.ota_train src/security_hub/ml/pretrained/ota-simulation-anomaly-v2.json`.
 Run the isolated example with
 `security-hub-run-ota examples/ota_packet_scenario.json --demo-context
 --no-pacing`; the demo context is deliberately marked as a non-secret arithmetic

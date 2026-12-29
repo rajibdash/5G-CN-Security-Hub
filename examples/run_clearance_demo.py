@@ -11,9 +11,9 @@ cryptographic signature tamper detection (Integrity Test).
 import json
 import random
 
-from security_hub.agents.behavior import BehavioralBaseline
-from security_hub.agents.device_agent import RANSecurityAIAgent
-from security_hub.gateway.core_gateway import FiveGCoreAIDomainGateway
+from security_hub.clearance.behavior import BehavioralBaseline
+from security_hub.clearance.core_gateway import FiveGCoreAIDomainGateway
+from security_hub.clearance.device_agent import RANSecurityAIAgent
 
 
 def generate_normal_5g_telemetry() -> dict:

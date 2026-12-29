@@ -14,7 +14,13 @@ from pathlib import Path
 from statistics import median
 from typing import Mapping
 
-from security_hub.ml.features import FEATURE_NAMES, extract_features
+from security_hub.files import read_json_object
+from security_hub.ml.features import (
+    FEATURE_NAMES,
+    MINIMUM_SCALES,
+    MINIMUM_TRAINING_ROWS,
+    extract_features,
+)
 
 
 @dataclass(frozen=True)
@@ -67,8 +73,10 @@ class RobustBaselineDetector:
         threshold: float = 3.5,
         model_version: str = "robust-baseline-v1",
     ) -> RobustBaselineDetector:
-        if len(rows) < 2:
-            raise ValueError("at least two baseline rows are required")
+        if len(rows) < MINIMUM_TRAINING_ROWS:
+            raise ValueError(
+                f"at least {MINIMUM_TRAINING_ROWS} baseline rows are required"
+            )
         features = [extract_features(row) for row in rows]
         centers = {
             name: median(row[name] for row in features) for name in FEATURE_NAMES
@@ -83,23 +91,30 @@ class RobustBaselineDetector:
                 values = sorted(row[name] for row in features)
                 q1 = _quantile(values, 0.25)
                 q3 = _quantile(values, 0.75)
-                iqr = q3 - q1
-                scale = iqr / 1.349 if iqr > 0 else max(abs(centers[name]) * 1e-6, 1e-6)
-            scales[name] = scale
+                scale = (q3 - q1) / 1.349
+            scales[name] = max(scale, MINIMUM_SCALES[name])
         return cls(centers, scales, threshold, model_version, len(features))
 
     def score(self, metrics: Mapping[str, float]) -> Score:
-        features = extract_features(metrics)
-        anomaly_score = max(
-            abs(features[name] - self.centers[name]) / self.scales[name]
-            for name in FEATURE_NAMES
-        )
+        anomaly_score = max(self._distances(metrics).values())
         return Score(
             anomaly=anomaly_score >= self.threshold,
             score=anomaly_score,
             threshold=self.threshold,
             model_version=self.model_version,
         )
+
+    def top_metric(self, metrics: Mapping[str, float]) -> str:
+        """Name the metric that is furthest from its baseline."""
+        distances = self._distances(metrics)
+        return max(distances, key=distances.__getitem__)
+
+    def _distances(self, metrics: Mapping[str, float]) -> dict[str, float]:
+        features = extract_features(metrics)
+        return {
+            name: abs(features[name] - self.centers[name]) / self.scales[name]
+            for name in FEATURE_NAMES
+        }
 
     def save(self, path: str | Path) -> None:
         payload = {
@@ -112,16 +127,27 @@ class RobustBaselineDetector:
                 for name in FEATURE_NAMES
             },
         }
-        Path(path).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        destination = Path(path)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
     @classmethod
     def load(cls, path: str | Path) -> RobustBaselineDetector:
-        payload = json.loads(Path(path).read_text(encoding="utf-8"))
-        if payload.get("format_version") != 1 or set(payload.get("features", {})) != set(
-            FEATURE_NAMES
+        payload = read_json_object(path)
+        features = payload.get("features")
+        if (
+            payload.get("format_version") != 1
+            or not isinstance(features, dict)
+            or set(features) != set(FEATURE_NAMES)
         ):
             raise ValueError("unsupported or incomplete model artifact")
-        features = payload["features"]
+        try:
+            return cls._from_payload(payload, features)
+        except (KeyError, OverflowError, TypeError) as error:
+            raise ValueError(f"{path}: invalid model value: {error}") from error
+
+    @classmethod
+    def _from_payload(cls, payload: dict, features: dict) -> RobustBaselineDetector:
         return cls(
             centers={name: float(features[name]["center"]) for name in FEATURE_NAMES},
             scales={name: float(features[name]["scale"]) for name in FEATURE_NAMES},

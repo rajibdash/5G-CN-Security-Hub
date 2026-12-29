@@ -17,6 +17,18 @@ FEATURE_NAMES = (
     "unique_peers_per_min",
 )
 
+# The smallest spread worth measuring. A metric that hardly varies in training
+# would otherwise turn any later change, such as one failed login, into an alert.
+MINIMUM_SCALES = {
+    "request_rate_per_s": 1.0,
+    "error_rate": 0.001,
+    "latency_ms": 1.0,
+    "auth_failures_per_min": 1.0,
+    "resource_utilization": 0.01,
+    "unique_peers_per_min": 1.0,
+}
+MINIMUM_TRAINING_ROWS = 20
+
 
 def extract_features(metrics: Mapping[str, float]) -> dict[str, float]:
     missing = set(FEATURE_NAMES) - set(metrics)

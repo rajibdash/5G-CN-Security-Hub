@@ -18,7 +18,13 @@ from security_hub.simulation.ota import (
     ScenarioConfig,
 )
 from security_hub.simulation.ota.config import ScenarioConfigurationError
-from security_hub.simulation.ota.packets import BASELINE_LAYOUT, build_packet
+from security_hub.simulation.ota.packets import (
+    APP_AUTH_LAYOUT,
+    BASELINE_LAYOUT,
+    build_authenticated_packet,
+    build_packet,
+    flip_bits,
+)
 from security_hub.simulation.ota.reporting import (
     LocalJsonlSink,
     persist_and_export,
@@ -65,6 +71,9 @@ def context() -> PrivateContext:
     return PrivateContext(b"c" * 32, b"i" * 32, b"s" * 32, "lab-test-context")
 
 
+# TODO: P6 - Test export to a Hub that rejects an unauthenticated sender.
+# TODO: N10 - Test a waveform run and a run through a real 5G stack.
+# TODO: N12 - Test 6G radio protection.
 class OtaSimulationTests(TestCase):
     def test_cipher_only_accepts_deterministic_modified_fixture(self) -> None:
         report = ExperimentRunner().run(
@@ -170,3 +179,42 @@ class OtaSimulationTests(TestCase):
             ScenarioConfigurationError, "not implemented"
         ):
             ScenarioConfig.from_mapping(base)
+
+    def test_authenticated_record_rejects_changes_and_replays(self) -> None:
+        keys = replace(context(), application_key=b"a" * 32)
+        adapter = PacketModelAdapter()
+        adapter.validate_capabilities(scenario(protection="cipher_app_auth"))
+        with self.assertRaisesRegex(ValueError, "requires an application key"):
+            adapter.reset_session(context())
+        adapter.reset_session(keys)
+
+        def send(count: int, sequence: int, *flips: int, key: bytes = b"a" * 32) -> str:
+            pdu = adapter.protect(
+                build_authenticated_packet((1.0, 2.0, 3.0), sequence=sequence, key=key),
+                count,
+            )
+            wire = pdu.wire[:3] + flip_bits(pdu.wire[3:], flips)
+            return adapter.transmit_and_receive(replace(pdu, wire=wire), 1.0).final_stage
+
+        self.assertEqual(send(1, 7), "application_accepted")
+        self.assertEqual(send(2, 7), "application_auth_reject")  # Same record again
+        self.assertEqual(send(3, 8, key=b"x" * 32), "application_auth_reject")
+        # Every single flip fails, at the checksum or at the tag
+        for bit in range(8 * APP_AUTH_LAYOUT.sdu_length_bytes):
+            self.assertNotEqual(send(100 + bit, 1_000 + bit, bit), "application_accepted")
+
+    def test_authenticated_run_blocks_what_encryption_lets_through(self) -> None:
+        keys = replace(context(), application_key=b"a" * 32)
+        for mode, blocked in (("cipher_only", False), ("cipher_app_auth", True)):
+            report = ExperimentRunner().run(
+                scenario(protection=mode, packets=60), keys, enforce_pacing=False
+            )
+            accepted = report.metrics["accepted_modified_packets"]
+            self.assertEqual(accepted == 0, blocked)
+        self.assertEqual(report.baseline["profile"], APP_AUTH_LAYOUT.name)
+
+    def test_oversized_paced_runs_are_refused(self) -> None:
+        value = scenario().to_mapping()
+        value["traffic"] = {**value["traffic"], "interval_ms": 1e300}
+        with self.assertRaisesRegex(ScenarioConfigurationError, "one hour"):
+            ScenarioConfig.from_mapping(value)

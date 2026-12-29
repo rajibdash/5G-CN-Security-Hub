@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,28 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "dist" / "security-hub-delivery.zip"
+CONTENTS = (
+    "README.md",
+    "CHANGELOG.md",
+    "DELIVERY.md",
+    "LICENSE",
+    "SECURITY.md",
+    "deploy",
+    "docs",
+    "examples",
+)
+SOURCES = (
+    "README.md",
+    "CHANGELOG.md",
+    "DELIVERY.md",
+    "LICENSE",
+    "MANIFEST.in",
+    "SECURITY.md",
+    "pyproject.toml",
+    "examples",
+    "src",
+    "tests",
+)
 
 
 def build_info(version: str) -> str:
@@ -38,11 +61,26 @@ def build_info(version: str) -> str:
     return json.dumps(info, indent=2) + "\n"
 
 
+def tracked_files(*paths: str) -> list[str]:
+    """List files known to git, so that local leftovers are never packaged."""
+    names = subprocess.run(
+        ["git", "ls-files", "-z", "--", *paths],
+        cwd=ROOT, check=True, capture_output=True, text=True,
+    ).stdout
+    return [name for name in names.split("\0") if name]
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory() as temporary:
+        # Build from a clean copy: files in the checkout stay as they are.
+        source = Path(temporary) / "source"
+        for name in tracked_files(*SOURCES):
+            target = source / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / name, target)
         packages = Path(temporary) / "packages"
         subprocess.run(
-            [sys.executable, "-m", "build", "--outdir", str(packages), str(ROOT)],
+            [sys.executable, "-m", "build", "--outdir", str(packages), str(source)],
             check=True,
         )
         files = {
@@ -54,30 +92,7 @@ def main() -> None:
         info = Path(temporary) / "BUILD_INFO.json"
         info.write_text(build_info(wheel.name.split("-")[1]), encoding="utf-8")
         files[info.name] = info
-        for name in (
-            "README.md",
-            "DELIVERY.md",
-            "LICENSE",
-            "deploy/Dockerfile",
-            "deploy/install.sh",
-            "docs/guides/ai-agents.md",
-            "docs/guides/deployment.md",
-            "docs/README.md",
-            "docs/conclusion.md",
-            "docs/poster.md",
-            "docs/poster.svg",
-            "docs/design/6g-access-stratum-security.md",
-            "docs/design/6g-core-ai-infusion.md",
-            "docs/design/agentic-ai-identity-framework.md",
-            "docs/design/design-notes.md",
-            "docs/design/ota-bit-flip-simulation-design.md",
-            "docs/reference-synthesis.md",
-            "docs/security-hub-framework-design-for-5g-core-networks.pdf",
-            "examples/normal_telemetry.jsonl",
-            "examples/ota_packet_scenario.json",
-            "examples/run_simulation.py",
-            "models/ota-simulation-anomaly-v1.json",
-        ):
+        for name in tracked_files(*CONTENTS):
             files[name] = ROOT / name
 
         checksums = "".join(

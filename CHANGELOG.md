@@ -1,0 +1,101 @@
+<h1 align="center">Changelog</h1>
+
+## 0.2.0 (not released yet)
+
+### Changed
+
+- The device clearance code is now one package, `security_hub.clearance`. Its optional extra is called `clearance` instead of `legacy`.
+- The simulation model is new. Version 1 was trained on hand-written random numbers and flagged every attacked run. Version 2 learns from simulator runs and tells blocked attacks from successful ones.
+- The simulation model ships inside the Python package, so `security-hub-run-ota` works from any folder.
+- `security-hub-train-ota-baseline` writes to `artifacts/` unless you name another file.
+- `docs/README.md` is now an index. The main design document moved to `docs/design/`.
+- Reference PDFs have short, consistent names and an [index](references/README.md).
+- The delivery ZIP includes every tracked file in `deploy/`, `docs/`, and `examples/`.
+
+- The source archive includes the examples, so its tests can run. Package metadata now states the license and project links.
+- Packages are built from a clean copy of the tracked files, so local leftovers cannot end up in them.
+
+### Fixed
+
+- A device that left out a metric received full trust.
+- The gateway accepted settings that switched off its trust check, keys of the wrong type, and a second registration that replaced a device's key.
+- Two copies of one token, sent at the same moment, could both pass the replay check.
+- Training on a metric that never changed made any later change an alert.
+- Bad input files and arguments crashed the commands with a traceback. They now print one line and exit with status 2.
+- Reusing a run name replaced the earlier report.
+
+### Added
+
+- Lab versions of the access policy, quarantine flow, on-device agent access to the PS domain, audit log, and agent grants, with a demo.
+- Six agents that verify the repository, and three AI reviewer definitions.
+- `security-hub-score-telemetry`, the `cipher_app_auth` protection mode, records of failed and cancelled runs, and measured [results](docs/results.md).
+- A [security policy](SECURITY.md), weekly dependency updates, and CodeQL code scanning.
+- Tests that check documentation links, indexes, and reference file names.
+
+### Removed
+
+- `requirements.txt`. Install `'.[clearance]'` instead; it lists the same two packages.
+
+### Update your code
+
+| Before | Now |
+| --- | --- |
+| `security_hub.agents.behavior` | `security_hub.clearance.behavior` |
+| `security_hub.agents.device_agent` | `security_hub.clearance.device_agent` |
+| `security_hub.gateway.core_gateway` | `security_hub.clearance.core_gateway` |
+| `pip install '.[legacy]'` | `pip install '.[clearance]'` |
+
+### Moved files
+
+| Before | Now |
+| --- | --- |
+| `docs/README.md` | `docs/design/security-hub-design.md` |
+| `examples/run_simulation.py` | `examples/run_clearance_demo.py` |
+| `models/ota-simulation-anomaly-v1.json` | `src/security_hub/ml/pretrained/ota-simulation-anomaly-v2.json` |
+| `src/security_hub/agents/behavior.py` | `src/security_hub/clearance/behavior.py` |
+| `src/security_hub/agents/device_agent.py` | `src/security_hub/clearance/device_agent.py` |
+| `src/security_hub/gateway/core_gateway.py` | `src/security_hub/clearance/core_gateway.py` |
+
+### Renamed references
+
+Each file stayed in its folder.
+
+| Before | Now |
+| --- | --- |
+| `industry/09_29_Capgemini-press-release_Capgemini-enables-Swedens-next-generation-emergency-communications-network-2.pdf` | `capgemini-sweden-emergency-network.pdf` |
+| `industry/6G Core AI Infusion.pdf` | `6g-core-ai-infusion.pdf` |
+| `industry/6G Security.pdf` | `6g-access-stratum-security.pdf` |
+| `industry/AI Cyber Defense Playbook.pdf` | `ai-cyber-defense-playbook.pdf` |
+| `industry/Architecture of the AI domain in the 6G core network.pdf` | `ericsson-6g-ai-domain-architecture.pdf` |
+| `industry/Interworking-Function-IWF-Interworking-of-LMR-networks-with-3GPP-Mission-Critical-Services.pdf` | `tcca-lmr-3gpp-interworking.pdf` |
+| `industry/security_article_web.pdf` | `ericsson-securing-5g-networks.pdf` |
+| `industry/zero-trust-and-5g (1).pdf` | `ericsson-zero-trust-5g.pdf` |
+| `research/6G-Security-Challenges-and-Opportunities.pdf` | `6g-security-challenges-and-opportunities.pdf` |
+| `research/6G-Wireless-Communications-Security-Technologies-and-Research-Challenges.pdf` | `6g-wireless-security-technologies.pdf` |
+| `research/A_Systematic_Analysis_of_5G_Networks_With_a_Focus_.pdf` | `5g-core-security-systematic-analysis.pdf` |
+| `research/Bit-Flipping_Attack_Exploration_and_Countermeasure.pdf` | `5g-bit-flipping-attack.pdf` |
+| `research/Cybersecurity landscape.pdf` | `railway-signaling-cybersecurity.pdf` |
+| `research/E2E_Network_Slicing_for_Enhanced_Cybersecurity_Orc.pdf` | `network-slicing-cybersecurity.pdf` |
+| `research/Next-Generation_Security_in_the_6G_Era_The_Role_of_AI_in_Safeguarding_Future_Networks.pdf` | `6g-ai-security-survey.pdf` |
+| `research/Novel Zero-Trust Identity Framework for Agentic AI.pdf` | `agentic-ai-zero-trust-identity.pdf` |
+| `research/Paper6-IJIRMPS-Mission-CriticalP5GNetworkPlanning.pdf` | `private-5g-mission-critical-planning.pdf` |
+| `research/Review-on-PLS-1.pdf` | `physical-layer-security-review.pdf` |
+| `research/Security Vulnerabilities in 5G Control and User Planes.pdf` | `5g-control-user-plane-vulnerabilities.pdf` |
+| `research/Semantic Meta-Alignment for Zero-Shot Threat Classification.pdf` | `smeta-zsl-threat-classification.pdf` |
+| `standards-and-guidance/20260217-SP-Cybersecurity-Spec-1.1-Decision-2026-01.pdf` | `eu-rail-cybersecurity-spec-1.1-decision.pdf` |
+| `standards-and-guidance/C2M2 Version 2.1 June 2022.pdf` | `doe-c2m2-v2.1.pdf` |
+| `standards-and-guidance/CYBERSECURITY BEST PRACTICES GUIDANCE.pdf` | `fcc-csp-cybersecurity-best-practices.pdf` |
+| `standards-and-guidance/D07360000060019PDFE.pdf` | `itu-telecom-cybersecurity-regulation.pdf` |
+| `standards-and-guidance/D07360000060020PDFE.pdf` | `itu-workshop-regulation-trends.pdf` |
+| `standards-and-guidance/DOC-425928A1.pdf` | `international-partners-joint-statement-2026.pdf` |
+| `standards-and-guidance/Key_Practices_for_Incident_Readiness_and_Response_in_Super_Intelligence _Training_and_Evaluation.pdf` | `si-incident-readiness-key-practices.pdf` |
+| `standards-and-guidance/NIST.IR.8623.ipd.pdf` | `nist-ir-8623-ipd.pdf` |
+| `standards-and-guidance/NIST.SP.1347.pdf` | `nist-sp-1347.pdf` |
+| `standards-and-guidance/NIST.SP.2400-101.pdf` | `nist-sp-2400-101-ipd.pdf` |
+| `standards-and-guidance/NIST.SP.800-61r3.pdf` | `nist-sp-800-61r3.pdf` |
+| `standards-and-guidance/Using-TLS-to-protect-data_0.pdf` | `ncsc-tls-guidance.pdf` |
+| `standards-and-guidance/cybersecurity-threat-profile-development-guide-july-2026.pdf` | `doe-threat-profile-development-guide.pdf` |
+
+## 0.1.0
+
+First version: design documents, advisory agents, bit-flip simulation, device clearance demo, and delivery package.

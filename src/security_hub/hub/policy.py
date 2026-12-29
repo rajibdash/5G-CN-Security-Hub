@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+
+"""
+Author: Rajib Dash
+Description: Deterministic access policy over identity, posture, trust, risk, and slice.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+from math import isfinite
+
+
+class AccessOutcome(str, Enum):
+    ALLOW = "allow"
+    QUARANTINE = "quarantine"
+    DENY = "deny"
+
+
+@dataclass(frozen=True)
+class AccessContext:
+    """Verified inputs. The caller must establish them; this module does not."""
+
+    device_id: str
+    requested_slice: str
+    allowed_slices: frozenset[str]
+    identity_verified: bool
+    attestation_verified: bool
+    trust_score: float
+    risk_score: float
+    evidence_age_s: float
+
+
+@dataclass(frozen=True)
+class AccessDecision:
+    outcome: AccessOutcome
+    reason: str
+    policy_version: str
+
+
+# TODO: N2 - Load agreed limits from an operator policy file (Q2).
+@dataclass(frozen=True)
+class AccessPolicy:
+    """Lab defaults, not agreed values: an operator has to choose its own.
+
+    Below ``deny_below_trust`` a device is refused. From there up to
+    ``production_trust`` it stays in quarantine.
+    """
+
+    deny_below_trust: float = 0.72
+    production_trust: float = 0.90
+    maximum_risk: float = 0.30
+    maximum_evidence_age_s: float = 30.0
+    version: str = "lab-access-policy-v1"
+
+    def __post_init__(self) -> None:
+        if not (
+            _fraction(self.deny_below_trust)
+            and _fraction(self.production_trust)
+            and 0 < self.deny_below_trust <= self.production_trust
+        ):
+            raise ValueError("trust limits must satisfy 0 < deny <= production <= 1")
+        if not _fraction(self.maximum_risk):
+            raise ValueError("maximum_risk must be between 0 and 1")
+        if not _number(self.maximum_evidence_age_s) or self.maximum_evidence_age_s <= 0:
+            raise ValueError("maximum_evidence_age_s must be positive")
+        if not self.version.strip():
+            raise ValueError("policy version must be non-empty")
+
+    def evaluate(self, context: AccessContext) -> AccessDecision:
+        deny, quarantine = AccessOutcome.DENY, AccessOutcome.QUARANTINE
+        # Anything that is not a clear pass is denied or quarantined
+        if not (_fraction(context.trust_score) and _fraction(context.risk_score)):
+            return self._decide(deny, "invalid_score")
+        if context.identity_verified is not True:
+            return self._decide(deny, "identity_not_verified")
+        if (
+            not isinstance(context.allowed_slices, (set, frozenset))
+            or not context.requested_slice
+            or context.requested_slice not in context.allowed_slices
+        ):
+            return self._decide(deny, "slice_not_allowed")
+        if context.trust_score < self.deny_below_trust:
+            return self._decide(deny, "trust_too_low")
+        if context.attestation_verified is not True:
+            return self._decide(quarantine, "attestation_not_verified")
+        if (
+            not _number(context.evidence_age_s)
+            or not 0 <= context.evidence_age_s <= self.maximum_evidence_age_s
+        ):
+            return self._decide(quarantine, "evidence_not_fresh")
+        if context.risk_score > self.maximum_risk:
+            return self._decide(quarantine, "risk_too_high")
+        if context.trust_score < self.production_trust:
+            return self._decide(quarantine, "trust_below_production")
+        return self._decide(AccessOutcome.ALLOW, "policy_allow")
+
+    def _decide(self, outcome: AccessOutcome, reason: str) -> AccessDecision:
+        return AccessDecision(outcome, reason, self.version)
+
+
+def _number(value: object) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return isfinite(value)
+    except OverflowError:  # An integer too large for a float
+        return False
+
+
+def _fraction(value: object) -> bool:
+    return _number(value) and 0 <= value <= 1

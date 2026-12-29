@@ -17,6 +17,8 @@ class GovernanceAgent:
         allowed_capabilities: set[str],
         policy_version: str = "security-hub-policy-v1",
     ) -> None:
+        if isinstance(trusted_issuers, str) or isinstance(allowed_capabilities, str):
+            raise ValueError("expected sets of names, not one string")
         if not trusted_issuers or not allowed_capabilities:
             raise ValueError("trusted issuers and allowed capabilities must be configured")
         self._trusted_issuers = frozenset(trusted_issuers)

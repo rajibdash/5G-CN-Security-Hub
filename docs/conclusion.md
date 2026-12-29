@@ -30,9 +30,13 @@ The packet-model simulation illustrates why encryption alone is not enough. In t
 - **With ciphering only,** 49 of the 100 altered packets are accepted by the receiver as valid data.
 - **With integrity protection enabled,** all 100 altered packets are rejected.
 
+Five longer runs of 5,000 packets confirm the pattern: about half of the altered packets are accepted with ciphering only, and none with integrity protection. See the [simulation results](results.md).
+
 These figures come from a synthetic model, not from a radio or a live network. They support one practical recommendation: enable and verify user-plane integrity protection wherever the deployment supports it.
 
 The device clearance demonstration shows the access flow on synthetic data. A trained agent obtains clearance with a signed token, the gateway rejects a tampered token, and the agent refuses to sign for anomalous telemetry. The gateway also rejects a validly signed token when the network observes an attack.
+
+The Hub demonstration shows a device leaving quarantine and its on-device agents then reaching the packet-switched domain. Each agent needs its own short-lived grant, and access ends when the device loses trust. This models the decisions only, without network signaling.
 
 ## Limits of this work
 

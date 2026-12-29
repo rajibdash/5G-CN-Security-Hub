@@ -8,6 +8,7 @@ Description: End-to-end tests of the OTA simulation command line.
 import contextlib
 import io
 import json
+import os
 import tempfile
 from pathlib import Path
 from unittest import TestCase
@@ -30,11 +31,16 @@ def run_cli(*, attack: dict, protection: str, deadline_ms: float = 100) -> dict:
         argv = [
             "security-hub-run-ota", str(path), "--demo-context", "--no-pacing",
             "--output-dir", directory,
-            "--model", str(ROOT / "models" / "ota-simulation-anomaly-v1.json"),
         ]
         output = io.StringIO()
-        with patch("sys.argv", argv), contextlib.redirect_stdout(output):
-            main()
+        # Run from another folder: the default model must not depend on it.
+        start = os.getcwd()
+        os.chdir(directory)
+        try:
+            with patch("sys.argv", argv), contextlib.redirect_stdout(output):
+                main()
+        finally:
+            os.chdir(start)
     return json.loads(output.getvalue())
 
 
@@ -48,11 +54,14 @@ NONE = {"family": "none", "total_flipped_bits": 0, "target": None}
 
 class OtaCliTests(TestCase):
     def test_every_protection_mode_completes_with_an_assessment(self) -> None:
-        for mode in ("cipher_only", "cipher_nia", "cipher_shuffle"):
+        for mode in ("cipher_only", "cipher_nia", "cipher_shuffle", "cipher_app_auth"):
             with self.subTest(mode=mode):
                 result = run_cli(attack=PAIR, protection=mode)
                 self.assertEqual(result["state"], "COMPLETED")
-                self.assertTrue(result["advisory_assessment"]["anomaly"])
+                self.assertIs(
+                    result["advisory_assessment"]["anomaly"],
+                    result["metrics"]["accepted_modified_packets"] > 0,
+                )
                 self.assertFalse(result["advisory_assessment"]["executable"])
 
     def test_integrity_mode_rejects_every_injected_packet(self) -> None:

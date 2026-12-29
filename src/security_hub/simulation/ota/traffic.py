@@ -10,14 +10,34 @@ import struct
 from collections.abc import Iterator
 
 from .config import TrafficConfig
-from .packets import BASELINE_LAYOUT, PacketFixture, build_packet
+from .packets import (
+    APP_AUTH_LAYOUT,
+    BASELINE_LAYOUT,
+    PacketFixture,
+    build_authenticated_packet,
+    build_packet,
+)
 
 
 class TrafficGenerator:
     """Generate synthetic, finite fixtures without exposing them to the planner."""
 
-    def __init__(self, config: TrafficConfig) -> None:
+    def __init__(
+        self, config: TrafficConfig, application_key: bytes | None = None
+    ) -> None:
         self._config = config
+        self._application_key = application_key
+
+    def fixture(
+        self, packet_id: int, values: tuple[float, float, float]
+    ) -> PacketFixture:
+        """Build one packet, authenticated by the sender when a key is set."""
+        if self._application_key is None:
+            return PacketFixture(packet_id, build_packet(values), values, BASELINE_LAYOUT)
+        sdu = build_authenticated_packet(
+            values, sequence=packet_id, key=self._application_key
+        )
+        return PacketFixture(packet_id, sdu, values, APP_AUTH_LAYOUT)
 
     def generate(self, *, start_id: int = 1) -> Iterator[PacketFixture]:
         rng = random.Random(self._config.seed)
@@ -32,12 +52,7 @@ class TrafficGenerator:
                         rng.uniform(-20.0, 20.0),
                     )
                 )
-            yield PacketFixture(
-                packet_id=packet_id,
-                sdu=build_packet(values),
-                values=values,
-                layout=BASELINE_LAYOUT,
-            )
+            yield self.fixture(packet_id, values)
 
 
 def _float32_tuple(

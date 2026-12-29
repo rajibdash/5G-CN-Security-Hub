@@ -79,7 +79,7 @@ PARTS = (
     Part(
         "Part 3",
         "Security Hub Design for 5G Core Networks",
-        "docs/README.md",
+        "docs/design/security-hub-design.md",
         "The main design. It covers recommended technologies, layered controls, the 5G "
         "SA, EPC, and EN-DC network flows, zero-trust access, cyberphysical security, "
         "and a review of 5G control-plane and user-plane vulnerabilities.",
@@ -140,6 +140,13 @@ PARTS = (
     ),
     Part(
         "Part 11",
+        "Simulation Results",
+        "docs/results.md",
+        "Lists how many altered packets each protection mode let through, measured over "
+        "five independent runs of 5,000 packets for each attack.",
+    ),
+    Part(
+        "Part 12",
         "Conclusion",
         "docs/conclusion.md",
         "Summarizes what the design establishes, what the prototype shows, the limits "
@@ -479,7 +486,7 @@ class Book:
 <style>{style}{HtmlFormatter().get_style_defs(".highlight")}</style></head><body>
 <section class="cover"><h1>{TITLE}</h1>
 <div class="sub">Architecture, mission-critical security, AI-enabled operations, 6G research directions, and implementation guidance</div>
-<dl><dt>Author</dt><dd>Rajib Dash</dd><dt>Edition</dt><dd>{self.edition}, draft technical design</dd>
+<dl><dt>Author</dt><dd>Rajib Dash</dd><dt>Edition</dt><dd>{self.edition}, research design</dd>
 <dt>Repository</dt><dd><a href="{REPOSITORY}">{REPOSITORY.removeprefix("https://")}</a></dd></dl></section>
 <section class="front"><h2>About This Document</h2>
 <p>This document proposes a Network Security Hub that assesses and clears devices before they access a 5G Core network. It describes the design, the supporting research, and a small software prototype.</p>

@@ -34,6 +34,8 @@ class ComputeClass(str, Enum):
     CONSTRAINED = "constrained"
 
 
+# TODO: P3 - Accept only identities built from a verified credential. Today a
+# caller can set ``verified`` itself (Q7).
 @dataclass(frozen=True)
 class Principal:
     identity: str
@@ -47,6 +49,11 @@ class Principal:
             raise ValueError("principal identity and issuer must be non-empty")
         if not isinstance(self.verified, bool):
             raise ValueError("principal verification status must be boolean")
+        if not all(
+            isinstance(items, (set, frozenset))
+            for items in (self.capabilities, self.targets)
+        ):
+            raise ValueError("principal capabilities and targets must be sets of names")
         if any(not item.strip() for item in self.capabilities | self.targets):
             raise ValueError("principal capabilities and targets must be non-empty strings")
 

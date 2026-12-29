@@ -1,7 +1,7 @@
 # Author: Rajib Dash
 # Description: Container image for the isolated Security Hub command-line tools.
 # Build from the root of an extracted delivery package:
-#   docker build -f deploy/Dockerfile -t security-hub:0.1.0 .
+#   docker build -f deploy/Dockerfile -t security-hub:0.2.0 .
 FROM python:3.12-slim
 
 WORKDIR /app
@@ -11,7 +11,6 @@ RUN python -m pip install --no-cache-dir --no-index --no-deps /tmp/packages/*.wh
     && useradd --uid 10001 --no-create-home hub \
     && install -d -o hub -g hub /data
 COPY examples/ examples/
-COPY models/ models/
 
 USER hub
 VOLUME /data
