@@ -249,7 +249,7 @@ measurements.
 | Position with a single geostationary satellite | Cannot be checked, so the default is to refuse | L16, Q12 |
 | Jamming of the satellite or of GNSS | A few milliwatts nearby are enough. The Hub cannot detect it; access ends when the device loses the Hub. | [Design, section 11](docs/design/ntn-security.md#11-simulation-results) |
 | False orbit data broadcast to devices (SIB19) | 3GPP does not sign system information, so a false cell can mislead the device | [Design, section 12](docs/design/ntn-security.md#12-further-challenges) |
-| Many handovers at the same moment | 1,000 path reports at once took 3.2 s on one computer, all judged correctly. Reports from a real network, over many hosts, are not measured. | I6 |
+| Many handovers at the same moment | 1,000 path reports, 8 at a time, took 3.2 s on one computer, all judged correctly. Reports from a real network, over many hosts, are not measured. | I6 |
 | Satellite links behind a ground cell, and platforms on aircraft or balloons | Not recognized or not supported | [Design, section 10](docs/design/ntn-security.md#10-limits-and-open-questions) |
 
 ### Simulations

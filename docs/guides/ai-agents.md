@@ -132,7 +132,7 @@ This map covers the current components. The [status tracker](../status.md) lists
 | `GovernanceAgent` | Enforce a deterministic allowlist over verified identity, issuer, capability, and target inputs. |
 | `AccessPathMonitor` | Check how a device is connected after a handover between ground and satellite networks. |
 | `GrantAuthority` | Issue, narrow, verify, and revoke short-lived agent grants. |
-| `BootstrapAgent` | Keep other on-device agents locked until the device is cleared. |
+| `BootstrapAgent` | Keep other on-device agents locked until the device is cleared and the network has allowed their connection. |
 | `PsDomainGateway` | Decide again, on the network side, whether an on-device agent may reach the PS domain. |
 | `AccessPolicy`, `QuarantineController` | Decide whether a device is allowed, held, or refused, and track its state. |
 | `AttestationPolicy` | Verify that a signed attestation result is for this device, request, and software. |
