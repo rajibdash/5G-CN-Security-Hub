@@ -14,7 +14,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # Create the release
-      packages: write # Publish the container image
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -39,6 +38,33 @@ jobs:
           cd assets && sha256sum -- * > SHA256SUMS
       - name: Build and test the container image
         run: |
+          docker build -f "$RUNNER_TEMP/delivery/deploy/Dockerfile" -t security-hub:test "$RUNNER_TEMP/delivery"
+          docker run --rm --network none --read-only --cap-drop ALL -v data:/data security-hub:test > result.json
+          python -c 'import json; assert json.load(open("result.json"))["state"] == "COMPLETED"'
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" assets/* --verify-tag \
+            --title "Security Hub ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
+
+  # A separate job, so that a registry problem cannot block the release and can be retried alone
+  image:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # Download the published release
+      packages: write # Publish the container image
+    steps:
+      - name: Download the published delivery package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir assets
+          cd assets && sha256sum -c SHA256SUMS
+          unzip -q security-hub-delivery-*.zip -d "$RUNNER_TEMP/delivery"
+      - name: Build and test the container image
+        run: |
           image="ghcr.io/$GITHUB_REPOSITORY_OWNER/security-hub:${GITHUB_REF_NAME#v}"
           docker build -f "$RUNNER_TEMP/delivery/deploy/Dockerfile" -t "$image" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
@@ -46,17 +72,17 @@ jobs:
             --label "org.opencontainers.image.licenses=GPL-3.0-only" \
             "$RUNNER_TEMP/delivery"
           docker run --rm --network none --read-only --cap-drop ALL -v data:/data "$image" > result.json
-          python -c 'import json; assert json.load(open("result.json"))["state"] == "COMPLETED"'
+          python3 -c 'import json; assert json.load(open("result.json"))["state"] == "COMPLETED"'
           echo "IMAGE=$image" >> "$GITHUB_ENV"
       - name: Publish the container image
         env:
           TOKEN: ${{ github.token }}
         run: |
-          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE"
-      - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" assets/* --verify-tag \
-            --title "Security Hub ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
+          # On failure, show the reason on the run page, which is readable without the log
+          if ! { echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin &&
+                 docker push "$IMAGE"; } > upload.log 2>&1; then
+            cat upload.log
+            echo "::error title=Image upload failed::$(tail -n 5 upload.log | tr '\r\n' '  ')"
+            exit 1
+          fi
+          cat upload.log
