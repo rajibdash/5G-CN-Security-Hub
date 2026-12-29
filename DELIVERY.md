@@ -10,8 +10,11 @@ See `docs/guides/ai-agents.md` for the integration and safety boundaries.
 ## Contents
 
 - `packages/`: Python wheel and source distribution.
+- `deploy/`: installer and container recipe; see `docs/guides/deployment.md`.
 - `examples/` and `models/`: synthetic input and the validated simulation model.
-- `docs/`, `docs/guides/ai-agents.md`, and `README.md`: design and usage documentation.
+- `docs/` and `README.md`: design and usage documentation. Start with `docs/poster.md`
+  for a visual summary.
+- `BUILD_INFO.json`: package version and source commit.
 - `LICENSE`: project license; `SHA256SUMS`: checksums of the other files.
 
 Third-party reference PDFs are not included. Links to `references/` in the
@@ -23,8 +26,12 @@ before redistributing any third-party materials.
 ## Install and run
 
 Extract the ZIP and open a terminal in its root. Python 3.10 or later is
-required. The commands below use a POSIX shell; on Windows activate with
-`.venv\Scripts\activate` instead.
+required. On Linux or macOS, `sh deploy/install.sh` verifies, installs, and
+tests the package in one step. The [deployment guide](docs/guides/deployment.md)
+also covers containers, upgrades, and removal.
+
+To install by hand instead, use the commands below. They use a POSIX
+shell; on Windows activate with `.venv\Scripts\activate` instead.
 
 ```sh
 python -m venv .venv

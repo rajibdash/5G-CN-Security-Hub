@@ -6,6 +6,7 @@ Description: Build the customer delivery ZIP from the repository checkout.
 from __future__ import annotations
 
 import hashlib
+import json
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,26 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "dist" / "security-hub-delivery.zip"
+
+
+def build_info(version: str) -> str:
+    """Record what was built, including whether it had uncommitted changes."""
+
+    def git(*arguments: str) -> str | None:
+        try:
+            return subprocess.run(
+                ["git", *arguments], cwd=ROOT, check=True, capture_output=True, text=True
+            ).stdout.strip()
+        except (OSError, subprocess.CalledProcessError):
+            return None
+
+    status = git("status", "--porcelain")
+    info = {
+        "version": version,
+        "source_commit": git("rev-parse", "HEAD"),
+        "uncommitted_changes": None if status is None else bool(status),
+    }
+    return json.dumps(info, indent=2) + "\n"
 
 
 def main() -> None:
@@ -29,13 +50,21 @@ def main() -> None:
             for path in packages.iterdir()
             if path.is_file()
         }
+        wheel = next(packages.glob("*.whl"))
+        info = Path(temporary) / "BUILD_INFO.json"
+        info.write_text(build_info(wheel.name.split("-")[1]), encoding="utf-8")
+        files[info.name] = info
         for name in (
             "README.md",
             "DELIVERY.md",
             "LICENSE",
+            "deploy/Dockerfile",
+            "deploy/install.sh",
             "docs/guides/ai-agents.md",
+            "docs/guides/deployment.md",
             "docs/README.md",
             "docs/conclusion.md",
+            "docs/poster.md",
             "docs/design/6g-access-stratum-security.md",
             "docs/design/6g-core-ai-infusion.md",
             "docs/design/agentic-ai-identity-framework.md",

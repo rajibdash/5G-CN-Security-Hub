@@ -1,0 +1,79 @@
+<h1 align="center">Deployment guide</h1>
+
+This guide covers installing, checking, and removing the Security Hub prototype from the delivery package.
+
+> **Deploy in a lab only.** The package contains command-line tools that work on synthetic data. It has no network service and does not connect to a 5G Core. Do not use it to admit, block, or quarantine real devices.
+
+## What gets deployed
+
+| Component | Runs as | Needs network access |
+| --- | --- | --- |
+| Telemetry baseline training | `security-hub-train-baseline` | No |
+| Bit-flip packet simulation | `security-hub-run-ota` | No |
+| Simulation model training | `security-hub-train-ota-baseline` | No |
+| Device clearance demo (optional) | `examples/run_simulation.py` | Only during installation |
+
+## Requirements
+
+- **Direct install:** Linux or macOS with Python 3.10 or later, including the `venv` module. For Windows, follow the manual steps in the [delivery guide](../../DELIVERY.md).
+- **Container install:** Docker or a compatible tool, with access to the `python:3.12-slim` base image.
+
+## Option A: direct install
+
+Extract the ZIP, open a terminal in its root, and run:
+
+```sh
+sh deploy/install.sh
+. .venv/bin/activate
+```
+
+The script verifies the checksums, creates `.venv`, installs the package without using the network, and runs smoke tests. It stops at the first failure.
+
+| To do this | Run |
+| --- | --- |
+| Install somewhere else | `sh deploy/install.sh /path/to/environment` |
+| Choose a Python version | `PYTHON=python3.12 sh deploy/install.sh` |
+| Add the device clearance demo | `sh deploy/install.sh --with-clearance-demo` |
+
+The clearance demo downloads `cryptography`, `river`, and their dependencies from the configured Python package index.
+
+## Option B: container
+
+Build from the root of the extracted package. The image needs the `packages/` folder, which a repository checkout does not have.
+
+```sh
+docker build -f deploy/Dockerfile -t security-hub:0.1.0 .
+docker run --rm --network none --read-only --cap-drop ALL \
+  -v security-hub-data:/data security-hub:0.1.0
+```
+
+The container runs as an unprivileged user. Reports are kept in the `security-hub-data` volume. To run another tool, add its command after the image name. The image does not include the clearance demo.
+
+## Check the deployment
+
+The simulation prints one JSON result. With the included scenario, expect:
+
+| Field | Expected value |
+| --- | --- |
+| `state` | `COMPLETED` |
+| `metrics.submitted_packets` | `100` |
+| `metrics.accepted_modified_packets` | `49` |
+| `advisory_assessment.anomaly` | `true`, because every packet was altered on purpose |
+| `advisory_assessment.executable` | `false` |
+
+## Operate it safely
+
+- **Output:** a direct run writes reports to `artifacts/ota` in the current directory. Nothing deletes old reports, so set your own retention period.
+- **Keys:** `--demo-context` uses fixed, public keys. For other lab runs, pass lab-only keys with `--context-file` and restrict who can read that file.
+- **Data:** do not load subscriber data, credentials, or live network telemetry.
+- **Origin:** checksums detect damaged files but do not prove who made the package. Get the ZIP from a trusted source. `BUILD_INFO.json` records the version and source commit.
+
+## Upgrade, roll back, and remove
+
+- **Upgrade:** extract the new package into a new folder and install it there. Keep the old folder until the checks pass.
+- **Roll back:** activate the environment in the old folder.
+- **Remove:** save any reports you need, then delete the extracted folder. For containers, run `docker image rm security-hub:0.1.0` and `docker volume rm security-hub-data`. Removing the volume deletes its reports.
+
+## Before any production use
+
+A production deployment needs work that this package does not include: supported integration with network functions, managed keys and identities, high availability, monitoring, validation on representative data, and an independent security review. The [conclusion](../conclusion.md#recommended-next-steps) lists the recommended order.
