@@ -5,12 +5,18 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch: # Upload an already published version to PyPI
+    inputs:
+      tag:
+        description: Released version to upload to PyPI, for example v0.2.2
+        required: true
 
 permissions:
   contents: read
 
 jobs:
   release:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write # Create the release
@@ -45,8 +51,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" assets/* --verify-tag \
-            --title "Security Hub ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
+          # A published release never changes, so running this job again keeps it
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "$GITHUB_REF_NAME is already published"
+          else
+            gh release create "$GITHUB_REF_NAME" assets/* --verify-tag \
+              --title "Security Hub ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
 
   # A separate job, so that a registry problem cannot block the release and can be retried alone
   image:
@@ -119,6 +130,7 @@ jobs:
   # PyPI trusts this workflow directly, so no password or token is stored
   pypi:
     needs: release
+    if: ${{ !cancelled() && (needs.release.result == 'success' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -128,8 +140,9 @@ jobs:
       - name: Download the published packages
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir assets
           (cd assets && sha256sum -c SHA256SUMS)
           mkdir dist && cp assets/*.whl assets/*.tar.gz dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

@@ -94,4 +94,9 @@ after the owner of the PyPI project has added this trusted publisher there:
 | Workflow name | `release.yml` |
 | Environment name | `pypi` |
 
+PyPI answers `invalid-publisher` if this entry is missing or a value differs. After
+correcting it, open the Release workflow on the Actions page, choose
+**Run workflow**, and enter the version tag, for example `v0.2.2`. This uploads the
+published files without building them again.
+
 A version on PyPI cannot be replaced. To correct one, release a new version.

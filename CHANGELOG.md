@@ -1,5 +1,11 @@
 <h1 align="center">Changelog</h1>
 
+## Unreleased
+
+### Fixed
+
+- Running all release jobs again no longer fails because the release exists, and an already published version can be uploaded to PyPI by hand.
+
 ## 0.2.2 (2026-12-29)
 
 The Python code is the same as in 0.2.1.
