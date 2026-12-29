@@ -42,6 +42,7 @@
 - Six agents that verify the repository, and three AI reviewer definitions.
 - `security-hub-score-telemetry`, the `cipher_app_auth` protection mode, records of failed and cancelled runs, and measured [results](docs/results.md).
 - A [security policy](SECURITY.md), weekly dependency updates, and CodeQL code scanning.
+- README sections for the vision, objectives, and goals, the conclusion, and a disclaimer.
 - Tests that check documentation links, indexes, and reference file names.
 
 ### Removed

@@ -36,7 +36,7 @@ These figures come from a synthetic model, not from a radio or a live network. T
 
 The device clearance demonstration shows the access flow on synthetic data. A trained agent obtains clearance with a signed token, the gateway rejects a tampered token, and the agent refuses to sign for anomalous telemetry. The gateway also rejects a validly signed token when the network observes an attack.
 
-The Hub demonstration shows a device leaving quarantine and its on-device agents then reaching the packet-switched domain. Each agent needs its own short-lived grant, and access ends when the device loses trust. This models the decisions only, without network signaling.
+The Hub demonstration shows a device leaving quarantine and its on-device agents then reaching the packet-switched domain. Each agent needs its own short-lived grant, and access ends when the device loses trust. The Hub also runs as a lab service, where every client proves its name and role with a certificate. An eBPF filter, tested in a Linux kernel, blocks the agents and stops their open connections. None of this includes signaling in a 5G network.
 
 ## Limits of this work
 

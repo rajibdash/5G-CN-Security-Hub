@@ -18,6 +18,7 @@
 
 - [Overview](#overview)
   - [Purpose and Scope](#purpose-and-scope)
+  - [Vision, Objectives, and Goals](#vision-objectives-and-goals)
   - [Operational Resilience](#operational-resilience)
   - [AI and Cryptographic Risk](#ai-and-cryptographic-risk)
   - [RSA-2048 Risk](#rsa-2048-risk)
@@ -43,6 +44,8 @@
   - [Repository References](#repository-references)
   - [External References](#external-references)
   - [Additional Industry and AI Security Resources](#additional-industry-and-ai-security-resources)
+- [Conclusion](#conclusion)
+- [Disclaimer](#disclaimer)
 
 ## Overview
 
@@ -56,6 +59,29 @@ baseline subscriber authentication, authorization, and ongoing security monitori
 
 The work covers designing and validating the system architecture, coordinating interfaces between components, planning large-scale
 testing, and applying rigorous security controls to protect critical information assets.
+
+### Vision, Objectives, and Goals
+
+**Vision:** only devices and AI agents that prove who they are, and that behave as expected, reach a mission-critical 5G network, and
+people stay in control of every decision that AI supports.
+
+**Objectives:** what the project works toward
+
+1. Add a security layer to 5G Core networks that supports the 3GPP security controls and does not replace them.
+2. Stay outside the user-data path, so that a fault in the Hub does not stop calls or data that are already flowing.
+3. Give each device and AI agent only the access it needs, for a short time, and withdraw it when trust is lost.
+4. Keep AI advisory: it supplies evidence, and the responsible network function or operator decides.
+5. Prepare for post-quantum cryptography and 6G without a redesign.
+
+**Goals:** results that can be checked
+
+| Goal | State |
+| --- | --- |
+| Refuse every device without a verified identity, fresh evidence, and enough trust | Works in the lab |
+| Keep on-device agents off the PS domain until their device is cleared | Works in a Linux kernel; not tested on a device |
+| Measure how well each kind of protection stops altered packets | Done in simulation; see the [results](docs/results.md) |
+| Record every access decision so that later changes are noticed | Works in the lab |
+| Connect the Hub to a 5G Core and test it with an operator | Not started; needs [outside decisions](docs/status.md#needs-more-design-information) |
 
 ### Operational Resilience
 
@@ -409,3 +435,28 @@ The [reference library](references/README.md) lists every PDF. Key documents:
 - [Cheating/Lying AI agent](https://yoshuabengio.org/en/blog/why-are-ai-agents-lying-cheating-and-coordinating)
 - [ARTEX AI Tool](https://blog.talosintelligence.com/artex-and-beyond/)
 - [Post Quantum Cryptography materials](https://cryptography101.ca/pqc/)
+
+## Conclusion
+
+- **Encryption alone is not enough.** In simulation, about half of the packets altered by a targeted attack were accepted with
+  encryption only, and none with integrity protection.
+- **Trust must be checked again and again.** A device or agent keeps its access only while its identity, evidence, and behavior are
+  acceptable. In the lab, access ends when trust is lost.
+- **AI should advise, not act.** People and the responsible network functions keep the final decision.
+- **The next step is outside this repository.** The prototype needs agreed trust limits, a target device, and a test with an operator
+  before it says anything about a live network.
+
+The [full conclusion](docs/conclusion.md) covers the findings, limits, and recommended next steps.
+
+## Disclaimer
+
+- **Research only.** This is a research prototype. It is not a production security product. Do not use it to protect, admit, or block
+  devices on a live network.
+- **Synthetic data.** All results come from generated data and lab models. They do not predict how a real network behaves.
+- **No compliance claim.** Alignment with 3GPP, GSMA, ETSI, NIST, or ISO/IEC standards is a design aim, not a certification.
+- **AI assistance.** Some content was generated with AI assistance.
+- **Independent work.** All opinions are the author's own. This proposal does not represent the position of any operator, vendor, or standards
+  body, and naming one does not imply its endorsement.
+- **Third-party material.** The reference documents and product names belong to their owners.
+- **No warranty.** The software is provided as is, under the terms of the [GPL v3 license](LICENSE).
+- **Authorized testing only.** Use the attack simulation and security tools only on systems that you own or may test.
