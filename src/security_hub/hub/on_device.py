@@ -55,6 +55,7 @@ class PsDomainGateway:
         self._audit = audit
 
     def device_cleared(self, device_id: str) -> bool:
+        """Return whether the device is in production. An unknown device is not."""
         try:
             return self._devices.state(device_id) is DeviceState.PRODUCTION
         except ValueError:
@@ -74,6 +75,7 @@ class PsDomainGateway:
     def _decide(
         self, device_id: str, subject: str, grant: str, network: str
     ) -> AccessDecision:
+        """Decide and record. The caller must hold the device states."""
         reason = self._reason(device_id, subject, grant, network)
         outcome = (
             AccessOutcome.ALLOW if reason == "policy_allow" else AccessOutcome.DENY
@@ -90,6 +92,7 @@ class PsDomainGateway:
         return AccessDecision(outcome, reason, _VERSION)
 
     def _reason(self, device_id: str, subject: str, grant: str, network: str) -> str:
+        """Return ``policy_allow`` or the first reason to refuse."""
         if not self.device_cleared(device_id):
             return "device_not_cleared"
         try:
@@ -164,6 +167,7 @@ class BootstrapAgent:
         return self._gateway.connect(self.device_id, agent_name, grant, network)
 
     def _code_problem(self, agent_name: str, code: bytes) -> str:
+        """Return why an agent may not run, or an empty text if it may."""
         if not isinstance(code, bytes):
             raise ValueError("code must be bytes")
         approved = (
@@ -177,4 +181,5 @@ class BootstrapAgent:
 
     @staticmethod
     def _deny(reason: str) -> AccessDecision:
+        """Return a refusal with its reason."""
         return AccessDecision(AccessOutcome.DENY, reason, _VERSION)

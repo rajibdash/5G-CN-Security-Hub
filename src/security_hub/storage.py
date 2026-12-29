@@ -55,10 +55,12 @@ class DeviceStore:
             )
 
     def save(self, devices: Iterable[tuple[str, str, int]]) -> None:
+        """Store the current state of the given devices."""
         with Session(self._path) as database:
             database.executemany("INSERT OR REPLACE INTO devices VALUES (?, ?, ?)", devices)
 
     def load(self) -> list[tuple[str, str, int]]:
+        """Return every stored device."""
         with Session(self._path) as database:
             return database.execute(
                 "SELECT id, state, failures FROM devices ORDER BY id"

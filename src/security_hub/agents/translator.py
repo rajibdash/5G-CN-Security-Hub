@@ -35,6 +35,9 @@ class CapabilityTranslatorAgent:
         target: str,
         parameters: Mapping[str, str],
     ) -> ServiceRequest:
+        """Return a read-only request if the capability, target, and parameters are all
+        allowed.
+        """
         capability_spec = self._CAPABILITIES.get(capability)
         if capability_spec is None:
             raise ValueError("capability is not registered")

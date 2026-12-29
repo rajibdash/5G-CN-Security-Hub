@@ -28,6 +28,8 @@ from security_hub.models import AgentPlan, Placement, ServiceRequest
 
 @dataclass(frozen=True)
 class Finding:
+    """One problem, with the file and line where it was found."""
+
     agent: str
     path: str
     line: int
@@ -51,13 +53,17 @@ class Repository:
             raise ValueError("run this from the root of the repository")
 
     def text(self, name: str) -> str:
+        """Return the content of a file as text."""
         return (self.root / name).read_text(encoding="utf-8", errors="replace")
 
     def matching(self, pattern: str) -> list[str]:
+        """Return the names of files that match a pattern."""
         return [name for name in self.files if re.search(pattern, name)]
 
 
 class VerificationAgent(Protocol):
+    """An agent that inspects the repository and reports what it finds."""
+
     name: str
 
     def inspect(self, repository: Repository) -> Iterator[Finding]: ...
@@ -76,6 +82,7 @@ class SecretScanAgent:
     }
 
     def inspect(self, repository: Repository) -> Iterator[Finding]:
+        """Search every text file for the known credential formats."""
         for name in repository.matching(r"^(?!.*\.pdf$)"):
             for number, line in enumerate(repository.text(name).splitlines(), start=1):
                 for kind, pattern in self._PATTERNS.items():
@@ -99,6 +106,7 @@ class CodeSafetyAgent:
     _NETWORK_MODULE = "src/security_hub/hub/service.py"
 
     def inspect(self, repository: Repository) -> Iterator[Finding]:
+        """Read the syntax tree of each Python file. The code is not executed."""
         for name in repository.matching(r"\.py$"):
             try:
                 tree = ast.parse(repository.text(name))
@@ -110,6 +118,7 @@ class CodeSafetyAgent:
                     yield Finding(self.name, name, node.lineno, message)
 
     def _problems(self, node: ast.AST, name: str) -> Iterator[str]:
+        """Return what is unsafe about one element of the syntax tree."""
         if isinstance(node, ast.Call):
             call = ast.unparse(node.func)
             if call in self._UNSAFE_CALLS:
@@ -146,6 +155,7 @@ class PurposeAgent:
     _SIMULATION = "src/security_hub/simulation/ota/adapters.py"
 
     def inspect(self, repository: Repository) -> Iterator[Finding]:
+        """Run small examples and check that the safety promises still hold."""
         plan = AgentPlan("check", Placement("host", "reason"), "review")
         request = ServiceRequest("monitoring", "target", {})
         if plan.executable or not plan.human_approval_required or not request.read_only:
@@ -192,6 +202,9 @@ class ModelIntegrityAgent:
     name = "model-integrity"
 
     def inspect(self, repository: Repository) -> Iterator[Finding]:
+        """Load the packaged model and test it on an attack that works and one that is
+        blocked.
+        """
         path = "src/security_hub/ml/pretrained/" + PRETRAINED_MODEL.name
         try:
             agent = OtaSimulationAnalysisAgent(
@@ -211,6 +224,7 @@ class SupplyChainAgent:
     name = "supply-chain"
 
     def inspect(self, repository: Repository) -> Iterator[Finding]:
+        """Check pinned actions, workflow permissions, and the container user."""
         for name in ("SECURITY.md", ".github/dependabot.yml", "LICENSE"):
             if name not in repository.files:
                 yield Finding(self.name, name, 0, "is missing")
@@ -245,6 +259,7 @@ class DocumentationAgent:
     _CODE = r"\.(py|c|sh|yml|yaml)$|(^|/)Dockerfile$|^pyproject\.toml$"
 
     def inspect(self, repository: Repository) -> Iterator[Finding]:
+        """Check author lines and local links."""
         for name in repository.matching(self._CODE):
             if "Rajib Dash" not in "\n".join(repository.text(name).splitlines()[:12]):
                 yield Finding(self.name, name, 1, "has no author line")
@@ -281,6 +296,7 @@ class RepositoryVerificationCoordinator:
         self._agents = agents
 
     def verify(self, root: str | Path) -> dict[str, object]:
+        """Return a report on all agents. One finding is enough to fail."""
         repository = Repository(root)
         results: dict[str, str] = {}
         findings: list[Finding] = []
@@ -298,6 +314,7 @@ class RepositoryVerificationCoordinator:
 
 
 def _attack(mode: str) -> dict:
+    """Simulate a small targeted attack against one kind of protection."""
     return simulate(
         mode=mode, family="checksum_payload", target="acceleration_sign",
         flips=2, packets=60, seed=7,
@@ -306,6 +323,7 @@ def _attack(mode: str) -> dict:
 
 @command
 def main() -> None:
+    """Verify a checkout, print the report, and exit with 1 if anything was found."""
     parser = argparse.ArgumentParser(
         description="Verify a repository checkout. Read-only; exits 1 on any finding."
     )

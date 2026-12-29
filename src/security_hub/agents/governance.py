@@ -28,6 +28,8 @@ class GovernanceAgent:
     def authorize(
         self, principal: Principal, capability: str, target: str
     ) -> AuthorizationDecision:
+        """Allow a request only if every check passes, and name the first that fails."""
+        # From general to specific: who asks, who vouches, what is asked, and where
         if not principal.identity.strip() or not principal.verified:
             return self._deny("identity_not_verified")
         if principal.issuer not in self._trusted_issuers:
@@ -43,4 +45,5 @@ class GovernanceAgent:
         )
 
     def _deny(self, reason: str) -> AuthorizationDecision:
+        """Return a refusal with its reason."""
         return AuthorizationDecision(DecisionOutcome.DENY, reason, self._policy_version)

@@ -68,6 +68,10 @@ class LabCertificateAuthority:
         *,
         server: bool = False,
     ) -> bytes:
+        """Issue a certificate for a client, or for a server on this computer.
+
+        It never outlasts the authority's own certificate.
+        """
         subject = x509.Name(
             [
                 x509.NameAttribute(NameOID.COMMON_NAME, require_name(name, "name")),
@@ -127,6 +131,7 @@ def read_device_certificate(
 
 
 def _builder(subject, issuer, public_key, issuer_key) -> x509.CertificateBuilder:
+    """Fill in the fields that every certificate has."""
     return (
         x509.CertificateBuilder()
         .subject_name(subject)
@@ -144,6 +149,7 @@ def _builder(subject, issuer, public_key, issuer_key) -> x509.CertificateBuilder
 
 
 def _usage(*, signs_certificates: bool) -> x509.KeyUsage:
+    """Allow a key either to sign certificates or to prove an identity, not both."""
     return x509.KeyUsage(
         digital_signature=not signs_certificates,
         key_cert_sign=signs_certificates,

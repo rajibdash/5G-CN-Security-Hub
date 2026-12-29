@@ -73,6 +73,7 @@ def tracked_files(*paths: str) -> list[str]:
 
 
 def main() -> None:
+    """Build the packages and put them in a ZIP with documents and checksums."""
     with tempfile.TemporaryDirectory() as temporary:
         # Build from a clean copy: files in the checkout stay as they are.
         source = Path(temporary) / "source"

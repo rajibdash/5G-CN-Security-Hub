@@ -20,6 +20,8 @@ MAXIMUM_AGENTS = 1_000
 
 @dataclass(frozen=True)
 class AgentEntry:
+    """What the registry knows about one agent, taken from its grant."""
+
     identity: str
     endpoint: str
     capabilities: frozenset[str]
@@ -39,6 +41,7 @@ class AgentRegistry:
         self._lock = threading.Lock()
 
     def register(self, grant: str, endpoint: str) -> AgentEntry:
+        """Add an agent, or replace its earlier entry."""
         principal = self._grants.verify(grant, REGISTRY_AUDIENCE)
         entry = AgentEntry(
             principal.identity,
@@ -54,6 +57,7 @@ class AgentRegistry:
         return entry
 
     def find(self, capability: str, target: str) -> list[AgentEntry]:
+        """Return the agents that may use a capability on a target now."""
         with self._lock:
             self._drop_ended()
             return [
@@ -63,6 +67,7 @@ class AgentRegistry:
             ]
 
     def _drop_ended(self) -> None:
+        """Remove agents whose grant has expired or was revoked."""
         for identity, (grant, _) in list(self._entries.items()):
             try:
                 self._grants.verify(grant, REGISTRY_AUDIENCE)

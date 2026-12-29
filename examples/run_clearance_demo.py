@@ -17,6 +17,7 @@ from security_hub.clearance.device_agent import RANSecurityAIAgent
 
 
 def generate_normal_5g_telemetry() -> dict:
+    """Return radio and transport metrics of a healthy device."""
     return {
         "rsrp_dbm": random.uniform(-88.0, -82.0),
         "sinr_db": random.uniform(18.0, 24.0),
@@ -27,6 +28,7 @@ def generate_normal_5g_telemetry() -> dict:
 
 
 def generate_anomalous_5g_telemetry() -> dict:
+    """Return metrics as they could look during an attack."""
     # Simulates a rogue base station / signaling storm attack
     return {
         "rsrp_dbm": -52.0,  # Suspiciously high power (rogue cell)

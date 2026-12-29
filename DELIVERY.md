@@ -66,5 +66,17 @@ python scripts/build_delivery.py
 ```
 
 The result is `dist/security-hub-delivery.zip`. CI builds and tests the ZIP
-and publishes it as a workflow artifact; it is not automatically released or
-sent to a customer.
+for every change.
+
+## Release a version
+
+1. Set the version in `pyproject.toml`, `deploy/Dockerfile`, `README.md`, and
+   `docs/guides/deployment.md`.
+2. Give the version a dated section in `CHANGELOG.md`, and merge to `main`.
+3. Tag that commit and push the tag, for example
+   `git tag -a v0.2.0 -m "Version 0.2.0"` and `git push origin v0.2.0`.
+
+The release workflow then tests and builds that commit. It publishes the packages
+on the [releases page](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/releases)
+and the image to the GitHub container registry. It stops if the tag, the package
+version, and the changelog do not agree.

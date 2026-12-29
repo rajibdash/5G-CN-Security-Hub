@@ -29,6 +29,8 @@ PRETRAINED_MODEL = Path(__file__).parent / "pretrained" / "ota-simulation-anomal
 
 @dataclass(frozen=True)
 class OtaSimulationScore:
+    """How far one run is from the baseline, and whether that is too far."""
+
     anomaly: bool
     score: float
     threshold: float
@@ -111,15 +113,18 @@ class OtaSimulationDetector:
                 q1 = _quantile(values, 0.25)
                 q3 = _quantile(values, 0.75)
                 scale = (q3 - q1) / 1.349
+            # One event more than the training data can rule out reaches the threshold
             scales[name] = max(scale, resolution / threshold)
         return cls(centers, scales, threshold, model_version, len(features))
 
     @property
     def validation_passed(self) -> bool:
+        """Whether the stored validation result met its limits."""
         gates = self.validation.get("gates")
         return isinstance(gates, Mapping) and gates.get("passed") is True
 
     def score(self, features: Mapping[str, float]) -> OtaSimulationScore:
+        """Return the largest distance of any rate from its center, in units of scale."""
         values = extract_ota_features(features)
         anomaly_score = max(
             abs(value - self.centers[name]) / self.scales[name]
@@ -133,6 +138,7 @@ class OtaSimulationDetector:
         )
 
     def score_report(self, report: Mapping[str, Any]) -> OtaSimulationScore:
+        """Score a run report. A run without an attack cannot be judged."""
         if not isinstance(report, Mapping):
             raise ValueError("report must be a mapping")
         metrics = report.get("metrics")
@@ -148,6 +154,7 @@ class OtaSimulationDetector:
     def with_validation(
         self, validation: Mapping[str, Any]
     ) -> OtaSimulationDetector:
+        """Return a copy that carries its validation result."""
         return OtaSimulationDetector(
             self.centers,
             self.scales,
@@ -158,6 +165,7 @@ class OtaSimulationDetector:
         )
 
     def save(self, path: str | Path) -> None:
+        """Write the model as JSON, which cannot run code when it is loaded."""
         payload = {
             "format_version": 1,
             "model_type": "robust_z_ota_simulation_baseline",
@@ -179,6 +187,7 @@ class OtaSimulationDetector:
 
     @classmethod
     def load(cls, path: str | Path) -> OtaSimulationDetector:
+        """Read a model file and check its type, fields, and values."""
         payload = read_json_object(path)
         features = payload.get("features")
         if (
@@ -195,6 +204,7 @@ class OtaSimulationDetector:
 
     @classmethod
     def _from_payload(cls, payload: dict, features: dict) -> OtaSimulationDetector:
+        """Convert the checked file content to a model."""
         return cls(
             centers={name: float(features[name]["center"]) for name in OTA_FEATURE_NAMES},
             scales={name: float(features[name]["scale"]) for name in OTA_FEATURE_NAMES},
@@ -206,6 +216,7 @@ class OtaSimulationDetector:
 
 
 def extract_ota_features(metrics: Mapping[str, float]) -> dict[str, float]:
+    """Return the five rates the model uses. Each must be between 0 and 1."""
     missing = set(OTA_FEATURE_NAMES) - set(metrics)
     if missing:
         raise ValueError(f"missing required OTA metrics: {', '.join(sorted(missing))}")
@@ -232,6 +243,9 @@ def validate_detector(
     max_false_positive_rate: float = 0.05,
     min_recall: float = 0.95,
 ) -> dict[str, Any]:
+    """Compare predictions with labels and check the two pass limits: few false alarms,
+    and few missed attacks.
+    """
     cases = list(rows)
     if not cases or len(cases) != len(labels):
         raise ValueError("validation rows and labels must be non-empty and aligned")
@@ -264,6 +278,7 @@ def validate_detector(
 
 
 def _quantile(values: list[float], probability: float) -> float:
+    """Return a quantile of sorted values, with linear interpolation."""
     position = (len(values) - 1) * probability
     lower = int(position)
     upper = min(lower + 1, len(values) - 1)

@@ -15,6 +15,8 @@ from security_hub.ml.ota_detector import OtaSimulationDetector
 
 @dataclass(frozen=True)
 class OtaSimulationAssessment:
+    """Advice about one simulation run. It can never be executed."""
+
     run_id: str
     scenario_id: str
     anomaly: bool
@@ -36,9 +38,14 @@ class OtaSimulationAnalysisAgent:
 
     @property
     def threshold(self) -> float:
+        """The score from which a run needs review."""
         return self._detector.threshold
 
     def analyze(self, report: Mapping[str, Any]) -> OtaSimulationAssessment:
+        """Assess a completed packet-model run.
+
+        Other runs are refused, because the model was never tested on them.
+        """
         if report.get("tier") != "packet_model":
             raise ValueError("the committed model is validated only for packet_model runs")
         if report.get("state") != "COMPLETED":

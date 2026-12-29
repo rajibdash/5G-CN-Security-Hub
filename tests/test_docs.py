@@ -5,6 +5,8 @@ Author: Rajib Dash
 Description: Keep documentation links, indexes, and the packaged files consistent.
 """
 
+import ast
+import importlib.util
 import re
 import subprocess
 from pathlib import Path
@@ -64,6 +66,42 @@ class DocumentationTests(TestCase):
         if result.returncode == 128:
             self.skipTest("requires a git checkout")
         self.assertEqual(result.stdout, b"")
+
+    def test_every_function_and_class_is_explained(self) -> None:
+        """Special methods and the bodies of protocols speak for themselves."""
+        missing = []
+        for path in sorted(p for f in ("src", "scripts", "bpf") for p in (ROOT / f).rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                for item in node.body if isinstance(node, (ast.Module, ast.ClassDef)) else []:
+                    if (
+                        isinstance(item, (ast.FunctionDef, ast.ClassDef))
+                        and not item.name.startswith("__")
+                        and "Protocol" not in map(ast.unparse, getattr(node, "bases", []))
+                        and not ast.get_docstring(item)
+                    ):
+                        missing.append(f"{path.relative_to(ROOT)}:{item.lineno} {item.name}")
+        self.assertEqual(missing, [])
+
+    def test_the_version_is_the_same_everywhere(self) -> None:
+        if not (ROOT / "scripts").is_dir():
+            self.skipTest("the source archive has no release files")
+        path = ROOT / "scripts/release_notes.py"
+        spec = importlib.util.spec_from_file_location("release_notes", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        project = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        version = re.search(r'^version = "(.+)"$', project, re.MULTILINE)[1]
+        for name in ("README.md", "deploy/Dockerfile", "docs/guides/deployment.md"):
+            text = (ROOT / name).read_text(encoding="utf-8")
+            found = re.findall(r"security-hub:(\d+\.\d+\.\d+)|/v(\d+\.\d+\.\d+)/", text)
+            self.assertEqual({a or b for a, b in found}, {version}, name)
+        with self.assertRaises(SystemExit):
+            module.release_notes("v9.9.9", project, changelog)
+        dated = re.sub(r"\(not released yet\)", "(2026-01-01)", changelog)
+        notes = module.release_notes(f"v{version}", project, dated)
+        self.assertNotRegex(notes, r"\]\((?!https?:)")
 
     def test_every_open_item_has_a_todo_in_source_and_tests(self) -> None:
         status = (ROOT / "docs" / "status.md").read_text(encoding="utf-8")

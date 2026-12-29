@@ -33,11 +33,15 @@ _TIMEOUT_S = 10
 
 
 class EventSink(Protocol):
+    """A place where accepted simulation events are stored."""
+
     def publish(self, event: dict[str, object], *, event_id: str) -> None: ...
 
 
 @dataclass(frozen=True)
 class _Assessment:
+    """The scores a monitor reported for a device, and when they arrived."""
+
     trust_score: float
     risk_score: float
     received_at: float
@@ -112,15 +116,18 @@ class HubService:
             return 503, {"error": "the Hub cannot decide at the moment"}
 
     def _admit(self, name: str, body: dict) -> dict[str, object]:
+        """Place an enrolled device in quarantine."""
         _text(body)
         self._enrolled(name)
         return {"nonce": self._devices.admit(name)}
 
     def _nonce(self, name: str, body: dict) -> dict[str, object]:
+        """Give a device in quarantine a nonce for its evidence."""
         _text(body)
         return {"nonce": self._devices.next_nonce(name)}
 
     def _evidence(self, name: str, body: dict) -> dict[str, object]:
+        """Decide whether a device may leave quarantine."""
         nonce, attestation, requested = _text(body, "nonce", "attestation", "slice")
         context = self._context(name, requested)
         decision = self._devices.submit_evidence(name, nonce, context, attestation)
@@ -128,11 +135,13 @@ class HubService:
         return self._answer(name, decision)
 
     def _connect(self, name: str, body: dict) -> dict[str, object]:
+        """Decide whether an agent on this device may reach a network."""
         agent, grant, network = _text(body, "agent", "grant", "network")
         self._assessment(name)
         return self._answer(name, self._gateway.connect(name, agent, grant, network))
 
     def _assess(self, name: str, body: dict) -> dict[str, object]:
+        """Store a monitor's scores, and check a cleared device again at once."""
         if set(body) != {"device_id", "trust_score", "risk_score"}:
             raise ValueError("expected device_id, trust_score, and risk_score")
         device_id = require_name(body["device_id"], "device_id")
@@ -151,11 +160,13 @@ class HubService:
         return {"state": self._devices.state(device_id).value}
 
     def _release(self, name: str, body: dict) -> dict[str, object]:
+        """Return a blocked device to quarantine. The operator's name is recorded."""
         (device_id,) = _text(body, "device_id")
         self._devices.release(device_id, name)
         return {"state": self._devices.state(device_id).value}
 
     def _event(self, name: str, body: dict) -> dict[str, object]:
+        """Store a simulation event together with the name of its sender."""
         event_id = require_name(body.get("event_id"), "event_id")
         if body.get("event_type") != "lab.ota_simulation.completed.v1":
             raise ValueError("unknown event type")
@@ -163,6 +174,7 @@ class HubService:
         return {"event_id": event_id}
 
     def _revoke(self, name: str, body: dict) -> dict[str, object]:
+        """Revoke a grant."""
         if set(body) != {"grant_id", "expires_at"} or not is_number(body["expires_at"]):
             raise ValueError("expected grant_id and expires_at")
         grant_id = require_name(body["grant_id"], "grant_id")
@@ -170,6 +182,7 @@ class HubService:
         return {"revoked": True}
 
     def _revoked(self, name: str, body: dict) -> dict[str, object]:
+        """Tell a service whether any of these grants is revoked."""
         ids = body.get("grant_ids")
         if set(body) != {"grant_ids"} or not isinstance(ids, list):
             raise ValueError("expected grant_ids")
@@ -178,6 +191,10 @@ class HubService:
         return {"revoked": self._revocations.contains_any(ids)}
 
     def _context(self, device_id: str, requested: str) -> AccessContext:
+        """Combine what the Hub knows about a device.
+
+        Nothing here comes from the device except the name of the slice it asks for.
+        """
         assessment = self._assessment(device_id)
         return AccessContext(
             device_id=device_id,
@@ -193,6 +210,7 @@ class HubService:
         )
 
     def _assessment(self, device_id: str) -> _Assessment:
+        """Return the scores of a device, or raise ValueError if they are too old."""
         found = self._assessments.get(device_id)
         if found is None or not (
             0 <= self._clock() - found.received_at <= self._maximum_age_s
@@ -201,11 +219,13 @@ class HubService:
         return found
 
     def _enrolled(self, device_id: str) -> frozenset[str]:
+        """Return the slices of an enrolled device."""
         if device_id not in self._slices:
             raise ValueError("the device is not enrolled")
         return self._slices[device_id]
 
     def _answer(self, name: str, decision: AccessDecision) -> dict[str, object]:
+        """Return a decision in the form that clients receive."""
         return {
             "outcome": decision.outcome.value,
             "reason": decision.reason,
@@ -214,6 +234,7 @@ class HubService:
 
 
 def _text(body: dict, *names: str) -> list[str]:
+    """Return the named text values. Missing and extra fields are refused."""
     if set(body) != set(names) or not all(isinstance(body[n], str) for n in names):
         raise ValueError(f"expected text for: {', '.join(names) or 'nothing'}")
     return [body[name] for name in names]
@@ -257,26 +278,32 @@ class HubServer(ThreadingHTTPServer):
         )
 
     def process_request(self, request, client_address) -> None:
+        """Close the connection at once if too many clients are connected."""
         if self._slots.acquire(blocking=False):
             super().process_request(request, client_address)
         else:
             self.shutdown_request(request)
 
     def process_request_thread(self, request, client_address) -> None:
+        """Serve one client, then free its place."""
         try:
             super().process_request_thread(request, client_address)
         finally:
             self._slots.release()
 
     def handle_error(self, request, client_address) -> None:
+        """Print one line instead of a traceback, for example after a failed handshake."""
         error = sys.exc_info()[1]
         print(f"connection failed: {type(error).__name__}", file=sys.stderr)
 
 
 class _Handler(BaseHTTPRequestHandler):
+    """Read one request, limited in size and time, and answer in JSON."""
+
     timeout = _TIMEOUT_S
 
     def do_POST(self) -> None:
+        """Check the request, then let the service decide under the certificate's name."""
         try:
             length = int(self.headers.get("Content-Length", ""))
         except ValueError:
@@ -293,6 +320,7 @@ class _Handler(BaseHTTPRequestHandler):
         self._answer(*self.server.service.handle(name, role, self.path, body))
 
     def _answer(self, status: int, answer: dict[str, object]) -> None:
+        """Send a status and a JSON body."""
         content = json.dumps(answer, sort_keys=True).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
@@ -305,6 +333,7 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 def _identity(certificate: Mapping | None) -> tuple[str, str]:
+    """Return the name and role in a client certificate. TLS has already verified it."""
     subject = [item for part in (certificate or {}).get("subject", ()) for item in part]
     names = [value for key, value in subject if key == "commonName"]
     roles = [value for key, value in subject if key == "organizationalUnitName"]
@@ -321,6 +350,7 @@ class HubClient:
         self._context = context
 
     def post(self, path: str, body: dict[str, object]) -> dict[str, object]:
+        """Send one request and return the Hub's answer."""
         connection = HTTPSConnection(
             *self._address, context=self._context, timeout=_TIMEOUT_S
         )
@@ -351,9 +381,11 @@ class HubRevocations:
         self._client = client
 
     def add(self, grant_id: str, expires_at: float, now: float) -> None:
+        """Ask the Hub to revoke a grant."""
         self._client.post("/v1/revoke", {"grant_id": grant_id, "expires_at": expires_at})
 
     def contains_any(self, grant_ids: Iterable[str]) -> bool:
+        """Ask the Hub whether any of these grants is revoked."""
         answer = self._client.post("/v1/revoked", {"grant_ids": sorted(grant_ids)})
         # Anything but a clear "no" counts as revoked
         return answer.get("revoked") is not False
@@ -366,6 +398,7 @@ class HubEventSink:
         self._client = client
 
     def publish(self, event: dict[str, object], *, event_id: str) -> None:
+        """Send one event and check that the Hub confirms it."""
         answer = self._client.post("/v1/event", event)
         if answer.get("event_id") != event_id:
             raise OSError("the Hub did not confirm the event")

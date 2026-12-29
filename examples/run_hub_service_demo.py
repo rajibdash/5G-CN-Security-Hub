@@ -35,11 +35,13 @@ SOFTWARE = hashlib.sha256(b"device software, version 1").hexdigest()
 
 
 def main() -> None:
+    """Run the demo in a temporary folder that is deleted afterwards."""
     with tempfile.TemporaryDirectory() as folder:
         run(Path(folder))
 
 
 def run(folder: Path) -> None:
+    """Start the Hub, then act as a device, a monitor, and a grant issuer."""
     authority = LabCertificateAuthority()
     (folder / "authority.pem").write_bytes(authority.certificate_pem)
 

@@ -40,6 +40,7 @@ class TrafficGenerator:
         return PacketFixture(packet_id, sdu, values, APP_AUTH_LAYOUT)
 
     def generate(self, *, start_id: int = 1) -> Iterator[PacketFixture]:
+        """Yield the packets of one run. The same seed gives the same packets."""
         rng = random.Random(self._config.seed)
         for packet_id in range(start_id, start_id + self._config.packets_per_run):
             if self._config.distribution == "fixed_float3":
@@ -58,4 +59,5 @@ class TrafficGenerator:
 def _float32_tuple(
     values: tuple[float, float, float],
 ) -> tuple[float, float, float]:
+    """Round to float32, so that the expected values equal what a packet can hold."""
     return struct.unpack("!fff", struct.pack("!fff", *values))

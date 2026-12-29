@@ -18,6 +18,9 @@ class PlacementPolicy:
     """Select local or shared inference using task properties, not a fixed latency."""
 
     def select(self, intent: Intent) -> Placement:
+        """Run a task inside the network function only if it is local, urgent, and small
+        enough. Everything else goes to the separate AI subsystem.
+        """
         if (
             intent.scope is IntentScope.LOCAL_NF
             and intent.deadline is DeadlineClass.SHORT

@@ -34,6 +34,7 @@ ATTACKS = {
 
 
 def run(case: tuple[str, str, int]) -> int:
+    """Simulate one case and return how many altered packets were accepted."""
     mode, attack, index = case
     family, target = ATTACKS[attack]
     metrics = simulate(
@@ -46,6 +47,7 @@ def run(case: tuple[str, str, int]) -> int:
 
 
 def main() -> None:
+    """Run every case and write the results page."""
     cases = [(m, a, i) for a in ATTACKS for m in MODES for i in range(RUNS)]
     with ProcessPoolExecutor(max(1, min(8, (os.cpu_count() or 1) - 1))) as pool:
         accepted = dict(zip(cases, pool.map(run, cases)))

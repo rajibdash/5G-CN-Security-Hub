@@ -28,6 +28,7 @@ def parse_json(text: str) -> object:
 
 
 def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Build a JSON object and refuse one that repeats a key."""
     result = dict(pairs)
     if len(result) != len(pairs):
         raise ValueError("a JSON object repeats a key")

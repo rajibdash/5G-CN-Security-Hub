@@ -28,7 +28,9 @@ class BehavioralBaseline:
     MAX_NORMAL_DEVIATION = 3.0
 
     def __init__(self) -> None:
+        # Keeps a running mean and variance for each metric
         self._model = preprocessing.StandardScaler()
+        # A frozen copy of the first samples; slow drift is measured against it
         self._reference = None
         self._metrics = frozenset()  # Set by the first learned sample
         self.samples_trained = 0

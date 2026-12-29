@@ -28,6 +28,8 @@
   - [Core Standardization Frameworks](#core-standardization-frameworks)
   - [Security Needs by Layer](#security-needs-by-layer)
 - [Getting Started](#getting-started)
+  - [Install a Released Version](#install-a-released-version)
+  - [Work From the Repository](#work-from-the-repository)
 - [How the Code Fits Together](#how-the-code-fits-together)
 - [Project Status](#project-status)
 - [Security](#security)
@@ -149,7 +151,26 @@ Before going into domain-specific rules, a cybersecurity architect should design
 
 ## Getting Started
 
-Python 3.10 or later is required. Run these commands from the repository root:
+### Install a Released Version
+
+Each version is published on the [releases page](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/releases) as a Python wheel, a source archive, and a complete delivery
+ZIP. Python 3.10 or later is required.
+
+```sh
+python -m pip install https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/releases/download/v0.2.0/security_hub_ai-0.2.0-py3-none-any.whl
+```
+
+To use a container instead:
+
+```sh
+docker run --rm --network none ghcr.io/rajibdash/security-hub:0.2.0
+```
+
+The [deployment guide](docs/guides/deployment.md) covers installation from the delivery ZIP, checks, upgrades, and removal.
+
+### Work From the Repository
+
+Run these commands from the repository root:
 
 ```sh
 python -m venv .venv
@@ -248,7 +269,8 @@ The [documentation index](docs/README.md) helps you choose where to start.
 ├── .github/
 │   ├── workflows/
 │   │   ├── ci.yml                                              # Tests, repository checks, eBPF filter, and delivery build
-│   │   └── codeql.yml                                          # Code scanning
+│   │   ├── codeql.yml                                          # Code scanning
+│   │   └── release.yml                                         # Publishes a version when it is tagged
 │   └── dependabot.yml                                          # Weekly dependency updates
 ├── bpf/
 │   ├── ps_domain_filter.bpf.c                                  # eBPF socket filter for on-device agents
@@ -292,6 +314,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── build_delivery.py                                       # Builds the customer delivery ZIP
 │   ├── build_pdf.py                                            # Builds the PDF edition
 │   ├── generate_telemetry.py                                   # Recreates the example telemetry
+│   ├── release_notes.py                                        # Checks a version tag and prints its notes
 │   └── run_evidence.py                                         # Recreates docs/results.md
 ├── src/
 │   └── security_hub/

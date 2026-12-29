@@ -31,7 +31,7 @@ This page tracks what the repository has built, what is missing, and what is blo
 | D6 | Anomaly scoring for one network function and comparison across several | [local_inference.py](../src/security_hub/agents/local_inference.py), [network_analysis.py](../src/security_hub/agents/network_analysis.py) |
 | D7 | Bit-flip packet simulation with four protection modes | [simulation/ota/](../src/security_hub/simulation/ota/) |
 | D8 | Anomaly model trained and validated on simulator runs; it tells blocked attacks from successful ones | [ota_train.py](../src/security_hub/ml/ota_train.py) |
-| D9 | Delivery ZIP, offline installer, and container image, all tested in CI | [Deployment guide](guides/deployment.md) |
+| D9 | Delivery ZIP, offline installer, and container image, all tested in CI and published for each version tag | [Deployment guide](guides/deployment.md) |
 | D10 | Design documents, poster, and PDF edition | [Documentation index](README.md) |
 | D11 | Security policy, dependency updates, and code scanning configured in the repository | [SECURITY.md](../SECURITY.md) |
 | D12 | Six agents that verify the repository, and three AI reviewer definitions | [AI agents guide](guides/ai-agents.md#repository-verification-agents) |

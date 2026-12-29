@@ -16,6 +16,11 @@ from security_hub.storage import MARGIN_S, Session
 
 
 class Revocations(Protocol):
+    """A list of revoked grants.
+
+    ``contains_any`` must fail, not answer "no", when the list cannot be read.
+    """
+
     def add(self, grant_id: str, expires_at: float, now: float) -> None: ...
 
     def contains_any(self, grant_ids: Iterable[str]) -> bool: ...
@@ -29,12 +34,14 @@ class MemoryRevocations:
         self._lock = threading.Lock()
 
     def add(self, grant_id: str, expires_at: float, now: float) -> None:
+        """Remember a revoked grant until it would have expired."""
         with self._lock:
             # An expired grant is refused anyway, so its entry is no longer needed
             current = {k: end for k, end in self._entries.items() if end > now}
             self._entries = {**current, grant_id: expires_at}
 
     def contains_any(self, grant_ids: Iterable[str]) -> bool:
+        """Return whether at least one of these grants is revoked."""
         return not self._entries.keys().isdisjoint(grant_ids)
 
 
@@ -52,6 +59,7 @@ class SharedRevocations:
             )
 
     def add(self, grant_id: str, expires_at: float, now: float) -> None:
+        """Store a revoked grant and remove entries that ended long ago."""
         with Session(self._path) as database:
             database.execute(
                 "DELETE FROM revoked WHERE expires_at < ?", (now - MARGIN_S,)
@@ -61,6 +69,7 @@ class SharedRevocations:
             )
 
     def contains_any(self, grant_ids: Iterable[str]) -> bool:
+        """Return whether at least one of these grants is revoked."""
         with Session(self._path) as database:
             return any(
                 database.execute(

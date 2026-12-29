@@ -28,10 +28,12 @@ class SocketFilter:
         self._change("update", "approved_agents", _cgroup_id(cgroup), 1)
 
     def withdraw(self, cgroup: str | Path) -> None:
+        """Stop the processes in one cgroup from using the network."""
         # Written as 0 instead of deleted: this also works for an unknown cgroup
         self._change("update", "approved_agents", _cgroup_id(cgroup), 0)
 
     def _change(self, action: str, name: str, key: bytes, value: int) -> None:
+        """Write one map entry with bpftool."""
         command = [
             self._bpftool, "map", action, "pinned", str(self._maps / name),
             "key", "hex", *(f"{byte:02x}" for byte in key),
@@ -44,4 +46,5 @@ class SocketFilter:
 
 
 def _cgroup_id(cgroup: str | Path) -> bytes:
+    """Return a cgroup's id as the kernel stores it: its inode number."""
     return Path(cgroup).stat().st_ino.to_bytes(8, sys.byteorder)

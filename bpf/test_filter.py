@@ -61,10 +61,13 @@ for line in sys.stdin:
 
 
 def run(*command: object) -> None:
+    """Run a command and stop if it fails."""
     subprocess.run([str(part) for part in command], check=True)
 
 
 class Agent:
+    """A process in its own cgroup, like an agent on a device."""
+
     def __init__(self, cgroup: Path) -> None:
         cgroup.mkdir()
         self.cgroup = cgroup
@@ -75,12 +78,14 @@ class Agent:
         (cgroup / "cgroup.procs").write_text(str(self.process.pid))
 
     def ask(self, command: str, port: int = 0, family: str = "AF_INET") -> str:
+        """Tell the process to use the network, and return what happened."""
         self.process.stdin.write(f"{command} {family} {port}\n")
         self.process.stdin.flush()
         return self.process.stdout.readline().strip()
 
 
 def echo_server(family: socket.AddressFamily, address: str) -> int:
+    """Start a server that sends back what it receives, and return its port."""
     server = socket.create_server((address, 0), family=family)
 
     def answer(link: socket.socket) -> None:
@@ -96,12 +101,14 @@ def echo_server(family: socket.AddressFamily, address: str) -> int:
 
 
 def expect(label: str, actual: str, wanted: str) -> None:
+    """Print one result and stop at the first wrong one."""
     print(f"{'ok  ' if actual == wanted else 'FAIL'} {label}: {actual}", flush=True)
     if actual != wanted:
         raise SystemExit(1)
 
 
 def check(folder: Path) -> None:
+    """Take a device through its states and test the filter in each of them."""
     port = echo_server(socket.AF_INET, "127.0.0.1")
     port6 = echo_server(socket.AF_INET6, "::1")
     telemetry, unknown = Agent(CGROUP / "telemetry"), Agent(CGROUP / "miner")
@@ -153,6 +160,7 @@ def check(folder: Path) -> None:
 
 
 def main() -> None:
+    """Build, load, and attach the filter, test it, and remove everything again."""
     machine = subprocess.run(
         ["uname", "-m"], check=True, capture_output=True, text=True
     ).stdout.strip()

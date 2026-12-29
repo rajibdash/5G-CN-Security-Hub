@@ -29,6 +29,7 @@ class IntentCoordinatorAgent:
     def plan(
         self, intent: Intent, principal: Principal
     ) -> tuple[AuthorizationDecision, AgentPlan | None]:
+        """Return the decision and, only if it is "allow", a plan for review."""
         decision = self._governance.authorize(
             principal, intent.capability, intent.target
         )

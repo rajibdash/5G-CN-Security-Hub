@@ -1,6 +1,6 @@
 <h1 align="center">Changelog</h1>
 
-## 0.2.0 (not released yet)
+## 0.2.0 (2026-12-29)
 
 ### Changed
 
@@ -43,6 +43,8 @@
 - `security-hub-score-telemetry`, the `cipher_app_auth` protection mode, records of failed and cancelled runs, and measured [results](docs/results.md).
 - A [security policy](SECURITY.md), weekly dependency updates, and CodeQL code scanning.
 - README sections for the vision, objectives, and goals, the conclusion, a disclaimer, and the author and license.
+- An explanation for every class and function, enforced by a test.
+- A release workflow: a version tag tests, builds, and publishes the packages and the container image.
 - Tests that check documentation links, indexes, and reference file names.
 
 ### Removed

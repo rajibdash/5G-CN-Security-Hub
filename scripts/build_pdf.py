@@ -42,6 +42,8 @@ TITLE = "Security Hub Framework Design for 5G Core Networks"
 
 @dataclass(frozen=True)
 class Part:
+    """One part of the PDF: a source document, its title, and its summary."""
+
     label: str
     title: str
     source: str
@@ -51,10 +53,12 @@ class Part:
 
     @property
     def number(self) -> str:
+        """The part number or appendix letter."""
         return self.label.split()[-1]
 
     @property
     def anchor(self) -> str:
+        """The link target of the part's first page."""
         return f"part-{self.number.lower()}"
 
 
@@ -250,6 +254,7 @@ def slugify(text: str) -> str:
 
 
 def section_anchor(source: str, slug: str) -> str:
+    """Return a link target that is unique across all source documents."""
     return re.sub(r"[^a-z0-9]+", "-", source.lower()).strip("-") + "--" + slug
 
 
@@ -274,6 +279,7 @@ def resolve_link(source: str, target: str, anchors: set[str]) -> str:
 
 
 def render_code(content: str, language: str) -> str:
+    """Return a code block as HTML, highlighted if the language is known."""
     if language in ("", "text"):
         lines = content.splitlines()
         wide = max(map(len, lines), default=0) > 90
@@ -301,12 +307,15 @@ def split_image(image: str) -> list[str]:
 
 @dataclass(frozen=True)
 class Entry:
+    """One line in the table of contents or the list of diagrams."""
+
     level: int
     anchor: str
     title: str
 
 
 def heading_text(token: Token) -> str:
+    """Return the plain text of a heading."""
     return "".join(
         child.content
         for child in token.children or []
@@ -323,6 +332,7 @@ class Numbering:
         self._section = self._subsection = 0
 
     def apply(self, level: int, title: str) -> str:
+        """Return a heading with its number."""
         if self._numbered:
             match = re.match(r"(\d+(?:\.\d+)?)\.? (.+)", title)
             return f"{self._prefix}.{match[1]} {match[2]}" if match else title
@@ -334,6 +344,7 @@ class Numbering:
 
 
 def parse(part: Part) -> list[Token]:
+    """Read a source document and keep only the sections that the part needs."""
     text = (ROOT / part.source).read_text(encoding="utf-8")
     # The part opener replaces the centered title, badges, and author line.
     text = re.sub(r"^<h1 .*</h1>\n", "", text)
@@ -352,6 +363,7 @@ def parse(part: Part) -> list[Token]:
 
 
 def heading_anchors(part: Part, tokens: list[Token]) -> dict[int, str]:
+    """Return a link target for every heading. Repeated titles get a number."""
     seen: dict[str, int] = {}
     anchors = {}
     for index, token in enumerate(tokens):
@@ -368,6 +380,7 @@ def heading_anchors(part: Part, tokens: list[Token]) -> dict[int, str]:
 def render_part(
     part: Part, tokens: list[Token], ids: dict[int, str], anchors: set[str]
 ) -> tuple[str, list[Entry], list[Entry]]:
+    """Return a part as HTML, with its contents entries and diagrams."""
     sections, diagrams = [], []
     numbering = Numbering(
         part, [heading_text(tokens[i + 1]) for i in ids if tokens[i].tag == "h2"]
@@ -448,6 +461,7 @@ class Book:
         ]
 
     def html(self, pages: dict[str, int]) -> str:
+        """Return the complete document with the given page numbers."""
         def row(css: str, anchor: str, title: str) -> str:
             return (
                 f'<a class="{css}" href="#{anchor}"><span>{html.escape(title)}</span>'
@@ -500,6 +514,7 @@ class Book:
 
 
 def find_browser() -> str:
+    """Return the path of Chrome or Chromium, which prints the PDF."""
     candidates = (
         os.environ.get("CHROME"),
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -512,6 +527,7 @@ def find_browser() -> str:
 
 
 def print_pdf(page: str, output: Path) -> None:
+    """Print an HTML page to a PDF file with a browser that has no window."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
         source = Path(directory) / "book.html"
         source.write_text(page, encoding="utf-8")
@@ -535,6 +551,7 @@ def print_pdf(page: str, output: Path) -> None:
 
 
 def page_numbers(reader: PdfReader, anchors: list[str]) -> dict[str, int]:
+    """Return the page on which each link target ended up."""
     destinations = reader.named_destinations
     pages = {}
     for anchor in anchors:
@@ -546,6 +563,10 @@ def page_numbers(reader: PdfReader, anchors: list[str]) -> dict[str, int]:
 
 
 def main() -> None:
+    """Print until the page numbers stop changing, then check and save the PDF.
+
+    The contents list can change the length of the document, so one pass is not enough.
+    """
     parser = argparse.ArgumentParser(description="Build the consolidated PDF edition.")
     parser.add_argument("--mermaid", type=Path, help="local mermaid.min.js")
     parser.add_argument("--output", type=Path, default=OUTPUT)

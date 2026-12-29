@@ -25,6 +25,8 @@ from security_hub.ml.features import (
 
 @dataclass(frozen=True)
 class Score:
+    """How far one event is from normal, and whether that is too far."""
+
     anomaly: bool
     score: float
     threshold: float
@@ -73,6 +75,12 @@ class RobustBaselineDetector:
         threshold: float = 3.5,
         model_version: str = "robust-baseline-v1",
     ) -> RobustBaselineDetector:
+        """Learn the center and spread of each metric.
+
+        The median and the median absolute deviation (MAD) are used because a few bad
+        rows hardly move them. 1.4826 and 1.349 make the MAD and the quartile range
+        comparable to a standard deviation.
+        """
         if len(rows) < MINIMUM_TRAINING_ROWS:
             raise ValueError(
                 f"at least {MINIMUM_TRAINING_ROWS} baseline rows are required"
@@ -96,6 +104,7 @@ class RobustBaselineDetector:
         return cls(centers, scales, threshold, model_version, len(features))
 
     def score(self, metrics: Mapping[str, float]) -> Score:
+        """Score one event by its most unusual metric."""
         anomaly_score = max(self._distances(metrics).values())
         return Score(
             anomaly=anomaly_score >= self.threshold,
@@ -110,6 +119,7 @@ class RobustBaselineDetector:
         return max(distances, key=distances.__getitem__)
 
     def _distances(self, metrics: Mapping[str, float]) -> dict[str, float]:
+        """Return the distance of each metric from its center, in units of scale."""
         features = extract_features(metrics)
         return {
             name: abs(features[name] - self.centers[name]) / self.scales[name]
@@ -117,6 +127,7 @@ class RobustBaselineDetector:
         }
 
     def save(self, path: str | Path) -> None:
+        """Write the model as JSON, which cannot run code when it is loaded."""
         payload = {
             "format_version": 1,
             "model_version": self.model_version,
@@ -133,6 +144,7 @@ class RobustBaselineDetector:
 
     @classmethod
     def load(cls, path: str | Path) -> RobustBaselineDetector:
+        """Read a model file and check its fields and values."""
         payload = read_json_object(path)
         features = payload.get("features")
         if (
@@ -148,6 +160,7 @@ class RobustBaselineDetector:
 
     @classmethod
     def _from_payload(cls, payload: dict, features: dict) -> RobustBaselineDetector:
+        """Convert the checked file content to a model."""
         return cls(
             centers={name: float(features[name]["center"]) for name in FEATURE_NAMES},
             scales={name: float(features[name]["scale"]) for name in FEATURE_NAMES},
@@ -158,6 +171,7 @@ class RobustBaselineDetector:
 
 
 def _quantile(values: list[float], probability: float) -> float:
+    """Return a quantile of sorted values, with linear interpolation."""
     position = (len(values) - 1) * probability
     lower = int(position)
     upper = min(lower + 1, len(values) - 1)

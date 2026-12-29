@@ -14,6 +14,8 @@ from .outcomes import ExperimentReport, validate_run_id
 
 
 class HubEventSink(Protocol):
+    """A place that simulation events can be sent to."""
+
     def publish(self, event: dict[str, object], *, event_id: str) -> None: ...
 
 
@@ -24,6 +26,7 @@ class LocalJsonlSink:
         self.path = Path(path)
 
     def publish(self, event: dict[str, object], *, event_id: str) -> None:
+        """Append an event unless the file already contains its id."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if self.path.exists():
             for line in self.path.read_text(encoding="utf-8").splitlines():
@@ -34,6 +37,9 @@ class LocalJsonlSink:
 
 
 def sanitized_hub_event(report: ExperimentReport) -> dict[str, object]:
+    """Build the event for export: totals and rates only, without keys, packet contents,
+    or flipped positions. Its id depends on the content, so a repeat is recognized.
+    """
     digest = hashlib.sha256(
         json.dumps(
             report.to_mapping(include_positions=False),
@@ -76,6 +82,7 @@ def sanitized_hub_event(report: ExperimentReport) -> dict[str, object]:
 
 
 def persist_report(report: ExperimentReport, output_dir: str | Path) -> Path:
+    """Save a finished run as ``<run_id>.json``."""
     return _write_record(report.run_id, report.to_mapping(), output_dir)
 
 
@@ -91,6 +98,10 @@ def persist_failure(
 def _write_record(
     run_id: str, record: dict[str, object], output_dir: str | Path
 ) -> Path:
+    """Write to a temporary file first, so that no half-written report is left behind.
+
+    An existing report with other content is never replaced.
+    """
     validate_run_id(run_id)
     directory = Path(output_dir)
     directory.mkdir(parents=True, exist_ok=True)
@@ -121,6 +132,10 @@ def persist_and_export(
     *,
     attempts: int = 3,
 ) -> dict[str, object]:
+    """Save the report, then send its event and retry if that fails.
+
+    A failed export is noted in the report and does not lose the run.
+    """
     if attempts <= 0 or attempts > 10:
         raise ValueError("export attempts must be in 1..10")
     report_path = persist_report(report, output_dir)

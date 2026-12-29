@@ -32,11 +32,13 @@ def read_records(path: str | Path) -> list[tuple[int, dict, dict[str, float]]]:
 
 
 def load_jsonl(path: str | Path) -> list[dict[str, float]]:
+    """Return the metrics of every row in a telemetry file."""
     return [metrics for _, _, metrics in read_records(path)]
 
 
 @command
 def main() -> None:
+    """Train a baseline from normal telemetry and save it."""
     parser = argparse.ArgumentParser(
         description="Train a robust anomaly baseline from authorized, benign telemetry JSONL."
     )

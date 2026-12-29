@@ -25,6 +25,8 @@ from .traffic import TrafficGenerator
 
 
 class ExperimentRunError(RuntimeError):
+    """The run failed. ``failure_record`` says how far it got and why."""
+
     def __init__(self, message: str, failure_record: dict[str, object]) -> None:
         super().__init__(message)
         self.failure_record = failure_record
@@ -48,6 +50,11 @@ class ExperimentRunner:
         run_id: str | None = None,
         enforce_pacing: bool = True,
     ) -> ExperimentReport:
+        """Send every packet through protection, attack, and receiver.
+
+        The run starts only if an untouched packet passes. A run that fails or is
+        cancelled raises an error with a record and never returns a partial result.
+        """
         scenario.validate()
         selected_run_id = validate_run_id(
             uuid.uuid4().hex if run_id is None else run_id
@@ -63,6 +70,7 @@ class ExperimentRunner:
         ledger = OutcomeLedger(selected_run_id, scenario.scenario_id)
         completed = 0
         try:
+            # Set up the session and prove that an untouched packet passes
             self._adapter.validate_capabilities(scenario)
             self._adapter.reset_session(private_context)
             traffic = TrafficGenerator(
@@ -82,6 +90,7 @@ class ExperimentRunner:
                     scenario.traffic.interval_ms / 1000
                 )
 
+                # The sender protects the packet
                 protected = self._adapter.protect(fixture.sdu, fixture.packet_id)
                 begin = protected.sdu_offset_bytes
                 end = begin + protected.sdu_length_bytes
@@ -91,6 +100,7 @@ class ExperimentRunner:
                     or end > len(protected.wire)
                 ):
                     raise ValueError("adapter supplied an invalid mutation region")
+                # The attacker flips bits without seeing the keys or the plain data
                 plan = planner.select(fixture.packet_id)
                 original_region = protected.wire[begin:end]
                 mutated_region = flip_bits(original_region, plan.positions)
@@ -111,6 +121,7 @@ class ExperimentRunner:
                     or attacked.wire[end:] != protected.wire[end:]
                 ):
                     raise RuntimeError("mutation changed a non-SDU PDU region")
+                # The receiver decides, and the ledger keeps exactly one result
                 ledger.begin(
                     fixture,
                     plan.positions,
@@ -168,6 +179,10 @@ class ExperimentRunner:
     def _verify_baseline(
         self, scenario: ScenarioConfig, traffic: TrafficGenerator
     ) -> dict[str, object]:
+        """Send one untouched packet.
+
+        If that fails, a later rejection would say nothing about the protection.
+        """
         fixture = traffic.fixture(0, (300.0, 25.0, 2.0))
         scenario_sdu = fixture.sdu
         pdu = self._adapter.protect(scenario_sdu, packet_id=0)

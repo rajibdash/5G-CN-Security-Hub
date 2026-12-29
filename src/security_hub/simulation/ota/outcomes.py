@@ -58,6 +58,8 @@ def validate_run_id(run_id: str) -> str:
 
 @dataclass(frozen=True)
 class OutcomeRecord:
+    """The final result of one packet."""
+
     schema_version: int
     run_id: str
     scenario_id: str
@@ -76,6 +78,7 @@ class OutcomeRecord:
     mutation_positions: tuple[int, ...]
 
     def to_mapping(self, *, include_positions: bool = True) -> dict[str, Any]:
+        """Return plain data. Leave out the flipped positions for anything exported."""
         value = {
             "schema_version": self.schema_version,
             "run_id": self.run_id,
@@ -100,6 +103,8 @@ class OutcomeRecord:
 
 @dataclass(frozen=True)
 class _Pending:
+    """A packet that was sent and has no result yet."""
+
     fixture: PacketFixture
     positions: tuple[int, ...]
     target_fields: tuple[str, ...]
@@ -107,6 +112,10 @@ class _Pending:
 
 
 class OutcomeLedger:
+    """Give every packet exactly one final result, so that none is lost or counted
+    twice.
+    """
+
     def __init__(self, run_id: str, scenario_id: str) -> None:
         if not run_id.strip() or not scenario_id.strip():
             raise ValueError("run and scenario identifiers must be non-empty")
@@ -122,6 +131,7 @@ class OutcomeLedger:
         target_fields: tuple[str, ...],
         actual_flips: int,
     ) -> None:
+        """Note a packet before it is sent."""
         if fixture.packet_id in self._pending or fixture.packet_id in self._records:
             raise ValueError("packet identifier already exists in the ledger")
         self._pending[fixture.packet_id] = _Pending(
@@ -136,6 +146,7 @@ class OutcomeLedger:
         mode: str,
         protection: str,
     ) -> OutcomeRecord:
+        """Record what the receiver did with a packet that was sent."""
         pending = self._pending.pop(packet_id, None)
         if pending is None:
             raise ValueError("packet is not pending in the ledger")
@@ -169,6 +180,7 @@ class OutcomeLedger:
         mode: str,
         protection: str,
     ) -> OutcomeRecord:
+        """Record a packet whose result is unknown. It is never counted as blocked."""
         return self.finalize(
             packet_id,
             ReceiveResult(None, "unresolved", evidence_ref),
@@ -178,15 +190,21 @@ class OutcomeLedger:
 
     @property
     def pending_count(self) -> int:
+        """The number of packets that still have no result."""
         return len(self._pending)
 
     @property
     def records(self) -> tuple[OutcomeRecord, ...]:
+        """All results in the order of their packet numbers."""
         return tuple(self._records[index] for index in sorted(self._records))
 
     def _classify(
         self, pending: _Pending, received: ReceiveResult
     ) -> tuple[str, bool]:
+        """Compare the delivered packet with the original.
+
+        "Accepted and modified" means that the attack worked.
+        """
         if received.final_stage == "application_accepted":
             if received.delivered_payload is None:
                 return "unresolved", False
@@ -216,6 +234,8 @@ class OutcomeLedger:
 
 @dataclass(frozen=True)
 class ExperimentReport:
+    """The complete result of one run, with hashes of its settings and code."""
+
     schema_version: int
     run_id: str
     scenario_id: str
@@ -240,6 +260,7 @@ class ExperimentReport:
         baseline: dict[str, Any],
         records: tuple[OutcomeRecord, ...],
     ) -> ExperimentReport:
+        """Calculate the metrics and build the report of a finished run."""
         metrics = calculate_metrics(records)
         return cls(
             schema_version=1,
@@ -257,6 +278,7 @@ class ExperimentReport:
         )
 
     def to_mapping(self, *, include_positions: bool = True) -> dict[str, Any]:
+        """Return the report as plain data."""
         return {
             "schema_version": self.schema_version,
             "run_id": self.run_id,
@@ -277,6 +299,11 @@ class ExperimentReport:
 
 
 def calculate_metrics(records: tuple[OutcomeRecord, ...]) -> dict[str, Any]:
+    """Summarize all results.
+
+    Attack rates count only packets in which bits were really flipped. A rate without
+    any cases is ``None``, not zero.
+    """
     submitted = len(records)
     counts = {
         disposition: sum(record.final_disposition == disposition for record in records)
@@ -302,6 +329,7 @@ def calculate_metrics(records: tuple[OutcomeRecord, ...]) -> dict[str, Any]:
     targeted = [
         record for record in accepted_injected if record.target_field_changed
     ]
+    # The denominator of every attack rate
     mutated = [record for record in injected if record.actual_flips > 0]
 
     accepted_rate = _rate(counts["accepted_modified"], len(mutated))
@@ -345,7 +373,7 @@ def calculate_metrics(records: tuple[OutcomeRecord, ...]) -> dict[str, Any]:
         "uncertainty": {
             "accepted_mutation_rate_95_wilson": list(interval) if interval else None,
             "zero_success_accepted_mutation_upper_95": (
-                3.0 / len(mutated)
+                3.0 / len(mutated)  # Rule of three: upper limit when none succeeded
                 if mutated and not accepted_modified
                 else None
             ),
@@ -371,6 +399,10 @@ def calculate_metrics(records: tuple[OutcomeRecord, ...]) -> dict[str, Any]:
 
 
 def wilson_interval(successes: int, total: int, z: float = 1.959963984540054) -> tuple[float, float]:
+    """Return the 95% confidence interval of a rate.
+
+    The Wilson method also works when the rate is close to 0 or 1.
+    """
     if successes < 0 or total <= 0 or successes > total:
         raise ValueError("invalid Wilson interval counts")
     proportion = successes / total
@@ -388,6 +420,7 @@ def wilson_interval(successes: int, total: int, z: float = 1.959963984540054) ->
 
 
 def _group_metrics(records: list[OutcomeRecord]) -> dict[str, Any]:
+    """Summarize delivery for attacked or untouched packets."""
     submitted = len(records)
     accepted = sum(
         record.final_disposition in {"accepted_unchanged", "accepted_modified"}
@@ -406,6 +439,7 @@ def _target_changed(
     fields: dict[str, tuple[int, int]],
     target_fields: tuple[str, ...],
 ) -> bool:
+    """Return whether a value that the attack aimed at differs from the original."""
     if not target_fields:
         return False
     return any(
@@ -416,10 +450,12 @@ def _target_changed(
 
 
 def _rate(numerator: int, denominator: int) -> float | None:
+    """Divide, or return ``None`` when there is nothing to divide by."""
     return None if denominator == 0 else numerator / denominator
 
 
 def _percentile(values: list[float], probability: float) -> float | None:
+    """Return a percentile, with linear interpolation between two values."""
     if not values:
         return None
     ordered = sorted(values)

@@ -37,6 +37,7 @@ def is_name(value: object) -> bool:
 
 
 def require_name(value: object, label: str) -> str:
+    """Return a valid name, or raise an error that says which value is wrong."""
     if not is_name(value):
         raise ValueError(
             f"{label} must be 1-{MAXIMUM_NAME_LENGTH} printable characters "

@@ -110,6 +110,7 @@ def simulate(
 
 
 def _simulated_row(arguments: dict[str, Any]) -> dict[str, float]:
+    """Simulate one run and keep the rates that the model uses."""
     rates = simulate(**arguments)["metrics"]["rates"]
     return {name: rates[name] for name in OTA_FEATURE_NAMES}
 
@@ -184,6 +185,11 @@ def train_validated_model(
     model_version: str = "ota-simulation-anomaly-v2",
     workers: int = 1,
 ) -> OtaSimulationDetector:
+    """Train on protected runs and validate on new ones.
+
+    Labels come from the configured protection, not from the outcome, so the test cannot
+    confirm itself. A model that misses its limits is never returned.
+    """
     training, validation_rows, labels = generate_dataset(seed=seed, workers=workers)
     dataset_bytes = json.dumps(
         {"training": training, "validation": validation_rows, "labels": labels},
@@ -235,6 +241,7 @@ def train_validated_model(
 
 @command
 def main() -> None:
+    """Train the model, validate it, and save it."""
     parser = argparse.ArgumentParser(
         description=(
             "Train and validate the dependency-free OTA simulation anomaly baseline."

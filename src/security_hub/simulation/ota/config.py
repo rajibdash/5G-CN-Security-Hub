@@ -15,11 +15,15 @@ MAXIMUM_RUN_SECONDS = 3_600
 
 
 class ScenarioConfigurationError(ValueError):
+    """The scenario file is incomplete, contradictory, or not supported."""
+
     pass
 
 
 @dataclass(frozen=True)
 class TrafficConfig:
+    """How many packets are sent, how fast, and with which values."""
+
     profile: str
     packets_per_run: int
     interval_ms: float
@@ -29,6 +33,8 @@ class TrafficConfig:
 
 @dataclass(frozen=True)
 class AttackConfig:
+    """Which bits are flipped, and how many in each packet."""
+
     family: str
     total_flipped_bits: int
     target: str | None
@@ -37,30 +43,40 @@ class AttackConfig:
 
 @dataclass(frozen=True)
 class ProtectionConfig:
+    """How packets are protected, and the name of the keys to use, never the keys."""
+
     mode: str
     private_context_ref: str
 
 
 @dataclass(frozen=True)
 class ChannelConfig:
+    """The transmission channel. Only a noiseless one is supported."""
+
     model: str
     seed: int
 
 
 @dataclass(frozen=True)
 class ReceiverConfig:
+    """How long the receiver waits, and which values it accepts."""
+
     delivery_deadline_ms: float
     schema_policy: str
 
 
 @dataclass(frozen=True)
 class OutputConfig:
+    """Safety switches: results stay in the lab, and no radio samples are kept."""
+
     lab_only: bool
     retain_raw_iq: bool
 
 
 @dataclass(frozen=True)
 class ScenarioConfig:
+    """One complete simulation scenario, as read from a JSON file."""
+
     schema_version: int
     scenario_id: str
     tier: str
@@ -74,6 +90,11 @@ class ScenarioConfig:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> ScenarioConfig:
+        """Build a scenario.
+
+        Missing and unknown fields are both refused, so that a spelling mistake cannot
+        silently leave a setting out.
+        """
         _require_keys(
             value,
             {
@@ -111,6 +132,11 @@ class ScenarioConfig:
         return scenario
 
     def validate(self) -> None:
+        """Check every value and combination.
+
+        Anything not implemented is refused instead of being replaced with something
+        similar.
+        """
         if self.schema_version != 1:
             raise ScenarioConfigurationError("unsupported scenario schema_version")
         if self.tier not in {"packet_model", "nr_loopback", "oai_integration"}:
@@ -205,10 +231,12 @@ class ScenarioConfig:
             raise ScenarioConfigurationError("packet_model cannot retain raw I/Q")
 
     def to_mapping(self) -> dict[str, object]:
+        """Return the scenario as plain data, for hashing and reports."""
         return asdict(self)
 
 
 def load_scenario_json(path: str | Path) -> ScenarioConfig:
+    """Read and check a scenario file."""
     try:
         value = read_json_object(path)
     except (OSError, ValueError) as error:
@@ -217,6 +245,7 @@ def load_scenario_json(path: str | Path) -> ScenarioConfig:
 
 
 def _section(root: Mapping[str, object], name: str) -> dict[str, object]:
+    """Check the fields and types of one section of the scenario."""
     value = root[name]
     if not isinstance(value, Mapping):
         raise ScenarioConfigurationError(f"{name} must be an object")
@@ -287,6 +316,7 @@ def _require_keys(
     *,
     optional: set[str] | None = None,
 ) -> None:
+    """Raise an error that names every missing or unknown field."""
     actual = set(value)
     missing = required - actual
     unknown = actual - required - (optional or set())
@@ -301,12 +331,14 @@ def _require_keys(
 
 
 def _integer(value: object, path: str) -> int:
+    """Return a whole number. ``True`` is not accepted as 1."""
     if isinstance(value, bool) or not isinstance(value, int):
         raise ScenarioConfigurationError(f"{path} must be an integer")
     return value
 
 
 def _number(value: object, path: str) -> float:
+    """Return a finite number. NaN would pass every later range check."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ScenarioConfigurationError(f"{path} must be a number")
     try:
@@ -319,6 +351,7 @@ def _number(value: object, path: str) -> float:
 
 
 def _nonempty_string(value: object, path: str) -> str:
+    """Return text that contains more than spaces."""
     if not isinstance(value, str) or not value.strip():
         raise ScenarioConfigurationError(f"{path} must be a non-empty string")
     return value

@@ -25,6 +25,8 @@ class ApplicationSchemaError(ValueError):
 
 @dataclass(frozen=True)
 class PacketLayout:
+    """Where each part of a packet starts and how long it is, in bytes."""
+
     name: str
     sdu_length_bytes: int
     udp_offset_bytes: int
@@ -36,9 +38,11 @@ class PacketLayout:
 
     @property
     def allowed_sdu_bits(self) -> range:
+        """Every bit position that an attack may use."""
         return range(self.sdu_length_bytes * 8)
 
     def field_span(self, field: str) -> tuple[int, int]:
+        """Return the offset and length of a named value."""
         try:
             return self.fields[field]
         except KeyError as error:
@@ -90,6 +94,8 @@ def layout_for(protection_mode: str) -> PacketLayout:
 
 @dataclass(frozen=True)
 class PacketFixture:
+    """A synthetic packet together with the values it was built from."""
+
     packet_id: int
     sdu: bytes
     values: tuple[float, float, float]
@@ -105,6 +111,7 @@ class PacketFixture:
 
 
 def folded_sum(data: bytes) -> int:
+    """Add 16-bit words and add each carry back in (one's complement sum)."""
     if len(data) % 2:
         data += b"\x00"
     total = sum(
@@ -117,10 +124,15 @@ def folded_sum(data: bytes) -> int:
 
 
 def internet_checksum(data: bytes) -> int:
+    """Return the checksum that IPv4 and UDP use (RFC 1071)."""
     return (~folded_sum(data)) & 0xFFFF
 
 
 def pseudoheader(src: bytes, dst: bytes, udp_length: int) -> bytes:
+    """Return the address data that the UDP checksum also covers.
+
+    17 is the protocol number of UDP.
+    """
     return src + dst + struct.pack("!BBH", 0, 17, udp_length)
 
 
@@ -132,6 +144,10 @@ def build_packet(
     src_address: str = "192.0.2.1",
     dst_address: str = "198.51.100.2",
 ) -> bytes:
+    """Build an IPv4/UDP packet with three float32 values.
+
+    The default addresses are reserved for documentation (RFC 5737).
+    """
     if not all(math.isfinite(value) for value in values):
         raise ValueError("application values must be finite")
     return _build_udp_packet(
@@ -161,6 +177,7 @@ def verify_authenticated_record(packet: bytes, key: bytes) -> int | None:
 
 
 def _application_tag(key: bytes, record: bytes) -> bytes:
+    """Return the authentication tag of an application record."""
     return hmac.new(
         key, b"packet-model-app-auth-v1" + record, hashlib.sha256
     ).digest()[:APP_AUTH_TAG_BYTES]
@@ -169,6 +186,10 @@ def _application_tag(key: bytes, record: bytes) -> bytes:
 def _build_udp_packet(
     payload: bytes, src_port: int, dst_port: int, src_address: str, dst_address: str
 ) -> bytes:
+    """Add UDP and IPv4 headers with correct checksums.
+
+    A UDP checksum of zero means "not used", so zero is sent as 0xFFFF.
+    """
     if not 0 < src_port <= 0xFFFF or not 0 < dst_port <= 0xFFFF:
         raise ValueError("UDP ports must be in 1..65535")
 
@@ -200,6 +221,10 @@ def _build_udp_packet(
 def validate_baseline_transport(
     packet: bytes, layout: PacketLayout = BASELINE_LAYOUT
 ) -> None:
+    """Check headers, lengths, and both checksums as a receiver would.
+
+    Data followed by its own checksum adds up to 0xFFFF.
+    """
     if len(packet) != layout.sdu_length_bytes:
         raise PacketFormatError(f"unsupported packet length for {layout.name}")
     if packet[0] != 0x45 or packet[9] != 17:
@@ -226,6 +251,7 @@ def validate_baseline_transport(
 def decode_float3(
     packet: bytes, layout: PacketLayout = BASELINE_LAYOUT
 ) -> tuple[float, float, float]:
+    """Return the three values after checking the packet and that they are finite."""
     validate_baseline_transport(packet, layout)
     values = struct.unpack_from("!fff", packet, layout.field_span("position")[0])
     if not all(math.isfinite(value) for value in values):
@@ -234,6 +260,7 @@ def decode_float3(
 
 
 def flip_bits(data: bytes, positions: Iterable[int]) -> bytes:
+    """Flip the given bits. Bit 0 is the highest bit of the first byte."""
     selected = list(positions)
     if len(set(selected)) != len(selected):
         raise ValueError("duplicate flip positions")
@@ -252,6 +279,7 @@ def flip_bits(data: bytes, positions: Iterable[int]) -> bytes:
 
 
 def hamming_distance(left: bytes, right: bytes) -> int:
+    """Count the bits in which two buffers differ."""
     if len(left) != len(right):
         raise ValueError("Hamming distance requires equal-length buffers")
     return sum((a ^ b).bit_count() for a, b in zip(left, right))
@@ -260,6 +288,7 @@ def hamming_distance(left: bytes, right: bytes) -> int:
 def checksum_partner(
     payload_bit: int, layout: PacketLayout = BASELINE_LAYOUT
 ) -> int:
+    """Return the UDP checksum bit in the same 16-bit column as a data bit."""
     payload_start = layout.payload_offset_bytes * 8
     if payload_bit < payload_start or payload_bit >= 8 * layout.sdu_length_bytes:
         raise ValueError("position is not in the UDP payload")
@@ -268,12 +297,14 @@ def checksum_partner(
 
 
 def xor_equal(left: bytes, right: bytes) -> bytes:
+    """Combine two buffers of equal length with XOR."""
     if len(left) != len(right):
         raise ValueError("XOR requires equal-length buffers")
     return bytes(a ^ b for a, b in zip(left, right))
 
 
 def permute_bits(data: bytes, table: Sequence[int], *, inverse: bool = False) -> bytes:
+    """Move every bit to the place the table gives, or back with ``inverse``."""
     size = 8 * len(data)
     if len(table) != size or sorted(table) != list(range(size)):
         raise ValueError("expected a bijection over all region bits")

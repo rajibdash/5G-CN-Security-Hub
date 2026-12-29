@@ -25,6 +25,7 @@ from security_hub.hub import (
 
 
 def main() -> None:
+    """Walk one device through quarantine, access, loss of trust, and revocation."""
     key = secrets.token_bytes(32)
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "audit.jsonl"

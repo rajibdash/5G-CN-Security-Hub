@@ -16,12 +16,14 @@ except ImportError:  # An older version of the library
 
 
 def _library():
+    """Return the ML-DSA module, or explain that it is not available."""
     if mldsa is None:
         raise ValueError("this version of cryptography has no ML-DSA support")
     return mldsa
 
 
 def new_key():
+    """Create an ML-DSA-65 private key."""
     try:
         return _library().MLDSA65PrivateKey.generate()
     except UnsupportedAlgorithm as error:
@@ -29,6 +31,7 @@ def new_key():
 
 
 def sign(private_key, message: bytes) -> str:
+    """Return the signature of a message as hexadecimal text."""
     return private_key.sign(message).hex()
 
 
@@ -41,6 +44,7 @@ def check_public_key(public_key: bytes) -> None:
 
 
 def verify(public_key: bytes, message: bytes, signature_hex: object) -> bool:
+    """Return whether a signature is valid. Malformed input counts as invalid."""
     try:
         _library().MLDSA65PublicKey.from_public_bytes(public_key).verify(
             bytes.fromhex(signature_hex), message

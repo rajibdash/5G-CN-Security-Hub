@@ -16,6 +16,7 @@ class LocalInferenceAgent:
         self._detector = detector
 
     def assess(self, event: NetworkEvent) -> AnomalyAssessment:
+        """Score one event. The result is advice and changes nothing."""
         result = self._detector.score(event.metrics)
         if result.anomaly:
             reason = "telemetry_deviates_from_baseline; operator_review_required"

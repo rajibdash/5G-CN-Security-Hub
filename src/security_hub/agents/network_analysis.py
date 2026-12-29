@@ -16,6 +16,10 @@ class NetworkAnalysisAgent:
     def analyze(
         self, assessments: Iterable[AnomalyAssessment]
     ) -> NetworkSignal:
+        """Look for anomalies in several network functions at once.
+
+        Repeated alerts from one function count once.
+        """
         anomalous_nfs = tuple(
             sorted({item.nf_id for item in assessments if item.anomaly})
         )

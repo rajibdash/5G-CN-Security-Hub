@@ -63,6 +63,7 @@ class AuditLog:
             self._compare_head()
 
     def _compare_head(self) -> None:
+        """Compare the log with the saved copy of its last hash."""
         saved_count, _, saved_head = self._head_copy.read_text().partition(" ")
         if not saved_count.isdecimal() or int(saved_count) > self.count:
             raise ValueError("records are missing from the end of the audit log")
@@ -83,6 +84,7 @@ class AuditLog:
             return self._append(fields)
 
     def _append(self, fields: dict[str, str]) -> dict[str, object]:
+        """Add a record if nobody else has changed the file."""
         size = self._path.stat().st_size if self._path.exists() else 0
         if size != self._size:
             raise OSError("the audit log was changed by something else")
@@ -90,6 +92,7 @@ class AuditLog:
         return self._write(self._path, "a", fields)
 
     def _write(self, path: Path, mode: str, fields: dict[str, str]) -> dict[str, object]:
+        """Write one record. Its hash covers the previous one, which forms the chain."""
         record: dict[str, object] = {
             "sequence": self.count + 1,
             "recorded_at": self._clock().isoformat(),
@@ -180,6 +183,7 @@ def delete_archives(
 
 
 def _archives(folder: str | Path) -> list[Path]:
+    """Return the archive files, oldest first."""
     return sorted(Path(folder).glob("audit-*.jsonl"))
 
 
@@ -197,6 +201,7 @@ def export_siem(path: str | Path, key: bytes, destination: str | Path) -> int:
 
 
 def _syslog(record: dict[str, object]) -> str:
+    """Format one record as a line for a log server."""
     # Facility 13 (log audit); refusals are warnings, everything else is a notice
     priority = 13 * 8 + (4 if record["outcome"] == "deny" else 5)
     # RFC 5424 allows six decimals at most and Z or a numeric offset
@@ -210,6 +215,7 @@ def _syslog(record: dict[str, object]) -> str:
 
 
 def _escape(value: str) -> str:
+    """Escape a value so that it cannot end its field or start a new line."""
     # One record must stay one line, whatever a name contains
     value = json.dumps(value, ensure_ascii=False)[1:-1].replace('\\"', '"')
     value = value.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
@@ -239,10 +245,12 @@ def _verified(path: str | Path, key: bytes) -> Iterator[dict[str, object]]:
 
 
 def _mac(key: bytes, previous: str, record: dict[str, object]) -> str:
+    """Return the keyed hash of a record and the hash before it."""
     body = json.dumps(record, sort_keys=True, separators=(",", ":"))
     return hmac.new(key, f"{previous}{body}".encode(), hashlib.sha256).hexdigest()
 
 
 def _check_key(key: bytes) -> None:
+    """Refuse a key that is too short to protect the log."""
     if not isinstance(key, bytes) or len(key) < 16:
         raise ValueError("the audit key must contain at least 16 bytes")

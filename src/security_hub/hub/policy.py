@@ -16,6 +16,8 @@ from security_hub.files import read_json_object
 
 
 class AccessOutcome(str, Enum):
+    """Full access, access to the quarantine slice only, or no access."""
+
     ALLOW = "allow"
     QUARANTINE = "quarantine"
     DENY = "deny"
@@ -37,6 +39,8 @@ class AccessContext:
 
 @dataclass(frozen=True)
 class AccessDecision:
+    """The answer to an access request, with its reason and policy version."""
+
     outcome: AccessOutcome
     reason: str
     policy_version: str
@@ -83,6 +87,11 @@ class AccessPolicy:
             raise ValueError(f"{path}: {error}") from error
 
     def evaluate(self, context: AccessContext) -> AccessDecision:
+        """Decide from the verified inputs.
+
+        Problems with identity, slice, or very low trust deny access. Weaker evidence
+        means quarantine, where a device can try again.
+        """
         deny, quarantine = AccessOutcome.DENY, AccessOutcome.QUARANTINE
         # Anything that is not a clear pass is denied or quarantined
         if not (_fraction(context.trust_score) and _fraction(context.risk_score)):
@@ -111,8 +120,10 @@ class AccessPolicy:
         return self._decide(AccessOutcome.ALLOW, "policy_allow")
 
     def _decide(self, outcome: AccessOutcome, reason: str) -> AccessDecision:
+        """Return a decision that names this policy's version."""
         return AccessDecision(outcome, reason, self.version)
 
 
 def _fraction(value: object) -> bool:
+    """Return whether a value is a number between 0 and 1."""
     return is_number(value) and 0 <= value <= 1

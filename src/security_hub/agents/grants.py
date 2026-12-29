@@ -83,6 +83,7 @@ class GrantAuthority:
         targets: Iterable[str],
         lifetime_s: int = 60,
     ) -> str:
+        """Create a signed grant for one agent, one service, and a short time."""
         if not is_number(lifetime_s) or not 0 < lifetime_s <= self._maximum_lifetime_s:
             raise ValueError(
                 f"lifetime_s must be in 1..{self._maximum_lifetime_s}"
@@ -135,6 +136,7 @@ class GrantAuthority:
         self._revocations.add(claims["id"], claims["expires_at"], self._now())
 
     def _claims(self, grant: str, audience: str) -> dict:
+        """Return the content of a grant that this service may accept now."""
         claims = self._authentic(grant)
         if claims["issuer"] != self._issuer:
             raise GrantError("the grant has another issuer")
@@ -147,6 +149,9 @@ class GrantAuthority:
         return claims
 
     def _authentic(self, grant: str) -> dict:
+        """Check the seal before reading the content, so that forged text is never
+        interpreted.
+        """
         try:
             body, seal = grant.rsplit(".", 1)
             valid = self._key.check(_PURPOSE, body, seal)
@@ -166,6 +171,11 @@ class GrantAuthority:
         expires_at: float,
         ancestors: list[str],
     ) -> str:
+        """Build and seal a grant.
+
+        ``ancestors`` lists the grants it was derived from, so that revoking any one of
+        them stops it too.
+        """
         require_name(subject, "subject")
         require_name(audience, "audience")
         claims = {
@@ -184,6 +194,10 @@ class GrantAuthority:
 
 
 def _texts(values: Iterable[str]) -> list[str]:
+    """Return sorted names without duplicates.
+
+    One string is refused, because it would be read as a list of letters.
+    """
     if isinstance(values, str):
         raise ValueError("expected a collection of names, not one string")
     result = set(values)

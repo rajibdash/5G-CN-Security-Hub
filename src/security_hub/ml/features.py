@@ -32,6 +32,10 @@ MINIMUM_TRAINING_ROWS = 20
 
 
 def extract_features(metrics: Mapping[str, float]) -> dict[str, float]:
+    """Return the metrics that the model uses, after checking each value.
+
+    A missing metric is an error, because a default could make an attack look normal.
+    """
     missing = set(FEATURE_NAMES) - set(metrics)
     if missing:
         raise ValueError(f"missing required metrics: {', '.join(sorted(missing))}")

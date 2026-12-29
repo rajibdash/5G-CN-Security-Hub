@@ -18,6 +18,7 @@ from security_hub.ml.train import read_records
 
 @command
 def main() -> None:
+    """Score each telemetry event and print one JSON line for it."""
     parser = argparse.ArgumentParser(
         description="Score telemetry JSONL with a trained baseline. Advisory only."
     )

@@ -16,6 +16,8 @@ from security_hub.checks import is_name
 
 
 class Key(Protocol):
+    """Anything that can check a seal. Only some keys can also create one."""
+
     def seal(self, purpose: str, body: str) -> str:
         """Return a seal, or raise ValueError when this key can only check."""
 
@@ -31,9 +33,11 @@ class SharedKey:
         self._secret = secret
 
     def seal(self, purpose: str, body: str) -> str:
+        """Return the keyed hash of a text."""
         return hmac.new(self._secret, _message(purpose, body), hashlib.sha256).hexdigest()
 
     def check(self, purpose: str, body: str, seal: str) -> bool:
+        """Compare in constant time, so that timing reveals nothing about the seal."""
         return hmac.compare_digest(self.seal(purpose, body).encode(), seal.encode())
 
 
@@ -48,9 +52,11 @@ class PublicKey:
         self.raw = raw
 
     def seal(self, purpose: str, body: str) -> str:
+        """Always fail: creating a seal needs the private key."""
         raise ValueError("a public key can only check")
 
     def check(self, purpose: str, body: str, seal: str) -> bool:
+        """Return whether the signature belongs to this text and purpose."""
         from cryptography.exceptions import InvalidSignature
 
         try:
@@ -75,9 +81,11 @@ class PrivateKey(PublicKey):
 
     @property
     def public(self) -> PublicKey:
+        """The half of the key that may be handed out."""
         return PublicKey(self.raw)
 
     def seal(self, purpose: str, body: str) -> str:
+        """Return the signature of a text."""
         return self._private.sign(_message(purpose, body)).hex()
 
 
@@ -92,9 +100,11 @@ class HybridPublicKey:
         self._post_quantum = post_quantum
 
     def seal(self, purpose: str, body: str) -> str:
+        """Always fail: creating a seal needs the private key."""
         raise ValueError("a public key can only check")
 
     def check(self, purpose: str, body: str, seal: str) -> bool:
+        """Return whether both signatures are valid."""
         from security_hub.clearance.post_quantum import verify
 
         first, _, second = seal.partition("+")
@@ -106,6 +116,8 @@ class HybridPublicKey:
 
 
 class HybridPrivateKey(HybridPublicKey):
+    """The private half of a hybrid key. Keep it at the issuer."""
+
     def __init__(self) -> None:
         from security_hub.clearance.post_quantum import new_key
 
@@ -116,9 +128,11 @@ class HybridPrivateKey(HybridPublicKey):
 
     @property
     def public(self) -> HybridPublicKey:
+        """The half of the key that may be handed out."""
         return HybridPublicKey(self._first.public, self._post_quantum)
 
     def seal(self, purpose: str, body: str) -> str:
+        """Return both signatures, joined with ``+``."""
         from security_hub.clearance.post_quantum import sign
 
         second = sign(self._second, _message(purpose, body))
@@ -141,13 +155,16 @@ class KeyRing:
         self._current = current
 
     def seal(self, purpose: str, body: str) -> str:
+        """Seal with the current key and add its name."""
         return f"{self._current}~{self._keys[self._current].seal(purpose, body)}"
 
     def check(self, purpose: str, body: str, seal: str) -> bool:
+        """Check with the key that the seal names. An unknown name is refused."""
         name, _, rest = seal.partition("~")
         return name in self._keys and self._keys[name].check(purpose, body, rest)
 
 
 def _message(purpose: str, body: str) -> bytes:
+    """Return the exact bytes that are sealed."""
     # The purpose keeps a seal for one kind of text from being used for another
     return f"{purpose}\0{body}".encode()

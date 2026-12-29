@@ -27,6 +27,11 @@ from .packets import (
 
 @dataclass(frozen=True)
 class ProtectedPdu:
+    """A packet as it travels: header, protected data, and an optional integrity tag.
+
+    The attack may change only the data part, which starts at ``sdu_offset_bytes``.
+    """
+
     wire: bytes
     sdu_offset_bytes: int
     sdu_length_bytes: int
@@ -36,6 +41,11 @@ class ProtectedPdu:
 
 @dataclass(frozen=True)
 class ReceiveResult:
+    """What the receiver did with one packet.
+
+    ``final_stage`` names the check that stopped it, or ``application_accepted``.
+    """
+
     delivered_payload: bytes | None
     final_stage: str
     evidence_ref: str
@@ -44,6 +54,11 @@ class ReceiveResult:
 
 
 class StackAdapter(Protocol):
+    """The five steps a protocol stack must offer to the runner.
+
+    A real 5G stack could take the place of the packet model behind this interface.
+    """
+
     def validate_capabilities(self, scenario: ScenarioConfig) -> None: ...
 
     def reset_session(self, private_context: PrivateContext) -> None: ...
@@ -59,6 +74,11 @@ class StackAdapter(Protocol):
 
 @dataclass(frozen=True)
 class PrivateContext:
+    """The secret keys of one session.
+
+    Every role has its own key, so a leak or a flaw in one does not affect the others.
+    """
+
     cipher_key: bytes
     integrity_key: bytes
     shuffle_key: bytes
@@ -88,6 +108,8 @@ class PrivateContext:
 
 
 class AdapterCapabilityError(RuntimeError):
+    """The scenario asks for something that this adapter cannot do."""
+
     pass
 
 
@@ -109,6 +131,7 @@ class PacketModelAdapter:
         self._closed = False
 
     def validate_capabilities(self, scenario: ScenarioConfig) -> None:
+        """Accept a scenario and select the packet layout that its protection needs."""
         scenario.validate()
         if scenario.protection.mode not in {
             "cipher_only",
@@ -121,6 +144,7 @@ class PacketModelAdapter:
         self._layout = layout_for(scenario.protection.mode)
 
     def reset_session(self, private_context: PrivateContext) -> None:
+        """Start a session with new keys and forget all earlier packets."""
         if self._scenario is None:
             raise RuntimeError("validate_capabilities must run before reset_session")
         if private_context.context_ref != self._scenario.protection.private_context_ref:
@@ -137,6 +161,11 @@ class PacketModelAdapter:
         self._closed = False
 
     def protect(self, sdu: bytes, packet_id: int) -> ProtectedPdu:
+        """Encrypt one packet, then shuffle its bits or add an integrity tag.
+
+        ``packet_id`` stands in for the PDCP COUNT. Using it twice would repeat the key
+        stream and expose the data, so it is refused.
+        """
         self._ready()
         if (
             isinstance(packet_id, bool)
@@ -181,10 +210,14 @@ class PacketModelAdapter:
     def transmit_and_receive(
         self, pdu: ProtectedPdu, deadline_s: float
     ) -> ReceiveResult:
+        """Undo the protection and run the receiver's checks in order: state, integrity,
+        transport checksums, application tag, and value format.
+        """
         self._ready()
         if deadline_s <= 0:
             raise ValueError("delivery deadline must be positive")
         assert self._scenario is not None and self._context is not None
+        # 1. State: right session, a known packet, and not received before
         if pdu.context_ref != self._context.context_ref:
             return ReceiveResult(None, "pdcp_state_reject", "packet-model:context")
         if pdu.packet_id not in self._protected_ids:
@@ -207,6 +240,7 @@ class PacketModelAdapter:
         if len(pdu.wire) != expected_length:
             return ReceiveResult(None, "pdcp_state_reject", "packet-model:length")
 
+        # 2. Integrity: checked on the encrypted data, before anything is decrypted
         protected = pdu.wire[begin:end]
         if self._scenario.protection.mode == "cipher_nia":
             expected = hmac.new(
@@ -235,8 +269,11 @@ class PacketModelAdapter:
             pdu.packet_id.to_bytes(begin, "big"),
             len(protected),
         )
+        # 3. Decrypt. This cannot fail: without integrity protection, a flipped bit
+        # simply arrives as a flipped bit.
         plaintext = xor_equal(protected, stream)
         try:
+            # 4. Transport and application checks
             validate_baseline_transport(plaintext, self._layout)
             if self._scenario.protection.mode == "cipher_app_auth":
                 # Authenticate and check for replay before parsing any value
@@ -263,6 +300,7 @@ class PacketModelAdapter:
                 None, "application_schema_reject", f"packet-model:{pdu.packet_id}"
             )
         self._received_ids.add(pdu.packet_id)
+        # 5. Deadline
         if self.LATENCY_MS > deadline_s * 1000:
             return ReceiveResult(
                 None, "delivery_timeout", f"packet-model:{pdu.packet_id}"
@@ -275,15 +313,22 @@ class PacketModelAdapter:
         )
 
     def close(self) -> None:
+        """End the session and drop the keys."""
         self._closed = True
         self._context = None
 
     def _ready(self) -> None:
+        """Refuse to work without an open session."""
         if self._scenario is None or self._context is None or self._closed:
             raise RuntimeError("adapter session is not active")
 
 
 def _hmac_stream(key: bytes, domain: bytes, count: bytes, length: int) -> bytes:
+    """Derive a key stream from HMAC blocks.
+
+    It behaves like a stream cipher, where flipping one encrypted bit flips the same bit
+    of the data.
+    """
     output = bytearray()
     block = 0
     while len(output) < length:
@@ -300,6 +345,11 @@ def _hmac_stream(key: bytes, domain: bytes, count: bytes, length: int) -> bytes:
 
 @lru_cache(maxsize=1)  # The receiver inverts the table the sender just used
 def _keyed_permutation(key: bytes, count: bytes, size: int) -> tuple[int, ...]:
+    """Shuffle the bit positions with a key, separately for each packet (Fisher-Yates).
+
+    Samples above ``limit`` are skipped, because a plain modulo would favor some
+    positions.
+    """
     if size <= 0 or size > 0xFFFFFFFF:
         raise ValueError("permutation size is outside the supported range")
     table = list(range(size))
@@ -317,6 +367,7 @@ def _keyed_permutation(key: bytes, count: bytes, size: int) -> tuple[int, ...]:
 
 
 def _rejection_values(key: bytes, count: bytes):
+    """Yield an endless stream of keyed 32-bit numbers for the shuffle."""
     block = 0
     while True:
         output = hmac.new(

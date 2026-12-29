@@ -16,21 +16,29 @@ from security_hub.checks import is_name, is_number, require_name
 
 
 class DecisionOutcome(str, Enum):
+    """The two possible answers to an authorization request."""
+
     ALLOW = "allow"
     DENY = "deny"
 
 
 class IntentScope(str, Enum):
+    """Whether a task concerns one network function or the whole network."""
+
     LOCAL_NF = "local_nf"
     NETWORK_WIDE = "network_wide"
 
 
 class DeadlineClass(str, Enum):
+    """How soon the result of a task is needed."""
+
     SHORT = "short"
     EXTENDED = "extended"
 
 
 class ComputeClass(str, Enum):
+    """Whether the network function has enough computing power for a task."""
+
     SUFFICIENT = "sufficient"
     CONSTRAINED = "constrained"
 
@@ -57,6 +65,7 @@ class Principal:
         capabilities: frozenset[str],
         targets: frozenset[str],
     ) -> Principal:
+        """Create a verified identity. Call it only after checking a credential."""
         principal = cls(identity, issuer, capabilities, targets)
         object.__setattr__(principal, "verified", True)
         return principal
@@ -75,6 +84,8 @@ class Principal:
 
 @dataclass(frozen=True)
 class AuthorizationDecision:
+    """The answer to a request, with its reason and policy version."""
+
     outcome: DecisionOutcome
     reason: str
     policy_version: str
@@ -82,6 +93,8 @@ class AuthorizationDecision:
 
 @dataclass(frozen=True)
 class Intent:
+    """A task that someone wants an AI agent to do."""
+
     intent_id: str
     capability: str
     scope: IntentScope
@@ -98,12 +111,16 @@ class Intent:
 
 @dataclass(frozen=True)
 class Placement:
+    """Where a task should run, and why."""
+
     host: str
     reason: str
 
 
 @dataclass(frozen=True)
 class AgentPlan:
+    """A proposal for a person to review. The defaults keep it from being executed."""
+
     intent_id: str
     placement: Placement
     recommendation: str
@@ -113,6 +130,8 @@ class AgentPlan:
 
 @dataclass(frozen=True)
 class NetworkEvent:
+    """Telemetry that one network function reported at one time."""
+
     event_id: str
     occurred_at: datetime
     nf_id: str
@@ -134,6 +153,8 @@ class NetworkEvent:
 
 @dataclass(frozen=True)
 class AnomalyAssessment:
+    """The result of scoring one event."""
+
     event_id: str
     nf_id: str
     anomaly: bool
@@ -145,12 +166,16 @@ class AnomalyAssessment:
 
 @dataclass(frozen=True)
 class NetworkSignal:
+    """A summary of the network functions that look unusual at the same time."""
+
     anomalous_nfs: tuple[str, ...]
     recommendation: str
 
 
 @dataclass(frozen=True)
 class ServiceRequest:
+    """A read-only request for data from a network function."""
+
     capability: str
     target: str
     parameters: Mapping[str, str]

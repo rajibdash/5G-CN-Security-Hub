@@ -30,6 +30,7 @@ from security_hub.simulation.ota.runner import (
 
 @command
 def main() -> None:
+    """Run one scenario, save and export the report, and print a summary as JSON."""
     parser = argparse.ArgumentParser(
         description="Run an isolated synthetic OTA packet-model scenario."
     )
@@ -127,6 +128,7 @@ def main() -> None:
 
 
 def _load_context(path: str) -> PrivateContext:
+    """Read the session keys from a file. An unknown field is refused."""
     value = read_json_object(path)
     if set(value) - {"application_key_hex"} != {
         "cipher_key_hex",
@@ -149,6 +151,7 @@ def _load_context(path: str) -> PrivateContext:
 
 
 def demo_context(context_ref: str) -> PrivateContext:
+    """Return fixed, public keys for demonstrations. They protect nothing."""
     def key(label: bytes) -> bytes:
         return hashlib.sha256(b"non-secret-packet-model-demo-v1:" + label).digest()
 

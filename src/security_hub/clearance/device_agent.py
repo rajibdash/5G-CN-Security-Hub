@@ -58,6 +58,7 @@ class RANSecurityAIAgent:
 
     @property
     def samples_trained(self) -> int:
+        """The number of samples that the baseline has learned."""
         return self.baseline.samples_trained
 
     def extract_telemetry_features(

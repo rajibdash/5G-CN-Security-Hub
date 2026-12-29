@@ -43,7 +43,9 @@ These demos download `cryptography`, `river`, and their dependencies from the co
 
 ## Option B: container
 
-Build from the root of the extracted package. The image needs the `packages/` folder, which a repository checkout does not have.
+To use the published image, replace `security-hub:0.2.0` below with `ghcr.io/rajibdash/security-hub:0.2.0` and skip the build.
+
+To build it yourself, work from the root of the extracted package. The image needs the `packages/` folder, which a repository checkout does not have.
 
 ```sh
 docker build -f deploy/Dockerfile -t security-hub:0.2.0 .

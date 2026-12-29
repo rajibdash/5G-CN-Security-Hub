@@ -24,6 +24,8 @@ from .policy import AccessContext, AccessDecision, AccessOutcome, AccessPolicy
 
 
 class DeviceState(str, Enum):
+    """Where a device is. Only ``production`` gives access to the PS domain."""
+
     QUARANTINED = "quarantined"
     PRODUCTION = "production"
     BLOCKED = "blocked"
@@ -45,6 +47,8 @@ def _locked(method):
 
 @dataclass
 class _Device:
+    """What the controller remembers about one device."""
+
     state: DeviceState
     nonce: str
     entered_at: float
@@ -102,6 +106,7 @@ class QuarantineController:
 
     @_locked
     def _restore(self) -> None:
+        """Load saved devices. None of them returns straight to production."""
         for device_id, state, failures in self._store.load() if self._store else ():
             blocked = state == DeviceState.BLOCKED.value
             self._devices[device_id] = _Device(
@@ -117,6 +122,7 @@ class QuarantineController:
                 self._record("returned", device_id, reason)
 
     def _save(self) -> None:
+        """Save the devices that changed during the current call."""
         if self._store is None or not self._unsaved:
             return
         changed, self._unsaved = self._unsaved, set()
@@ -133,6 +139,7 @@ class QuarantineController:
 
     @property
     def verifies_attestation(self) -> bool:
+        """Whether signed attestation results are required."""
         return self._attestation is not None
 
     def hold(self) -> threading.RLock:
@@ -140,6 +147,7 @@ class QuarantineController:
         return self._lock
 
     def state(self, device_id: str) -> DeviceState:
+        """Return the state of a device. An unknown device raises ValueError."""
         return self._get(device_id).state
 
     @_locked
@@ -192,6 +200,7 @@ class QuarantineController:
     def _evaluate(
         self, context: AccessContext, nonce: str, attestation_result: str
     ) -> AccessDecision:
+        """Apply the policy, using the signed attestation result if one is required."""
         if self._attestation is None:
             return self._policy.evaluate(context)
         try:
@@ -205,6 +214,7 @@ class QuarantineController:
         )
 
     def next_nonce(self, device_id: str) -> str:
+        """Return the nonce that the next evidence must contain."""
         device = self._get(device_id)
         if device.state is not DeviceState.QUARANTINED:
             raise ValueError("only a quarantined device can submit evidence")
@@ -233,6 +243,7 @@ class QuarantineController:
         return self._quarantine(device_id, "released", f"operator:{operator}")
 
     def _quarantine(self, device_id: str, event: str, reason: str) -> str:
+        """Put a device in quarantine with a new nonce and time limit."""
         nonce = secrets.token_hex(16)
         self._devices[device_id] = _Device(
             DeviceState.QUARANTINED, nonce, self._clock()
@@ -245,6 +256,7 @@ class QuarantineController:
         return nonce
 
     def _refuse(self, device_id: str, reason: str) -> AccessDecision:
+        """Record and return a refusal that does not depend on the policy."""
         decision = AccessDecision(AccessOutcome.DENY, reason, self._policy.version)
         self._record("request_refused", device_id, decision)
         return decision
@@ -256,6 +268,7 @@ class QuarantineController:
         decision: AccessDecision,
         state: DeviceState | None = None,
     ) -> None:
+        """Write a decision to the audit log and mark the device for saving."""
         self._unsaved.add(device_id)
         self._audit.append(
             event=event,
@@ -267,6 +280,7 @@ class QuarantineController:
         )
 
     def _get(self, device_id: str) -> _Device:
+        """Return a known device or raise ValueError."""
         try:
             return self._devices[device_id]
         except KeyError:

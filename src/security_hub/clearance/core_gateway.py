@@ -130,6 +130,11 @@ class FiveGCoreAIDomainGateway:
     def _verify(
         self, signed_request: Mapping, observed_trust: float
     ) -> Tuple[bool, str]:
+        """Run the checks in order while holding the lock.
+
+        The first one that fails decides, and a token counts as used only after it has
+        passed them all.
+        """
         payload = (
             signed_request.get("payload")
             if isinstance(signed_request, Mapping)
@@ -252,4 +257,5 @@ class FiveGCoreAIDomainGateway:
 
 
 def _is_trust_score(value: object) -> bool:
+    """Return whether a value is a number between 0 and 1."""
     return is_number(value) and 0.0 <= value <= 1.0

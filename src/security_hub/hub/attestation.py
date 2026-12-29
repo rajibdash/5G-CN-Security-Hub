@@ -38,6 +38,10 @@ class AttestationService:
         self._clock = clock
 
     def attest(self, device_id: str, nonce: str, measurement: str) -> str:
+        """Sign what was measured on a device.
+
+        The nonce ties the result to one request, so an old result cannot be used again.
+        """
         claims = {
             "verifier": self._name,
             "device_id": require_name(device_id, "device_id"),
