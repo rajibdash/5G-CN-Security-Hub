@@ -44,4 +44,4 @@ These are packet-model results on synthetic data. They do not describe a radio l
 python scripts/run_evidence.py
 ```
 
-The seeds are fixed, so the tables come out the same. Code version (`build_hash`): `94db042ca5e6714e`.
+The seeds are fixed, so the tables come out the same. Code version (`build_hash`): `0007bdbf9d57e6e2`.
