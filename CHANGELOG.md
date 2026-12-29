@@ -1,5 +1,11 @@
 <h1 align="center">Changelog</h1>
 
+## Unreleased
+
+### Added
+
+- The published container image also supports 64-bit ARM, such as Apple silicon and ARM servers. CI tests it on ARM hardware.
+
 ## 0.2.0 (2026-12-29)
 
 ### Changed

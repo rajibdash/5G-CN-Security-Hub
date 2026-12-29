@@ -43,7 +43,7 @@ These demos download `cryptography`, `river`, and their dependencies from the co
 
 ## Option B: container
 
-To use the published image, replace `security-hub:0.2.0` below with `ghcr.io/rajibdash/security-hub:0.2.0` and skip the build.
+To use the published image, replace `security-hub:0.2.0` below with `ghcr.io/rajibdash/security-hub:0.2.0` and skip the build. Version 0.2.0 is published for Intel/AMD (`amd64`) only. Later versions also support 64-bit ARM (`arm64`), and Docker picks the right one.
 
 To build it yourself, work from the root of the extracted package. The image needs the `packages/` folder, which a repository checkout does not have.
 

@@ -79,5 +79,6 @@ for every change.
 The release workflow then tests and builds that commit. It stops if the tag, the
 package version, and the changelog do not agree. It publishes the packages on the
 [releases page](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/releases)
-first. A second job then publishes the image to the GitHub container registry. If
-only that job fails, the release stays valid and the job can be run again alone.
+first. It then builds and tests the image on Intel/AMD and ARM machines, and publishes
+both under one name in the GitHub container registry. If only the image jobs
+fail, the release stays valid and those jobs can be run again alone.
