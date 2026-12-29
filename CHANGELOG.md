@@ -1,6 +1,8 @@
 <h1 align="center">Changelog</h1>
 
-## Unreleased
+## 0.2.1 (2026-12-29)
+
+The Python code is the same as in 0.2.0.
 
 ### Added
 
