@@ -46,6 +46,7 @@
   - [Additional Industry and AI Security Resources](#additional-industry-and-ai-security-resources)
 - [Conclusion](#conclusion)
 - [Disclaimer](#disclaimer)
+- [Author and License](#author-and-license)
 
 ## Overview
 
@@ -450,13 +451,56 @@ The [full conclusion](docs/conclusion.md) covers the findings, limits, and recom
 
 ## Disclaimer
 
-- **Research only.** This is a research prototype. It is not a production security product. Do not use it to protect, admit, or block
-  devices on a live network.
-- **Synthetic data.** All results come from generated data and lab models. They do not predict how a real network behaves.
-- **No compliance claim.** Alignment with 3GPP, GSMA, ETSI, NIST, or ISO/IEC standards is a design aim, not a certification.
-- **AI assistance.** Some content was generated with AI assistance.
-- **Independent work.** All opinions are the author's own. This proposal does not represent the position of any operator, vendor, or standards
-  body, and naming one does not imply its endorsement.
-- **Third-party material.** The reference documents and product names belong to their owners.
-- **No warranty.** The software is provided as is, under the terms of the [GPL v3 license](LICENSE).
-- **Authorized testing only.** Use the attack simulation and security tools only on systems that you own or may test.
+Please read this before you use the code, the design, or the results.
+
+**Intended use.** This repository is for research and education. It is not a production security product, and it has had no independent
+security review. Do not use it to protect, admit, block, or quarantine devices on a live network, or where a failure could affect
+emergency services or people's safety.
+
+**Results.** All measurements come from generated data and lab models. They do not predict how a real network, radio link, or device
+behaves. Test every design idea in your own environment before you rely on it.
+
+**AI output.** Scores and recommendations from the agents and models can be wrong. A qualified person must review them before anyone
+acts on them.
+
+**Standards.** Alignment with 3GPP, GSMA, ETSI, NIST, or ISO/IEC documents is a design aim. It is not a certification or a claim of
+compliance. The 6G material follows proposals that may change. If this repository and a published standard differ, follow the standard.
+
+**Lawful use.** The attack simulation works on synthetic packets only. Test real systems only if you own them or have written
+permission, and follow the laws that apply to telecom security and personal data where you are.
+
+**Opinions and affiliation.** All opinions are the author's own. They do not represent an employer, operator, vendor, or standards
+body. Naming an organization or product does not mean that it endorses this work. Trademarks belong to their owners.
+
+**AI assistance.** Some content was generated with AI assistance and may contain mistakes. Please report any that you find.
+
+**No warranty.** The work is provided "as is", without warranty of any kind. To the extent that the law allows, the author is not liable
+for damage that results from using it. Sections 15 to 17 of the [license](LICENSE) contain the full terms.
+
+## Author and License
+
+Copyright © 2026 Rajib Dash
+
+**Author:** Rajib Dash created and maintains this project. Contributors keep the copyright in their own contributions.
+
+**License:** the code and documentation are licensed under the [GNU General Public License, version 3 only](LICENSE)
+(`GPL-3.0-only`).
+
+| You may | If you share it, you must |
+| --- | --- |
+| Use it for any purpose, including commercial use | Keep the copyright and license notices |
+| Study and change it | State what you changed, and when |
+| Share the original or your own version | Pass it on under the same license, with the source code |
+
+This table is a summary. The [license text](LICENSE) is what counts.
+
+**Exceptions**
+
+- The PDF files in [`references/`](references/README.md) are third-party publications. They belong to their authors and publishers, and
+  this license does not cover them.
+- The [socket filter](bpf/ps_domain_filter.bpf.c) may also be used under `GPL-2.0-only`, the license of the Linux kernel.
+
+**To credit this work,** use:
+
+> Rajib Dash, *Security Hub Framework Design for 5G Core Networks*, 2026.
+> <https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN>

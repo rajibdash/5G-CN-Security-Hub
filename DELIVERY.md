@@ -17,7 +17,7 @@ See `docs/guides/ai-agents.md` for the integration and safety boundaries.
 - `CHANGELOG.md`: changes in each version, including moved files.
 - `BUILD_INFO.json`: package version and source commit.
 - `SECURITY.md`: how to report a vulnerability.
-- `LICENSE`: project license; `SHA256SUMS`: checksums of the other files.
+- `LICENSE`: GNU GPL version 3, copyright © 2026 Rajib Dash; `SHA256SUMS`: checksums of the other files.
 
 Third-party reference PDFs are not included. Links to `references/` in the
 documentation therefore do not resolve within the ZIP; consult the
