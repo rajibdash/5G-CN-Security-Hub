@@ -155,17 +155,23 @@ Before going into domain-specific rules, a cybersecurity architect should design
 
 ### Install a Released Version
 
-Each version is published on the [releases page](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/releases) as a Python wheel, a source archive, and a complete delivery
+Each version is published on [PyPI](https://pypi.org/project/security-hub-ai/), and on the [releases page](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/releases) as a Python wheel, a source archive, and a complete delivery
 ZIP. Python 3.10 or later is required.
 
 ```sh
-python -m pip install https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/releases/download/v0.2.1/security_hub_ai-0.2.1-py3-none-any.whl
+python -m pip install security-hub-ai
+```
+
+To install this version from GitHub instead:
+
+```sh
+python -m pip install https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/releases/download/v0.2.2/security_hub_ai-0.2.2-py3-none-any.whl
 ```
 
 To use a container instead:
 
 ```sh
-docker run --rm --network none ghcr.io/rajibdash/security-hub:0.2.1
+docker run --rm --network none ghcr.io/rajibdash/security-hub:0.2.2
 ```
 
 The [deployment guide](docs/guides/deployment.md) covers installation from the delivery ZIP, checks, upgrades, and removal.

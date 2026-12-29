@@ -74,7 +74,7 @@ for every change.
    `docs/guides/deployment.md`.
 2. Give the version a dated section in `CHANGELOG.md`, and merge to `main`.
 3. Tag that commit and push the tag, for example
-   `git tag -a v0.2.1 -m "Version 0.2.1"` and `git push origin v0.2.1`.
+   `git tag -a v0.2.2 -m "Version 0.2.2"` and `git push origin v0.2.2`.
 
 The release workflow then tests and builds that commit. It stops if the tag, the
 package version, and the changelog do not agree. It publishes the packages on the
