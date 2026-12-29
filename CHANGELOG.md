@@ -4,6 +4,7 @@
 
 ### Changed
 
+- The poster image shows ground and satellite access, and how a device loses access again.
 - The repository is now called `5G-CN-Security-Hub`. GitHub redirects the old address. The package and container names stay the same.
 
 ### Added
