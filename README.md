@@ -249,7 +249,7 @@ measurements.
 | Position with a single geostationary satellite | Cannot be checked, so the default is to refuse | L16, Q12 |
 | Jamming of the satellite or of GNSS | A few milliwatts nearby are enough. The Hub cannot detect it; access ends when the device loses the Hub. | [Design, section 11](docs/design/ntn-security.md#11-simulation-results) |
 | False orbit data broadcast to devices (SIB19) | 3GPP does not sign system information, so a false cell can mislead the device | [Design, section 12](docs/design/ntn-security.md#12-further-challenges) |
-| Many handovers at the same moment | The cost of many path reports at once is not measured | I6 |
+| Many handovers at the same moment | 1,000 path reports, 8 at a time, took 3.2 s on one computer, all judged correctly. Reports from a real network, over many hosts, are not measured. | I6 |
 | Satellite links behind a ground cell, and platforms on aircraft or balloons | Not recognized or not supported | [Design, section 10](docs/design/ntn-security.md#10-limits-and-open-questions) |
 
 ### Simulations
@@ -270,11 +270,11 @@ No Hub means no new access, and existing access ends by itself. The [outage desi
 
 | Event | What happens | Measured on one computer |
 | --- | --- | --- |
-| Hub killed or frozen | The device's filter locks | 0.9 s or 5.0 s at most |
-| The same, for a device that ignores its filter | A slice watchdog on another host withdraws the slice | 16.0 s at most; without it, still open after 25 s |
-| Hub restarts with 1,000 cleared devices | All return to quarantine; a blocked device stays blocked even if the stored states were replaced | All devices back 13.0 s after the new Hub started |
+| Hub killed or frozen | The device's filter locks | Within 1 s if killed, 5 s if frozen |
+| The same, for a device that ignores its filter | A slice watchdog on another host withdraws the slice | Within 16 s; without it, still open after 25 s |
+| Hub restarts with 1,000 cleared devices | All return to quarantine; a blocked device stays blocked even if the stored states were replaced | All devices back 13.3 s after the new Hub started |
 | Another server poses as the Hub | The client refuses a certificate without the role `hub` | Tested |
-| 64 clients for 32 places | 3,477 requests failed and were sent again | 0 wrong decisions out of 2,000 |
+| 64 clients for 32 places | 2,788 requests failed and were sent again | 0 wrong decisions out of 2,000 |
 
 ## Defense in Depth
 
@@ -408,6 +408,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── build_pdf.py                                            # Builds the PDF edition
 │   ├── generate_telemetry.py                                   # Recreates the example telemetry
 │   ├── measure_crypto.py                                       # Measures the cost of the algorithms
+│   ├── measure_endurance.py                                    # Many path reports at once, a silent watchdog, and a long run
 │   ├── measure_hub.py                                          # Load, overload, cut-off time, and takeover of the lab Hub
 │   ├── measure_ntn.py                                          # Attacks the satellite position check
 │   ├── measure_outage.py                                       # What ends, and when, while the Hub is down

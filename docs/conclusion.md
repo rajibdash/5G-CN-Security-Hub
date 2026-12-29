@@ -42,7 +42,7 @@ The satellite demonstration shows which handovers between ground and satellite n
 
 Three independent tools support these rules. SGP4 confirms the orbit calculation within 30 m, ProVerif confirms which handover keys an attacker in orbit learns, and ns-3 shows that a satellite cell is about 35 dB easier to jam than a ground cell. Jamming cannot be prevented, so the Hub has to fail closed.
 
-When the Hub itself is down, access still ends: the device's filter locks within 5 seconds, and a watchdog outside the Hub withdraws the slice within about 15 seconds. Under twice the load that the Hub accepts, no check was skipped. All of this was measured on one computer with a lab model of the core.
+When the Hub itself is down, access still ends: the device's filter locks within 5 seconds, and a watchdog outside the Hub withdraws the slice within about 16 seconds. Under twice the load that the Hub accepts, no check was skipped. All of this was measured on one computer with a lab model of the core.
 
 ## Limits of this work
 

@@ -465,6 +465,10 @@ class RemoteSlices:
     A refusal from a watchdog that did answer causes no pause. Renewals are always
     tried. A withdrawal that fails is safe: the Hub no longer renews the device, so its
     slice ends with the lease.
+
+    The Hub holds all device states while it asks for a slice, but not during a renewal
+    or withdrawal. After a missing answer, only those two find out whether the watchdog
+    is back. A silent watchdog can thus hold up the other devices once, not repeatedly.
     """
 
     def __init__(
@@ -472,10 +476,13 @@ class RemoteSlices:
     ) -> None:
         self._client, self._clock = client, clock
         self._paused_until = float("-inf")
+        self._silent = False  # Whether the last request got no answer
 
     def authorize(self, device_id: str, s_nssai: str) -> None:
         """Ask for a slice."""
         self._refuse_while_paused()
+        if self._silent:
+            raise OSError("the slice watchdog has not answered again yet")
         self._ask("/v1/authorize", {"device_id": device_id, "slice": s_nssai})
 
     def revoke(self, device_id: str) -> None:
@@ -516,16 +523,78 @@ class RemoteSlices:
     def _ask(self, path: str, body: dict[str, object]) -> dict[str, object]:
         """Send one request, and pause the changes if no answer came."""
         try:
-            return self._client.post(path, body)
-        except ValueError as error:
-            raise OSError(f"the slice watchdog refused: {error}") from error
+            answer = self._client.post(path, body)
+        except (PermissionError, ValueError) as error:
+            self._answered()
+            raise Refused(f"the slice watchdog refused: {error}") from error
         except Refused:
+            self._answered()
             raise
         except OSError:
-            self._paused_until = self._clock() + _PAUSE_S
+            self._silent, self._paused_until = True, self._clock() + _PAUSE_S
             raise
+        self._answered()
+        return answer
+
+    def _answered(self) -> None:
+        """Allow changes again: the watchdog is there, even if it refused."""
+        self._silent, self._paused_until = False, float("-inf")
 
     def _refuse_while_paused(self) -> None:
         """Fail at once shortly after the watchdog did not answer."""
         if self._clock() < self._paused_until:
             raise OSError("the slice watchdog did not answer a moment ago")
+
+
+class SeveralWatchdogs:
+    """Slice watchdogs on different hosts, so that one of them may fail with the Hub.
+
+    Each one keeps its own leases and withdraws a slice by itself. They do not talk to
+    each other. The Hub renews every device with all of them, and goes on while at least
+    one answers. A change that any of them refuses has failed.
+
+    The strictest one counts. A watchdog that lost only the Hub ends its slices although
+    the others go on. When it is back, it reports the devices that it does not know or
+    has ended, and these have to be cleared again.
+    """
+
+    def __init__(self, watchdogs: Collection[SliceControl]) -> None:
+        if not watchdogs:
+            raise ValueError("at least one watchdog is needed")
+        self._watchdogs = tuple(watchdogs)
+
+    def authorize(self, device_id: str, s_nssai: str) -> None:
+        """Ask every watchdog for a slice."""
+        self._ask(lambda watchdog: watchdog.authorize(device_id, s_nssai))
+
+    def revoke(self, device_id: str) -> None:
+        """Withdraw the slices of a device through every watchdog."""
+        self._ask(lambda watchdog: watchdog.revoke(device_id))
+
+    def revoke_all(self, device_ids: Collection[str]) -> set[str]:
+        """Withdraw many devices. Return those that every answer confirmed."""
+        answers = self._ask(lambda watchdog: set(watchdog.revoke_all(device_ids)))
+        return set.intersection(*answers)
+
+    def renew(self, device_ids: Collection[str]) -> set[str]:
+        """Renew many devices. Return those whose slice has ended at any watchdog."""
+        answers = self._ask(lambda watchdog: set(watchdog.renew(device_ids)))
+        return set.union(*answers)
+
+    def _ask(self, request: Callable[[SliceControl], _Result]) -> list[_Result]:
+        """Ask all of them, and only then report a refusal or that none answered."""
+        answers: list[_Result] = []
+        refusal: OSError | None = None
+        silence: OSError = OSError("no slice watchdog answered")
+        for watchdog in self._watchdogs:
+            try:
+                answers.append(request(watchdog))
+            except Refused as error:
+                refusal = error
+            except OSError as error:
+                silence = error
+        if refusal:
+            raise refusal
+        if not answers:
+            raise silence
+        return answers

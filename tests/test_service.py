@@ -93,7 +93,10 @@ class RecordingFilter(SocketFilter):
         super().__init__("/maps")
         self.states: list[bool] = []
 
-    def set_cleared(self, cleared: bool) -> None:
+    def withdraw_all(self) -> None:
+        """Do nothing: no agent has a cgroup here."""
+
+    def set_cleared(self, cleared: bool, age_s: float = 0.0) -> None:
         """Remember the state."""
         self.states.append(cleared)
 
@@ -226,6 +229,7 @@ class ServiceTests(unittest.TestCase):
         self.assertTrue(gateway.device_cleared("agents") is False)  # Not cleared yet
         self.assertEqual(ask("plain", "/v1/state", {}), {
             "device_id": "plain", "state": "production", "agents_allowed": False,
+            "agents": [],
         })
         # Cleared above the higher limit, an agent device loses it when trust drops
         assess("agents", 0.97)
@@ -239,6 +243,72 @@ class ServiceTests(unittest.TestCase):
                     GovernanceAgent({"lab"}, {"ps_domain.connect"}), self.audit,
                     agent_devices=wrong,
                 )
+
+    def test_a_device_learns_that_a_grant_was_revoked(self) -> None:
+        self.client().post("/v1/admit", {})
+        self.clear()
+        remote = HubGateway(self.client())
+        self.assertEqual(remote.cleared_agents("d"), frozenset())
+        request = self.connection()
+        self.client().post("/v1/connect", request)
+        self.assertEqual(remote.cleared_agents("d"), {"a"})
+        self.gateway._grants.revoke(request["grant"])
+        self.assertEqual(remote.cleared_agents("d"), frozenset())
+        self.assertIsNone(remote.cleared_agents("e"))  # Another device's state
+        good = {"device_id": "d", "state": "production", "agents_allowed": True, "agents": []}
+        for wrong in list[Any]([
+            {"agents": "a"}, {"agents": [1]}, {"agents": None}, {"agents_allowed": 0},
+            {"state": "quarantined"}, {"more": 1},
+        ]):
+            with self.subTest(wrong=wrong), patch.object(
+                HubClient, "post", return_value={**good, **wrong}
+            ):
+                self.assertIsNone(remote.cleared_agents("d"))
+                self.assertFalse(remote.device_cleared("d"))
+
+    def test_a_state_answer_does_not_wait_for_a_withdrawal(self) -> None:
+        self.client().post("/v1/admit", {})
+        with patch.object(
+            self.service._devices, "hold", wraps=self.service._devices.hold
+        ) as hold:
+            self.client().post("/v1/state", {})
+            self.assertEqual(hold.call_args_list[0].kwargs, {"send": False})
+            hold.reset_mock()
+            self.client().post("/v1/nonce", {})
+            self.assertEqual(hold.call_args_list[0].kwargs, {"send": True})
+
+    def test_the_lists_change_while_the_hub_runs(self) -> None:
+        self.client().post("/v1/admit", {})
+
+        def state() -> str:
+            return self.client().post("/v1/state", {})["state"]
+
+        slices = {"d": ["ps"], "new": ["ps"]}
+        self.clear()
+        self.service.enroll(slices, None)
+        self.assertEqual(state(), "production")  # Nothing changed for this device
+        for change in (
+            ({"d": ["ps", "more"]}, None),  # Other slices
+            (slices, None),
+            (slices, []),  # No agents any more
+            (slices, ["d"]),  # Agents again
+        ):
+            with self.subTest(change=change):
+                if state() != "production":
+                    self.clear()
+                self.service.enroll(*change)
+                self.assertEqual(state(), "quarantined")
+        self.clear()
+        for wrong in list[Any]([({"d": "ps"}, None), (slices, "d"), ({"": ["ps"]}, None)]):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                self.service.enroll(*wrong)
+        self.assertEqual(state(), "production")  # A wrong list changes nothing
+        self.assertIn("nonce", self.client("new").post("/v1/admit", {}))
+        self.service.enroll({"new": ["ps"]}, None)  # d is removed
+        self.assertEqual(state(), "quarantined")
+        with self.assertRaisesRegex(ValueError, "not enrolled"):
+            self.assess()
+        self.assertIn("enrollment_changed", (self.folder / "audit.jsonl").read_text())
 
     def test_a_grant_without_a_deadline_sends_the_device_back(self) -> None:
         self.client().post("/v1/admit", {})
@@ -460,7 +530,10 @@ class ServiceTests(unittest.TestCase):
         times: list[tuple[float, bool]] = []
 
         class Filter(SocketFilter):
-            def set_cleared(self, cleared):
+            def withdraw_all(self):
+                pass
+
+            def set_cleared(self, cleared, age_s=0.0):
                 times.append((time.monotonic(), cleared))
 
         def wait_for(cleared) -> float:

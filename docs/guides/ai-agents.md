@@ -68,7 +68,7 @@ Run `python examples/run_hub_demo.py`. It needs no extra packages and shows how 
 4. The gateway in front of the PS domain checks the device state and the grant again, because a compromised device could skip its own checks.
 5. When the device loses trust, its agents lose access at the next connection attempt.
 
-This demo models the decisions only and opens no sockets. The kernel side is a separate [eBPF filter](../../bpf/ps_domain_filter.bpf.c), which blocks agents until the device is cleared and stops connections that are already open. `BootstrapAgent` controls it through `bpftool`. Its `run` method asks the Hub every second and renews the filter. Without a renewal, the filter locks by itself after five seconds.
+This demo models the decisions only and opens no sockets. The kernel side is a separate [eBPF filter](../../bpf/ps_domain_filter.bpf.c), which blocks an agent until the device is cleared and the network has allowed a connection of that agent. It stops connections that are already open when the clearance or the agent's grant ends. `BootstrapAgent` controls it through `bpftool`. Its `run` method asks the Hub every second and renews the filter. Without a renewal, the filter locks by itself after five seconds.
 
 To test the filter, use a Linux computer with cgroup v2, `clang`, `bpftool`, and the `libbpf` headers. The test needs root and removes everything it adds:
 
@@ -132,7 +132,7 @@ This map covers the current components. The [status tracker](../status.md) lists
 | `GovernanceAgent` | Enforce a deterministic allowlist over verified identity, issuer, capability, and target inputs. |
 | `AccessPathMonitor` | Check how a device is connected after a handover between ground and satellite networks. |
 | `GrantAuthority` | Issue, narrow, verify, and revoke short-lived agent grants. |
-| `BootstrapAgent` | Keep other on-device agents locked until the device is cleared. |
+| `BootstrapAgent` | Keep other on-device agents locked until the device is cleared and the network has allowed their connection. |
 | `PsDomainGateway` | Decide again, on the network side, whether an on-device agent may reach the PS domain. |
 | `AccessPolicy`, `QuarantineController` | Decide whether a device is allowed, held, or refused, and track its state. |
 | `AttestationPolicy` | Verify that a signed attestation result is for this device, request, and software. |

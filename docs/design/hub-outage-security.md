@@ -2,7 +2,7 @@
 
 The Security Hub decides who may use the PS domain. This document describes what happens while it is down, frozen, or overloaded, which threats exist in that time, how fast access ends, and how fast devices get it back. Every number was measured on one computer with a lab model of the core.
 
-**What exists:** a [slice watchdog](../../src/security_hub/hub/slices.py) on another host, checks at restart in the [quarantine controller](../../src/security_hub/hub/quarantine.py), a role check in the [Hub client](../../src/security_hub/hub/service.py), tests, and two measuring scripts: [measure_outage.py](../../scripts/measure_outage.py) and [measure_hub.py](../../scripts/measure_hub.py).
+**What exists:** a [slice watchdog](../../src/security_hub/hub/slices.py) on another host, checks at restart in the [quarantine controller](../../src/security_hub/hub/quarantine.py), a role check in the [Hub client](../../src/security_hub/hub/service.py), tests, and three measuring scripts: [measure_outage.py](../../scripts/measure_outage.py), [measure_hub.py](../../scripts/measure_hub.py), and [measure_endurance.py](../../scripts/measure_endurance.py).
 
 ## 1. Short answer
 
@@ -11,7 +11,7 @@ The Security Hub decides who may use the PS domain. This document describes what
 - **Before this work, the slice stayed open.** In the same measurement with a lease that never ends, as without a watchdog, the slice of a killed Hub's device was still open after 25 seconds, and it would have stayed open until the Hub returned.
 - **A restart cannot undo a block.** The audit log, protected by a key, decides, even if the stored device states were replaced with older ones.
 - **No other server of the same authority can pose as the Hub.** A client accepts only a server whose certificate states the role `hub`.
-- **Overload does not skip a check.** With twice as many clients as the Hub accepts, 3,477 requests failed and were sent again, and none of 2,000 decisions was wrong.
+- **Overload does not skip a check.** With twice as many clients as the Hub accepts, 2,788 requests failed and were sent again, and none of 2,000 decisions was wrong.
 
 ## 2. Timeline
 
@@ -52,7 +52,8 @@ sequenceDiagram
 | The Hub is frozen, not stopped | It keeps the lock, so a standby cannot take over | Nothing in the Hub. A supervisor has to kill it. Access ends all the same. | Measured |
 | The watchdog or the core is slow | The Hub waits and stops renewing | The watchdog answers within about one second. One slow device does not hold up others. | Tested |
 | The wall clock is changed | Leases end too early or too late | Every lease uses a monotonic clock on one host | By design |
-| The Hub and the watchdog fail together | No one withdraws the slice | Nothing. The filter on the device still locks. | Open (L17) |
+| The Hub and one watchdog fail together | No one withdraws the slice | A second watchdog on another host. Without one, only the filter on the device locks. | Tested; open if all fail (L17) |
+| A watchdog falls silent while the Hub runs | Requests to it hold up every device | Renewals and withdrawals are sent while the device states are unlocked. Only one new clearance can wait for the watchdog; later ones are refused at once. | Tested and measured |
 | Many restarts of the watchdog | Each one grants every known device one more lease | Nothing | Open (L17) |
 
 ## 4. How fast access ends
@@ -61,11 +62,11 @@ Measured with `python scripts/measure_outage.py`, five times each; the runs of a
 
 | Hub | Filter locked, median and longest | Slice withdrawn, median and longest |
 | --- | --- | --- |
-| Killed: connections are refused | 0.4 s, 0.9 s | 13.9 s, 16.0 s |
-| Frozen: connections hang | 4.5 s, 5.0 s | 13.8 s, 15.9 s |
+| Killed: connections are refused | 0.3 s, 0.4 s | 13.4 s, 15.3 s |
+| Frozen: connections hang | 4.6 s, 4.6 s | 13.3 s, 15.4 s |
 | Killed, with a lease that never ends (as without the watchdog) | | still open after 25 s |
 
-With 1,000 cleared devices and a core that needs 20 ms to withdraw one slice, the watchdog withdrew every slice within 16.1 seconds, because it withdraws up to 16 at a time.
+With 1,000 cleared devices and a core that needs 20 ms to withdraw one slice, the watchdog withdrew every slice within 17.0 seconds, because it withdraws up to 16 at a time.
 
 **The rules for the limits:**
 
@@ -79,8 +80,8 @@ The first Hub cleared 1,000 devices and was then killed.
 
 | Return of the Hub | All slices withdrawn | Hub ready | First device back | All devices back |
 | --- | --- | --- | --- | --- |
-| Restart after all slices were withdrawn | 16.1 s after the kill | 1.8 s after its start | 2.3 s | 13.0 s |
-| Standby on the same host, counted from the kill | 3.2 s | 1.4 s | 3.2 s | 14.1 s |
+| Restart after all slices were withdrawn | 17.0 s after the kill | 1.9 s after its start | 2.2 s | 13.3 s |
+| Standby on the same host, counted from the kill | 3.2 s | 1.5 s | 3.3 s | 14.1 s |
 
 Every device has to show fresh evidence, so the time to bring all devices back grows with their number. Before withdrawals went in batches, an earlier version took 42 and 53 seconds in the same run; that version is no longer in the repository.
 
@@ -98,7 +99,7 @@ Measured with `python scripts/measure_hub.py`: 1,000 devices and 64 clients at t
 | High risk | 0 | 400 | 0 |
 | Grant for another agent | 0 | 400 | 0 |
 
-3,477 requests failed, because the Hub was full or answered too late. Each was sent again, and none led to access. A dropped connection never counts as a decision.
+2,788 requests failed, because the Hub was full or answered too late. Each was sent again, and none led to access. A dropped connection never counts as a decision.
 
 A [test](../../tests/test_service.py) does the same with nine kinds of device, four places, about 90 clients, and the maintenance running all the time. It checks:
 
@@ -108,16 +109,57 @@ A [test](../../tests/test_service.py) does the same with nine kinds of device, f
 
 During development, mutation testing changed each condition in the policy and the PS-domain checks, one at a time, and the full test suite noticed all 26 changes. The tool and its record are not in the repository, so this result cannot be repeated from it.
 
+### Many path reports at once
+
+When a low satellite takes over a cell, all its devices change at the same moment. Measured with `python scripts/measure_endurance.py`: 1,000 cleared devices, 8 reports at a time, and every tenth report without integrity protection.
+
+| Request | Median | 99 of 100 below | Longest |
+| --- | --- | --- | --- |
+| Path report | 14 ms | 24 ms | 1,017 ms |
+| State of a device, asked meanwhile | 11 ms | 23 ms | 23 ms |
+
+All 1,000 reports took 3.2 seconds. Exactly the 100 devices with an unsafe path lost their clearance.
+
+### A silent watchdog
+
+The watchdog stopped answering for 20 seconds while the Hub went on. The client's timeout was 2 seconds. The table shows how long an uninvolved device waited for its state.
+
+| Meanwhile | 0.2.3: waits above 0.5 s | Now: waits above 0.5 s | Now: longest |
+| --- | --- | --- | --- |
+| Devices lose trust, so slices must be withdrawn | 1 | 0 | 0.1 s |
+| New devices ask for a slice as well | 3 | 1 | 2.0 s |
+
+### A long run
+
+In 10 minutes, 1,000 devices were cleared, blocked, and released 64,017 times in total. No request failed. The Hub's memory stayed at or below 26 MB with about 50 open files, and the median request took 13 to 15 ms from beginning to end. To repeat it, add `--only long --minutes 10`.
+
+**The audit log sets the time of a restart.** A new Hub needed 10.5 seconds to check the 193,051 records of that run. Archive the log regularly, or a standby takes that much longer to take over.
+
 ## 7. How the watchdog fits 3GPP
 
 TS 23.502 clause 4.2.9 lets the AAA server, here the Hub, revoke a slice (clause 4.2.9.4). The same clause allows an AAA proxy between the NSSAAF and the AAA server. It has no rule for an AAA server that stops answering: an authorized slice then simply stays authorized.
 
 The watchdog therefore sits in the position of the AAA proxy, on a host that the Hub does not control. It uses the normal revocation procedure, so the core needs no change. A real core does not know such a lease, and no 3GPP document describes one.
 
-## 8. What stays open
+## 8. Several watchdogs
+
+`SeveralWatchdogs` lets the Hub use slice watchdogs on different hosts at the same time. They do not talk to each other, and each one keeps its own leases.
+
+| Situation | What happens |
+| --- | --- |
+| The Hub fails, with one of the watchdogs | Each remaining watchdog withdraws every slice when its lease ends |
+| One watchdog does not answer | The Hub goes on while at least one answers |
+| One watchdog refuses a change | The change has failed, whatever the others say |
+| No watchdog answers | No new clearance |
+| One watchdog loses only the Hub | It ends all its leases and withdraws the slices, although the others still renew them. This is the strict choice: a watchdog cannot know whether the Hub or only its own connection failed. |
+| That watchdog comes back | It reports the devices that it does not know or has ended, and these need a new clearance |
+
+More watchdogs therefore make it less likely that a slice stays open, and more likely that a network fault ends access that was allowed.
+
+## 9. What stays open
 
 - **Which access continues during an outage** (Q5). The lab refuses everything, which does not suit emergency calls.
 - **Hubs on several hosts** (N1). A standby works on the same host only.
-- **The watchdog's own failure** (L17). It needs a standby of its own, and its restarts should not renew leases.
+- **The failure of every watchdog** (L17). A [second watchdog](#8-several-watchdogs) covers the failure of one. A restart of a watchdog still gives its known devices one more lease.
 - **A real core** (L14). All slices are withdrawn in the lab model `LabCore`.
-- **Longer runs and several computers** (I6).
+- **Runs over days, and several computers** (I6). The longest run so far took 10 minutes on one computer.

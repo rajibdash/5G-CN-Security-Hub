@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, cast
 from unittest import TestCase, skipUnless
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 try:
     import resource
@@ -44,6 +44,7 @@ from security_hub.hub import (
     PsDomainGateway,
     QuarantineController,
     RemoteSlices,
+    SeveralWatchdogs,
     RemoteWitness,
     SliceWatchdog,
     agent_subject,
@@ -580,6 +581,76 @@ class SliceTests(HubTestCase):
         self.hub.withdraw([], "")
         self.assertEqual(self.hub.unconfirmed_withdrawals, frozenset())
 
+    def test_a_slow_withdrawal_does_not_hold_up_other_devices(self) -> None:
+        for name in ("a", "b", "c"):
+            self.core.register(name)
+            self.hub.admit(name)
+        self.clear("a")
+        self.clear("b")
+        started, release = threading.Event(), threading.Event()
+        revoke, sent = self.core.revoke, []
+
+        def slow(name: str) -> None:
+            sent.append(name)
+            started.set()
+            if name == "a":
+                release.wait(10)
+            revoke(name)
+
+        with patch.object(self.core, "revoke", side_effect=slow):
+            first = threading.Thread(target=self.hub.withdraw, args=(["a"], "test"))
+            first.start()
+            self.assertTrue(started.wait(5))
+            start = time.monotonic()
+            self.clear("c")  # Another device is cleared meanwhile
+            self.hub.withdraw(["b"], "test")  # Left to the thread that is sending
+            self.assertEqual(self.hub.unconfirmed_withdrawals, {"a", "b"})
+            # The same device cannot be cleared before the core has confirmed
+            with self.assertRaisesRegex(OSError, "not confirmed"):
+                self.clear("a")
+            self.assertLess(time.monotonic() - start, 1)
+            release.set()
+            first.join(5)
+        self.assertEqual(sent, ["a", "b"])
+        self.assertEqual(self.hub.unconfirmed_withdrawals, frozenset())
+        self.assertIs(self.hub.state("c"), DeviceState.PRODUCTION)
+        self.assertEqual(self.core.allowed("b"), {"quarantine"})
+
+    def test_withdrawals_are_sent_once_at_the_outermost_end(self) -> None:
+        self.hub.admit("d")
+        self.clear()
+        with patch.object(self.core, "revoke_all", wraps=self.core.revoke_all) as sent:
+            with self.hub.hold():
+                self.hub.withdraw(["d"], "test")
+                with self.hub.hold():
+                    pass
+                sent.assert_not_called()
+            sent.assert_called_once_with(["d"])
+            self.hub.withdraw([], "test")
+            sent.assert_called_once()  # Nothing to send
+        # An answer that must be quick leaves them to the next call
+        self.hub.submit_evidence("d", self.hub.next_nonce("d"), GOOD)
+        with self.hub.hold(send=False):
+            self.hub.withdraw(["d"], "test")
+        self.assertEqual(self.hub.unconfirmed_withdrawals, {"d"})
+        with self.hub.hold():
+            pass
+        self.assertEqual(self.hub.unconfirmed_withdrawals, frozenset())
+        # Without a slice control there is nothing to confirm
+        hub = QuarantineController(AccessPolicy(), self.audit)
+        hub.admit("d")
+        hub.block("d", "operator")
+        self.assertEqual(hub.unconfirmed_withdrawals, frozenset())
+
+    def test_a_slice_is_withdrawn_although_the_record_fails(self) -> None:
+        self.hub.admit("d")
+        self.clear()
+        with patch.object(self.audit, "append", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                self.hub.withdraw(["d"], "test")
+        self.assertEqual(self.core.allowed("d"), {"quarantine"})
+        self.assertEqual(self.hub.unconfirmed_withdrawals, frozenset())
+
     def test_an_old_renewal_answer_does_not_end_a_new_clearance(self) -> None:
         self.hub.admit("d")
         self.clear()
@@ -901,6 +972,36 @@ class WatchdogTests(HubTestCase):
         self.assertIn("ps", self.core.allowed("d"))  # Not withdrawn yet, but ending
         self.watchdog.maintain()
         self.assertNotIn("ps", self.core.allowed("d"))
+
+    def test_a_silent_watchdog_is_not_asked_for_a_slice(self) -> None:
+        """The Hub holds every device while it asks, so only other requests try again."""
+        self.answers = False
+        with self.assertRaisesRegex(OSError, "no answer"):
+            self.slices.authorize("d", "ps")
+        self.now += 6  # The pause is over
+        sent = len(self.sizes)
+        with self.assertRaisesRegex(OSError, "not answered again"):
+            self.slices.authorize("d", "ps")
+        self.assertEqual(len(self.sizes), sent)
+        for again in (
+            lambda: self.slices.renew(["d"]), lambda: self.slices.revoke_all(["d"]),
+            lambda: self.slices.revoke("d"),
+        ):
+            self.answers = True
+            again()
+            self.slices.authorize("d", "ps")
+            self.answers = False
+            with self.assertRaises(OSError):
+                again()
+            self.now += 6
+            with self.assertRaisesRegex(OSError, "not answered again"):
+                self.slices.authorize("d", "ps")
+        # A refusal is an answer too
+        self.answers = True
+        with patch.object(self.core, "revoke", side_effect=OSError("busy")):
+            with self.assertRaises(Refused):
+                self.slices.revoke("d")
+        self.slices.authorize("d", "ps")
 
     def test_a_withdrawal_during_an_expiry_pass(self) -> None:
         """The Hub withdraws d after its expiry, while the pass still waits for e."""
@@ -1291,6 +1392,113 @@ class AuditTests(HubTestCase):
             AuditLog(self.path, b"short")
 
 
+class SeveralWatchdogsTests(HubTestCase):
+    """Two watchdogs on different hosts, both in front of the same core."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.core = LabCore()
+        for name in ("d", "e"):
+            self.core.register(name)
+        self.up = [True, True]
+        self.watchdogs = [self.start(number) for number in range(2)]
+        self.both = SeveralWatchdogs([
+            RemoteSlices(self.link(number), clock=lambda: self.now) for number in range(2)
+        ])
+
+    def start(self, number: int) -> SliceWatchdog:
+        watchdog = SliceWatchdog(
+            self.core, self.path.with_name(f"slices-{number}.json"), clock=lambda: self.now
+        )
+        self.addCleanup(watchdog.close)
+        return watchdog
+
+    def link(self, number: int) -> Any:
+        """The client of one watchdog, which answers only while its host is up."""
+        test = self
+
+        class Link:
+            def post(self, path: str, body: Mapping[str, object]) -> dict[str, Any]:
+                if not test.up[number]:
+                    raise OSError("no answer")
+                status, answer = test.watchdogs[number].handle("hub-1", "hub", path, body)
+                if status != 200:
+                    raise {400: ValueError}.get(status, Refused)(answer["error"])
+                return answer
+
+        return Link()
+
+    def maintain(self) -> None:
+        for number, watchdog in enumerate(self.watchdogs):
+            if self.up[number]:
+                watchdog.maintain()
+
+    def test_the_hub_and_one_watchdog_fail_together(self) -> None:
+        self.both.authorize("d", "ps")
+        self.up[0] = False
+        self.now += 14
+        self.maintain()
+        self.assertIn("ps", self.core.allowed("d"))
+        self.now += 1
+        self.maintain()
+        self.assertEqual(self.core.allowed("d"), {"quarantine"})
+
+    def test_one_watchdog_is_enough_to_go_on(self) -> None:
+        self.both.authorize("d", "ps")
+        self.up[0] = False
+        for _ in range(4):
+            self.now += 10
+            self.assertEqual(self.both.renew(["d"]), set())
+            self.maintain()
+        self.both.authorize("e", "ps")
+        self.assertEqual(self.core.allowed("e"), {"quarantine", "ps"})
+        self.assertEqual(self.both.revoke_all(["d"]), {"d"})
+        self.assertEqual(self.core.allowed("d"), {"quarantine"})
+        # The first one starts again. It does not know e, which must be cleared again.
+        self.up[0] = True
+        self.watchdogs[0] = self.start(0)
+        self.assertEqual(self.both.renew(["e"]), {"e"})
+        self.both.revoke("e")
+        self.both.authorize("e", "ps")
+        self.assertEqual(self.both.renew(["e"]), set())
+        # It still had a lease for d, which nobody renews
+        self.now += 15
+        self.maintain()
+        self.assertEqual(self.watchdogs[0]._until, {})
+
+    def test_without_any_watchdog_nothing_is_allowed(self) -> None:
+        self.up = [False, False]
+        for change in (
+            lambda: self.both.authorize("d", "ps"), lambda: self.both.renew(["d"]),
+            lambda: self.both.revoke("d"), lambda: self.both.revoke_all(["d"]),
+        ):
+            with self.assertRaises(OSError):
+                change()
+        self.assertEqual(self.core.allowed("d"), {"quarantine"})
+        with self.assertRaises(ValueError):
+            SeveralWatchdogs([])
+
+    def test_a_refusal_by_one_watchdog_counts(self) -> None:
+        for error in (PermissionError("wrong role"), ValueError("no"), Refused("busy")):
+            client = Mock()
+            client.post.side_effect = error
+            both = SeveralWatchdogs([RemoteSlices(client), RemoteSlices(self.link(1))])
+            with self.subTest(error=error), self.assertRaises(Refused):
+                both.authorize("d", "ps")
+
+    def test_every_answer_must_confirm(self) -> None:
+        self.both.authorize("d", "ps")
+        busy = self.watchdogs[0]._take("d")
+        busy.acquire()  # A change of d is still under way at the first one
+        self.assertEqual(self.both.revoke_all(["d", "e"]), {"e"})
+        busy.release()
+        self.watchdogs[0]._drop("d")
+        self.assertEqual(self.both.revoke_all(["d"]), {"d"})
+        with patch.object(self.core, "authorize", side_effect=[OSError("busy"), None]):
+            with self.assertRaises(Refused):
+                self.both.authorize("d", "ps")
+
+
 # The eBPF filter itself is tested in a Linux kernel by bpf/test_filter.py.
 # TODO: N6 - Test the filter on a target device.
 class PsDomainTests(HubTestCase):
@@ -1436,7 +1644,10 @@ class PsDomainTests(HubTestCase):
         calls = []
 
         class Filter(SocketFilter):
-            def set_cleared(self, cleared):
+            def withdraw_all(self):
+                pass
+
+            def set_cleared(self, cleared, age_s=0.0):
                 calls.append(cleared)
 
             def approve(self, cgroup):
@@ -1452,14 +1663,264 @@ class PsDomainTests(HubTestCase):
         agent.sync()
         self.hub.recheck(replace(GOOD, trust_score=0.1))
         agent.sync()
-        with patch.object(self.gateway, "device_cleared", side_effect=OSError("down")):
+        with patch.object(self.gateway, "cleared_agents", side_effect=OSError("down")):
             with self.assertRaises(OSError):
                 agent.sync()
         self.assertEqual(calls, [False, True, False, False])
         calls.clear()
         for name, code in (("telemetry", self.CODE), ("telemetry", b"new"), ("x", self.CODE)):
             agent.start_agent(name, code, "g")
-        self.assertEqual(calls, ["approve g", "withdraw g", "withdraw g"])
+        self.assertEqual(calls, ["withdraw g"] * 3)  # Closed until a connection is allowed
+        self.assertEqual(agent._cgroups, {})  # Neither may ever be opened
+
+    def test_the_filter_follows_the_grant_of_each_agent(self) -> None:
+        opened: set[str] = set()
+        broken = False
+
+        class Filter(SocketFilter):
+            cleared = False
+
+            def withdraw_all(self):
+                pass
+
+            def set_cleared(self, cleared, age_s=0.0):
+                self.cleared = cleared
+
+            def approve(self, cgroup):
+                opened.add(str(cgroup))
+
+            def withdraw(self, cgroup):
+                if broken:
+                    raise OSError("bpftool failed")
+                opened.discard(str(cgroup))
+
+        digest = hashlib.sha256(self.CODE).hexdigest()
+        socket_filter = Filter("/maps")
+        agent = BootstrapAgent(
+            "d", {"telemetry": digest, "other": digest}, self.gateway, socket_filter
+        )
+        agent.start_agent("telemetry", self.CODE, "t")
+        agent.start_agent("other", self.CODE, "o")
+        self.clear()
+        self.assertTrue(agent.sync())
+        self.assertEqual(opened, set())  # Cleared, but no agent has shown a grant
+
+        def connect(name: str, grant: str, network: str = "enterprise-ps") -> str:
+            return agent.connect(name, self.CODE, grant, network).reason
+
+        first, other = self.grant(lifetime_s=100), self.grant("other", lifetime_s=50)
+        self.assertEqual(connect("telemetry", first, "internet"), "target_outside_principal_scope")
+        self.assertEqual(opened, set())
+        self.assertEqual(connect("telemetry", first), "policy_allow")
+        self.assertEqual(opened, {"t"})  # At once
+        connect("other", other)
+        agent.sync()
+        self.assertEqual(opened, {"t", "o"})
+        # A revoked grant closes the open connection of its agent, and of no other
+        self.grants.revoke(first)
+        agent.sync()
+        self.assertEqual(opened, {"o"})
+        self.assertEqual(connect("telemetry", first), "grant_not_valid")
+        agent.sync()
+        self.assertEqual(opened, {"o"})
+        # A grant that ends does the same. Unlike showing it again, that is no offence.
+        self.now = 50.0
+        agent.sync()
+        self.assertEqual(opened, set())
+        self.assertIs(self.hub.state("d"), DeviceState.PRODUCTION)
+        # A new grant in time keeps the connection open
+        connect("telemetry", self.grant(lifetime_s=10))
+        connect("telemetry", self.grant(lifetime_s=100))
+        self.now = 61.0
+        agent.sync()
+        self.assertEqual(opened, {"t"})
+        # The filter cannot tell networks apart: one lost grant ends all access
+        second = self.grant(targets=["n2"])
+        self.assertEqual(connect("telemetry", second, "n2"), "policy_allow")
+        self.grants.revoke(second)
+        self.assertEqual(self.gateway.cleared_agents("d"), frozenset())
+        # A new clearance does not bring back the connections of the old one
+        connect("telemetry", self.grant())
+        self.hub.withdraw(["d"], "test")
+        self.assertFalse(agent.sync())
+        nonce = self.hub.next_nonce("d")
+        self.hub.submit_evidence("d", nonce, replace(GOOD, device_id="d"))
+        self.assertTrue(agent.sync())
+        self.assertEqual(opened, set())
+        self.assertEqual(self.gateway.cleared_agents("d"), frozenset())  # And stays so
+        # If the filter cannot close one agent, it locks them all and tries again
+        third = self.grant()
+        connect("telemetry", third)
+        self.grants.revoke(third)
+        broken = True
+        with self.assertRaises(OSError):
+            agent.sync()
+        self.assertFalse(socket_filter.cleared)
+        broken = False
+        self.assertTrue(agent.sync())
+        self.assertEqual(opened, set())
+        # Restarting an agent closes its place until its next connection
+        connect("telemetry", self.grant())
+        agent.start_agent("telemetry", self.CODE, "t")
+        self.assertEqual(opened, set())
+        self.hub.recheck(replace(GOOD, trust_score=0.1))
+        self.assertIsNone(self.gateway.cleared_agents("d"))
+        self.assertIsNone(self.gateway.cleared_agents("unknown"))
+
+    def test_the_filter_changes_only_when_needed(self) -> None:
+        socket_filter = Mock()
+        approved = {"telemetry": hashlib.sha256(self.CODE).hexdigest()}
+        agents = [
+            BootstrapAgent("d", approved, self.gateway, item) for item in (socket_filter, None)
+        ]
+        self.clear()
+        grant = self.grant()
+        for agent in agents:  # Also without a filter
+            agent.sync()
+            refused = agent.start_agent("telemetry", b"changed", "c")
+            self.assertEqual(refused.outcome.value, "deny")
+            self.assertEqual(
+                agent.start_agent("telemetry", self.CODE, "c").reason, "agent_approved"
+            )
+            for _ in range(2):
+                decision = agent.connect("telemetry", self.CODE, grant, "enterprise-ps")
+                self.assertEqual(decision.reason, "policy_allow")
+                self.assertTrue(agent.sync())
+        socket_filter.approve.assert_called_once_with("c")
+
+    def test_a_failed_filter_change_is_not_forgotten(self) -> None:
+        approved = {"telemetry": hashlib.sha256(self.CODE).hexdigest()}
+        failing: set[str] = set()
+        flags = {"left over": 1}  # From an earlier bootstrap agent
+        leases: list[bool] = []
+
+        class Filter(SocketFilter):
+            def _write(self, action: str, cgroup, value: int) -> None:
+                if cgroup == "gone":
+                    raise FileNotFoundError(cgroup)
+                flags[cgroup] = value  # The change may have worked all the same
+                if action in failing:
+                    raise OSError("no answer in time")
+
+            def approve(self, cgroup):
+                self._write("approve", cgroup, 1)
+
+            def withdraw(self, cgroup):
+                if "withdraw" in failing:
+                    raise OSError("failed")
+                self._write("withdraw", cgroup, 0)
+
+            def withdraw_all(self):
+                if "withdraw_all" in failing:
+                    raise OSError("failed")
+                flags.clear()
+
+            def set_cleared(self, cleared, age_s=0.0):
+                leases.append(cleared)
+
+        agent = BootstrapAgent("d", approved, self.gateway, Filter("/maps"))
+
+        def fails(action: str) -> None:
+            """The filter locks for everyone while one change is not confirmed."""
+            failing.add(action)
+            with self.assertRaises(OSError):
+                agent.sync()
+            self.assertFalse(leases[-1])
+            failing.clear()
+
+        def connect(grant: str) -> None:
+            agent.connect("telemetry", self.CODE, grant, "enterprise-ps")
+
+        self.clear()
+        fails("withdraw_all")
+        self.assertTrue(agent.sync())
+        self.assertEqual(flags, {})
+        agent.start_agent("telemetry", self.CODE, "t")
+        # The filter was opened, but the answer got lost, and then the grant ends
+        grant = self.grant()
+        failing.add("approve")
+        with self.assertRaises(OSError):
+            connect(grant)
+        failing.clear()
+        self.assertEqual(flags["t"], 1)
+        self.grants.revoke(grant)
+        agent.sync()
+        self.assertEqual(flags["t"], 0)
+        # An agent comes back with other code while the filter cannot be changed
+        connect(self.grant())
+        self.assertEqual(flags["t"], 1)
+        failing.add("withdraw")
+        with self.assertRaises(OSError):
+            agent.start_agent("telemetry", b"changed", "t")
+        fails("withdraw")
+        self.assertTrue(agent.sync())
+        self.assertEqual(flags["t"], 0)
+        # An agent whose cgroup is gone does not lock out the others
+        agent.start_agent("telemetry", self.CODE, "t")
+        agent._cgroups["gone"] = "telemetry"
+        connect(self.grant())
+        self.assertTrue(agent.sync())
+        self.assertEqual((flags["t"], set(agent._cgroups)), (1, {"t"}))
+        with self.assertRaises(FileNotFoundError):
+            agent.start_agent("telemetry", self.CODE, "gone")
+        self.assertTrue(agent.sync())
+        self.assertEqual(set(agent._open), {"t"})
+
+    def test_connections_belong_to_one_clearance(self) -> None:
+        self.clear()
+        grant = self.grant()
+        self.assertEqual(self.reason(grant), "policy_allow")
+        self.assertEqual(self.gateway.cleared_agents("d"), {"telemetry"})
+        # Nobody asks between the loss of clearance and the next one
+        self.hub.withdraw(["d"], "test")
+        self.assertIsNone(self.hub.clearance("d"))
+        self.hub.submit_evidence("d", self.hub.next_nonce("d"), GOOD)
+        self.assertEqual(self.gateway.cleared_agents("d"), frozenset())
+        self.assertEqual(self.reason(grant), "policy_allow")
+        self.assertEqual(self.gateway.cleared_agents("d"), {"telemetry"})
+
+    def test_a_late_answer_shortens_the_lease(self) -> None:
+        socket_filter = Mock()
+        agent = BootstrapAgent("d", {}, self.gateway, socket_filter)
+
+        def slow(device_id: str) -> frozenset[str]:
+            time.sleep(0.05)
+            return frozenset()
+
+        with patch.object(self.gateway, "cleared_agents", side_effect=slow):
+            agent.sync()
+        cleared, age = socket_filter.set_cleared.call_args.args
+        self.assertTrue(cleared)
+        self.assertGreaterEqual(age, 0.05)
+        with patch.object(SocketFilter, "_change") as change:
+            before = time.monotonic_ns()
+            SocketFilter("/maps", lease_s=5).set_cleared(True, 4)
+        until = int.from_bytes(change.call_args.args[2], sys.byteorder)
+        self.assertTrue(before + 1e9 <= until <= time.monotonic_ns() + 1e9)
+
+    def test_entries_of_an_earlier_process_are_removed(self) -> None:
+        socket_filter = SocketFilter("/maps")
+        dump = json.dumps([{"key": ["0x01", "0xff"], "value": ["0x01"]}] * 2).encode()
+        with patch("security_hub.hub.socket_filter.subprocess.run") as run:
+            run.return_value.stdout = dump
+            socket_filter.withdraw_all()
+            self.assertEqual(
+                [call.args[0][3:] for call in run.call_args_list],
+                [["dump", "pinned", "/maps/approved_agents"]]
+                + [["delete", "pinned", "/maps/approved_agents", "key", "hex", "01", "ff"]] * 2,
+            )
+            for answer in (b"", b"[{}]", b"[1]", b'[{"key": ["x"]}]'):
+                run.return_value.stdout = answer
+                with self.subTest(answer=answer), self.assertRaises(OSError):
+                    socket_filter.withdraw_all()
+
+    def test_a_wrong_list_of_agent_devices_is_refused(self) -> None:
+        self.gateway.enroll_agent_devices(["d"])
+        for names in list[Any](["d", ["d", ""], [1]]):
+            with self.subTest(names=names), self.assertRaisesRegex(ValueError, "agent_devices"):
+                self.gateway.enroll_agent_devices(names)
+        self.assertTrue(self.gateway.allows_agents("d"))
+        self.assertFalse(self.gateway.allows_agents("e"))
 
     def test_the_filter_opens_for_a_short_time_only(self) -> None:
         with patch("security_hub.hub.socket_filter.subprocess.run") as run:
@@ -1482,7 +1943,10 @@ class PsDomainTests(HubTestCase):
         calls, stop = [], threading.Event()
 
         class Filter(SocketFilter):
-            def set_cleared(self, cleared):
+            def withdraw_all(self):
+                pass
+
+            def set_cleared(self, cleared, age_s=0.0):
                 calls.append(cleared)
 
         answers = iter([True, OSError("down"), True])
@@ -1491,12 +1955,12 @@ class PsDomainTests(HubTestCase):
             answer = next(answers, None)
             if answer is None:
                 stop.set()
-                return True
+                return frozenset()
             if isinstance(answer, OSError):
                 raise answer
-            return answer
+            return frozenset()
 
-        with patch.object(self.gateway, "device_cleared", side_effect=cleared):
+        with patch.object(self.gateway, "cleared_agents", side_effect=cleared):
             BootstrapAgent("d", {}, self.gateway, Filter("/maps")).run(stop, 0.001)
         self.assertEqual(calls, [True, False, True, True, False])
 
