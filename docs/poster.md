@@ -4,7 +4,7 @@
 
 <p align="center">Rajib Dash · Research prototype · <a href="https://github.com/rajibdash/5G-CN-Security-Hub">Repository</a> · <a href="design/security-hub-design.md">Full design document</a></p>
 
-<p align="center"><a href="poster.svg"><img src="poster.svg" width="900" alt="Project poster. The Security Hub sits beside the 5G Core, outside the user-data path. A proposed 6G AI domain sits next to the core's PS domain. A device is cleared in five steps. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
+<p align="center"><a href="poster.svg"><img src="poster.svg" width="900" alt="Project poster. The Security Hub advises the 5G core and stays outside the user-data path. Devices connect over a ground cell or a satellite. A device starts in quarantine, shows evidence, and reaches production when every check passes; it loses access when trust drops. Another diagram shows the ten connections of a proposed 6G AI domain. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
 
 <p align="center"><em>Select the poster to open it at full size. The sections below give the details.</em></p>
 

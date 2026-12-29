@@ -14,6 +14,7 @@ import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from security_hub.storage import UsedTokens
@@ -72,7 +73,7 @@ class ClearanceTests(unittest.TestCase):
         self.assertTrue(approved)
         return token
 
-    def verify(self, token: object, observed_trust: object = 1.0) -> tuple[bool, str]:
+    def verify(self, token: Any, observed_trust: Any = 1.0) -> tuple[bool, str]:
         return self.gateway.verify_and_grant_clearance(token, observed_trust)
 
     def signed(self, **changes: object) -> dict:
@@ -283,25 +284,25 @@ class ClearanceTests(unittest.TestCase):
             )
 
         good = self.agent.public_key_pem
-        for device, key, slices in (
+        for device, key, slices in list[Any]([
             ("gNB-test", pem(ec.generate_private_key(ec.SECP256R1())), ["s"]),
             ("new", pem(ec.generate_private_key(ec.SECP384R1())), ["s"]),
             ("new", pem(rsa.generate_private_key(65537, 2048)), ["s"]),
             ("new", b"not a key", ["s"]),
             ("new", good, []), ("new", good, "s"), ("new", good, [" "]),
             (" ", good, ["s"]), (None, good, ["s"]),
-        ):
+        ]):
             with self.subTest(device=device, slices=slices):
                 with self.assertRaises(ValueError):
                     self.gateway.register_device_public_key(device, key, slices)
         self.assertTrue(self.verify(self.signed())[0])  # The first key still works
 
     def test_settings_cannot_switch_the_checks_off(self) -> None:
-        for settings in (
+        for settings in list[Any]([
             {"min_required_trust": math.nan}, {"min_required_trust": 0},
             {"min_required_trust": -1}, {"min_required_trust": True},
             {"max_token_age_sec": math.inf}, {"max_token_age_sec": 0},
-        ):
+        ]):
             with self.subTest(settings=settings), self.assertRaises(ValueError):
                 FiveGCoreAIDomainGateway(**settings)
         with self.assertRaises(ValueError):

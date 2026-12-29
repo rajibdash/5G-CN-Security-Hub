@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 from .adapters import ReceiveResult
 from .packets import PacketFixture
@@ -436,7 +436,7 @@ def _group_metrics(records: list[OutcomeRecord]) -> dict[str, Any]:
 def _target_changed(
     expected: bytes,
     received: bytes,
-    fields: dict[str, tuple[int, int]],
+    fields: Mapping[str, tuple[int, int]],
     target_fields: tuple[str, ...],
 ) -> bool:
     """Return whether a value that the attack aimed at differs from the original."""

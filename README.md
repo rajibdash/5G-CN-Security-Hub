@@ -12,7 +12,7 @@
 
 <p align="center"><strong>Author:</strong> Rajib Dash</p>
 
-<p align="center"><a href="docs/poster.md"><img src="docs/poster.svg" width="900" alt="Project poster. The Security Hub sits beside the 5G Core, outside the user-data path. A proposed 6G AI domain sits next to the core's PS domain. A device is cleared in five steps. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
+<p align="center"><a href="docs/poster.md"><img src="docs/poster.svg" width="900" alt="Project poster. The Security Hub advises the 5G core and stays outside the user-data path. Devices connect over a ground cell or a satellite. A device starts in quarantine, shows evidence, and reaches production when every check passes; it loses access when trust drops. Another diagram shows the ten connections of a proposed 6G AI domain. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
 
 <p align="center"><em>Select the poster for the detailed version.</em></p>
 
@@ -33,6 +33,9 @@
   - [Install a Released Version](#install-a-released-version)
   - [Work From the Repository](#work-from-the-repository)
 - [How the Code Fits Together](#how-the-code-fits-together)
+- [Ground and Satellite Networks (TN-NTN)](#ground-and-satellite-networks-tn-ntn)
+  - [What the Hub Checks](#what-the-hub-checks)
+  - [Open Debt](#open-debt)
 - [Project Status](#project-status)
 - [Security](#security)
 - [Documentation](#documentation)
@@ -212,6 +215,37 @@ This is a research prototype, not a production security product. See the [AI age
 `run_hub_service_demo.py` runs the Hub as a lab service: a device and a monitor connect over mutual TLS, each with its own certificate. A second Hub on the same host can take over when the first one stops; several hosts are not supported yet (N1 in the [status tracker](docs/status.md#partially-done)).
 
 **Which languages?** The decisions are written in Python, where clarity matters more than speed. The on-device socket filter runs inside the Linux kernel, so it is written in [C as an eBPF program](bpf/ps_domain_filter.bpf.c). Nothing here needs C++.
+
+## Ground and Satellite Networks (TN-NTN)
+
+A device can reach the 5G core through a cell on the ground (terrestrial network, TN) or through a satellite (non-terrestrial network, NTN).
+When it moves between the two, the Hub checks the new connection and withdraws access if the protection is not good enough. All
+satellites and network reports are simulated so far. The [TN-NTN design](docs/design/ntn-security.md) has the diagrams, threats, and
+measurements.
+
+### What the Hub Checks
+
+| Check | Why it matters with satellites |
+| --- | --- |
+| User data is encrypted and has integrity protection | The signal can be received over a very large area |
+| The key is known only to the present base station | A satellite that is taken over later could still know an old key |
+| Links from a base station in orbit to the ground are protected | N2 and N3 then cross a radio link |
+| The satellite's orbit data is possible and current | Devices rely on data that the cell broadcasts |
+| Measured delays confirm the device's position | One satellite cell can cover several countries |
+| The satellite has contact with the ground | Without it, the Hub could not withdraw access |
+| Every path is reported again within 15 minutes | An old report says nothing about the present connection |
+
+### Open Debt
+
+| Missing or weak | Effect | Tracked as |
+| --- | --- | --- |
+| Reports from a real AMF, SMF, and LMF | The checks have only judged simulated reports | N14, Q12 |
+| Tests with OpenAirInterface, OCUDU, UERANSIM, and Open5GS | The rules are not confirmed on a 5G stack; [nine tasks](docs/design/ntn-security.md#tasks) are defined | N15 |
+| Short relays and manipulated modems | A relay that adds less than about 30 microseconds often passes | I10, L16 |
+| Honest devices that are refused | About 16% with a beam of 100 km radius, and about 47% with 500 km | L16 |
+| Position with a single geostationary satellite | Cannot be checked, so the default is to refuse | L16, Q12 |
+| Jamming of the satellite or of GNSS | No detection. Access ends when the evidence expires. | [Design, section 3](docs/design/ntn-security.md#3-threats) |
+| Satellite links behind a ground cell, and platforms on aircraft or balloons | Not recognized or not supported | [Design, section 10](docs/design/ntn-security.md#10-limits-and-open-questions) |
 
 ## Project Status
 

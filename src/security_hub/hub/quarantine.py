@@ -155,6 +155,7 @@ class QuarantineController:
         """Tell the core about every device that is no longer in production."""
         if self._slices is None:
             self._to_withdraw.clear()
+            return
         for name in sorted(self._to_withdraw):
             try:
                 self._slices.revoke(name)

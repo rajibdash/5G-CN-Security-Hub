@@ -15,7 +15,7 @@ REPOSITORY = "https://github.com/rajibdash/5G-CN-Security-Hub"
 
 def release_notes(tag: str, project: str, changelog: str) -> str:
     """Return the notes for a tag, or stop if the tag, package, and changelog differ."""
-    version = re.search(r'^version = "([^"]+)"$', project, re.MULTILINE)[1]
+    version = re.findall(r'^version = "([^"]+)"$', project, re.MULTILINE)[0]
     if tag != f"v{version}":
         raise SystemExit(f"tag {tag} does not match the package version {version}")
     section = re.search(

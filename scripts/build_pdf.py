@@ -574,7 +574,10 @@ def page_numbers(reader: PdfReader, anchors: list[str]) -> dict[str, int]:
         destination = destinations.get(anchor) or destinations.get("/" + anchor)
         if destination is None:
             raise SystemExit(f"no page found for {anchor}")
-        pages[anchor] = reader.get_destination_page_number(destination) + 1
+        page = reader.get_destination_page_number(destination)
+        if page is None:
+            raise SystemExit(f"no page found for {anchor}")
+        pages[anchor] = page + 1
     return pages
 
 

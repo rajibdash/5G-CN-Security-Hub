@@ -7,11 +7,14 @@ Description: Streaming behavioral baseline that resists corrupt and drifting dat
 
 import copy
 import math
-from typing import Dict
+from typing import Any, Dict
 
 from river import preprocessing
 
 from security_hub.checks import is_number
+
+# River accepts any kind of name for a metric
+Features = Dict[Any, float]
 
 
 class BehavioralBaseline:
@@ -35,7 +38,7 @@ class BehavioralBaseline:
         self._metrics = frozenset()  # Set by the first learned sample
         self.samples_trained = 0
 
-    def learn(self, features: Dict[str, float]) -> bool:
+    def learn(self, features: Features) -> bool:
         """Learn one sample; return False if it was refused."""
         if not self._usable(features):
             return False
@@ -51,7 +54,7 @@ class BehavioralBaseline:
             self._reference = copy.deepcopy(self._model)
         return True
 
-    def trust_score(self, features: Dict[str, float]) -> float:
+    def trust_score(self, features: Features) -> float:
         """Return trust between 0.0 (anomalous) and 1.0 (normal)."""
         if self._reference is None:
             return 0.0  # Fail closed: no trust before a baseline exists
@@ -62,7 +65,7 @@ class BehavioralBaseline:
             return 1.0
         return round(self.MAX_NORMAL_DEVIATION / deviation, 4)
 
-    def _usable(self, features: Dict[str, float]) -> bool:
+    def _usable(self, features: Features) -> bool:
         """Every sample needs the same metrics, each with a finite number."""
         return (
             bool(features)
@@ -72,7 +75,7 @@ class BehavioralBaseline:
 
     @staticmethod
     def _deviation(
-        model: preprocessing.StandardScaler, features: Dict[str, float]
+        model: preprocessing.StandardScaler, features: Features
     ) -> float:
         """Largest deviation of any metric, in standard deviations."""
         largest = 0.0

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Mapping
+from typing import Any, Mapping
 
 from security_hub.files import read_json_object
 
@@ -244,7 +244,7 @@ def load_scenario_json(path: str | Path) -> ScenarioConfig:
     return ScenarioConfig.from_mapping(value)
 
 
-def _section(root: Mapping[str, object], name: str) -> dict[str, object]:
+def _section(root: Mapping[str, object], name: str) -> dict[str, Any]:
     """Check the fields and types of one section of the scenario."""
     value = root[name]
     if not isinstance(value, Mapping):

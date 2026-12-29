@@ -8,6 +8,7 @@ Description: Tests that the verification agents pass here and find planted fault
 import subprocess
 import tempfile
 from pathlib import Path
+from typing import Any
 from unittest import TestCase
 
 from security_hub.agents.repository import (
@@ -28,7 +29,7 @@ class RepositoryTests(TestCase):
     def test_this_repository_passes(self) -> None:
         if not (ROOT / ".git").exists():
             self.skipTest("requires a git checkout")
-        report = RepositoryVerificationCoordinator().verify(ROOT)
+        report: dict[str, Any] = RepositoryVerificationCoordinator().verify(ROOT)
         self.assertEqual(report["findings"], [])
         self.assertEqual(set(report["agents"].values()), {"passed"})
         self.assertFalse(report["executable"])

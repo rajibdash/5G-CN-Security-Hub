@@ -40,6 +40,7 @@ from security_hub.hub.service import (  # noqa: E402
     HubService,
     tls_context,
 )
+from security_hub.hub.socket_filter import SocketFilter  # noqa: E402
 from security_hub.keys import SharedKey  # noqa: E402
 from security_hub.simulation.ota.reporting import LocalJsonlSink  # noqa: E402
 from security_hub.storage import ActiveLock, DeviceStore  # noqa: E402
@@ -50,7 +51,7 @@ CLIENTS = 8
 AUDIT_KEY, ATTESTATION_KEY, GRANT_KEY = b"a" * 32, SharedKey(b"b" * 32), SharedKey(b"c" * 32)
 
 
-class Filter:
+class Filter(SocketFilter):
     """Stands in for the kernel filter and notes when it is changed."""
 
     def __init__(self) -> None:
@@ -310,18 +311,23 @@ def satellite(lab: Lab, server: HubServer) -> None:
 def takeover(lab: Lab) -> None:
     """Kill the active Hub and measure how long the waiting one needs."""
     command = [sys.executable, __file__, "--hub", str(lab.folder)]
-    hubs = []
+    hubs: list[subprocess.Popen[str]] = []
+
+    def port_of(process: subprocess.Popen[str]) -> int:
+        """Wait until a Hub is active, and return its port."""
+        assert process.stdout
+        return int(process.stdout.readline())
+
     try:
-        for _ in range(2):
-            hubs.append(subprocess.Popen(command, stdout=subprocess.PIPE, text=True))
-            if len(hubs) == 1:
-                port = int(hubs[0].stdout.readline())
+        hubs.append(subprocess.Popen(command, stdout=subprocess.PIPE, text=True))
+        port = port_of(hubs[0])
+        hubs.append(subprocess.Popen(command, stdout=subprocess.PIPE, text=True))
         time.sleep(2)  # Let the second one start and wait
         first = HubClient("127.0.0.1", port, lab.write("d2", "device"))
         first.post("/v1/state", {})
         start = time.perf_counter()
         hubs[0].kill()
-        port = int(hubs[1].stdout.readline())
+        port = port_of(hubs[1])
         device = HubClient("127.0.0.1", port, lab.write("d10", "device"))
         state = device.post("/v1/state", {})["state"]
         print(
@@ -331,8 +337,7 @@ def takeover(lab: Lab) -> None:
     finally:
         for process in hubs:
             process.kill()
-            process.wait()
-            process.stdout.close()
+            process.communicate()  # Also closes the pipe
 
 
 def main() -> None:

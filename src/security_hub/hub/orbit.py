@@ -250,6 +250,7 @@ def check_location(
     points = [satellite.position_at(trip.measured_at) for trip in trips]
     east = north = 0.0
     inverse = None
+    gaps: list[float] = []
     for _ in range(20):
         estimate = _shifted(claimed, east, north)
         rows, gaps = [], []

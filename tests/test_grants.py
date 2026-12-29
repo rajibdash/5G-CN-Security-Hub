@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 from unittest import TestCase
 
 from security_hub.agents import GovernanceAgent, GrantAuthority, GrantError
@@ -46,12 +47,12 @@ class GrantTests(TestCase):
         grant = self.issue()
         body, mac = grant.split(".")
         other = GrantAuthority("other", KEY, clock=lambda: self.now)
-        for bad in (
+        for bad in list[Any]([
             None, 5, "", ".", "é.é", body, f"{body[:-2]}00.{mac}", f"00{grant}",
             GrantAuthority("lab", b"z" * 32, clock=lambda: self.now).issue(
                 subject="a", audience="hub", capabilities=["read"], targets=["amf"]
             ),
-        ):
+        ]):
             with self.subTest(bad=str(bad)[:20]):
                 with self.assertRaisesRegex(GrantError, "not authentic"):
                     self.authority.verify(bad, "hub")

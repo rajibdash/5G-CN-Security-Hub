@@ -8,6 +8,7 @@ Description: Tests for 128-NEA2 and 128-NIA2 in the packet model (clearance extr
 import json
 import unittest
 from pathlib import Path
+from typing import Any
 
 try:
     from security_hub.simulation.ota.nr_aes import NrAesAdapter, nea2, nia2
@@ -50,7 +51,7 @@ class NrAesTests(unittest.TestCase):
         )
 
     def test_every_parameter_matters(self) -> None:
-        usual = KEY, 5, 1, 0, b"data"
+        usual: list[Any] = [KEY, 5, 1, 0, b"data"]
         for function in (nea2, nia2):
             results = {function(*usual)}
             for index, value in ((0, bytes(16)), (1, 6), (2, 2), (3, 1)):

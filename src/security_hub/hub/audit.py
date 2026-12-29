@@ -16,6 +16,7 @@ import threading
 from collections.abc import Callable, Iterator
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from security_hub.files import parse_json
 
@@ -248,12 +249,13 @@ def _escape(value: str) -> str:
     return re.sub(r'([\\"\]])', r"\\\1", value)
 
 
-def _verified(path: str | Path, key: bytes) -> Iterator[dict[str, object]]:
+def _verified(path: str | Path, key: bytes) -> Iterator[dict[str, Any]]:
     """Yield each record, or raise ValueError at the first fault."""
     _check_key(key)
     count, head = 0, _START
     with Path(path).open(encoding="utf-8") as stream:
         for line_number, line in enumerate(stream, start=1):
+            problem = f"audit log fails verification at line {line_number}"
             try:
                 record = parse_json(line)
                 mac = record.pop("mac")
@@ -263,9 +265,9 @@ def _verified(path: str | Path, key: bytes) -> Iterator[dict[str, object]]:
                     mac, _mac(key, head, record)
                 )
             except (AttributeError, KeyError, TypeError, ValueError):
-                valid = False
+                raise ValueError(problem) from None
             if not valid:
-                raise ValueError(f"audit log fails verification at line {line_number}")
+                raise ValueError(problem)
             count, head = count + 1, mac
             yield {**record, "mac": mac}
 

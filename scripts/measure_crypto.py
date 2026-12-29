@@ -92,7 +92,7 @@ def handshake(client: ssl.SSLContext, server: ssl.SSLContext) -> tuple[str, int,
             except ssl.SSLWantReadError:
                 pass
             sent[index] += output.pending - before
-    return sides[0].group(), *sent
+    return getattr(sides[0], "group")(), sent[0], sent[1]
 
 
 def tls() -> None:
@@ -126,8 +126,8 @@ def tls_rows(post_quantum: bool) -> None:
 
         client, server = context("device", False), context("hub", True)
         for wanted in ("X25519", HYBRID_GROUP):
-            client.set_groups(wanted)
-            server.set_groups(wanted)
+            for side in (client, server):
+                getattr(side, "set_groups")(wanted)
             group, device_bytes, hub_bytes = handshake(client, server)
             if group.lower() != wanted.lower():
                 raise RuntimeError(f"expected {wanted}, but TLS chose {group}")

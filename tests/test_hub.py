@@ -18,6 +18,7 @@ import time
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any, cast
 from unittest import TestCase, skipUnless
 from unittest.mock import patch
 
@@ -92,12 +93,12 @@ class PolicyTests(TestCase):
         )
 
     def test_unusable_settings_are_refused(self) -> None:
-        for settings in (
+        for settings in list[Any]([
             {"production_trust": math.nan}, {"deny_below_trust": 0},
             {"deny_below_trust": 0.95}, {"maximum_risk": "x"},
             {"deny_below_trust": True, "production_trust": True},
             {"maximum_evidence_age_s": math.inf}, {"version": " "},
-        ):
+        ]):
             with self.subTest(settings=settings), self.assertRaises(ValueError):
                 AccessPolicy(**settings)
 
@@ -195,6 +196,7 @@ class OutageTests(HubTestCase):
             [sys.executable, "-c", code, str(path)], stdout=subprocess.PIPE, text=True,
             env={**os.environ, "PYTHONPATH": SOURCE},
         ) as other:
+            assert other.stdout
             self.assertEqual(other.stdout.readline(), "held\n")
             lock = ActiveLock(path)
             self.assertFalse(lock.acquire(0))
@@ -228,7 +230,7 @@ class QuarantineTests(HubTestCase):
 
     def test_failures_and_time_block_until_an_operator_releases(self) -> None:
         self.hub.admit("d")
-        for nonce in ("x", None, ""):
+        for nonce in list[Any](["x", None, ""]):
             self.hub.submit_evidence("d", nonce, GOOD)
         self.assertIs(self.hub.state("d"), DeviceState.BLOCKED)
         self.assertEqual(self.hub.submit_evidence("d", "x", GOOD).reason, "device_blocked")
@@ -351,17 +353,17 @@ class QuarantineTests(HubTestCase):
         self.assertIs(self.hub.state("d"), DeviceState.BLOCKED)
 
     def test_limits_and_names(self) -> None:
-        for name in ("", " d", "d\n", "e\u0301", "x" * 257, None):
+        for name in list[Any](["", " d", "d\n", "e\u0301", "x" * 257, None]):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 self.hub.admit(name)
         small = QuarantineController(AccessPolicy(), self.audit, maximum_devices=1)
         small.admit("a")
         with self.assertRaisesRegex(ValueError, "more devices"):
             small.admit("b")
-        for limits in (
+        for limits in list[Any]([
             {"maximum_failures": 0}, {"maximum_devices": 0},
             {"maximum_quarantine_s": math.nan}, {"maximum_quarantine_s": 0},
-        ):
+        ]):
             with self.subTest(limits=limits), self.assertRaises(ValueError):
                 QuarantineController(AccessPolicy(), self.audit, **limits)
 
@@ -390,9 +392,10 @@ class SliceTests(HubTestCase):
             AccessPolicy(), self.audit, slices=self.core, clock=lambda: self.now, **options
         )
 
-    def clear(self) -> None:
+    def clear(self, device_id: str = "d") -> None:
+        context = replace(GOOD, device_id=device_id)
         self.assertEqual(
-            self.hub.submit_evidence("d", self.hub.next_nonce("d"), GOOD).outcome.value,
+            self.hub.submit_evidence(device_id, self.hub.next_nonce(device_id), context).outcome.value,
             "allow",
         )
 
@@ -510,7 +513,8 @@ class WitnessTests(HubTestCase):
         for count, head in ((5, "b" * 64), (4, "a" * 64)):
             with self.assertRaisesRegex(OSError, "went back"):
                 self.remote.save(count, head)
-        for count, head in ((0, "a" * 64), (True, "a" * 64), (6, "A" * 64), (6, None)):
+        wrong: list[Any] = [(0, "a" * 64), (True, "a" * 64), (6, "A" * 64), (6, None)]
+        for count, head in wrong:
             with self.subTest(count=count, head=head), self.assertRaises(OSError):
                 self.remote.save(count, head)
         self.assertEqual(len(self.kept.read_text().splitlines()), 1)
@@ -664,7 +668,7 @@ class AuditTests(HubTestCase):
         self.assertRegex(lines[0], r"^<108>1 \S+ - security-hub - - \[audit@32473 .*\]$")
         self.assertTrue(lines[1].startswith("<109>1 "))
         # Every quote or bracket inside a value is escaped, so none can end it early
-        value = re.search(r' subject="((?:[^"\\\]]|\\.)*)" ', lines[0]).group(1)
+        value = re.findall(r' subject="((?:[^"\\\]]|\\.)*)" ', lines[0])[0]
         self.assertIn("forged", value)
         with self.assertRaises(FileExistsError):
             export_siem(self.path, KEY, target)
@@ -706,8 +710,8 @@ class PsDomainTests(HubTestCase):
             **changes,
         })
 
-    def reason(self, grant: str, agent: str = "telemetry", code: bytes = CODE,
-               network: str = "enterprise-ps") -> str:
+    def reason(self, grant: str, agent: Any = "telemetry", code: Any = CODE,
+               network: Any = "enterprise-ps") -> str:
         return self.bootstrap.connect(agent, code, grant, network).reason
 
     def test_agents_are_locked_until_the_device_is_cleared(self) -> None:
@@ -725,7 +729,7 @@ class PsDomainTests(HubTestCase):
         self.grants.revoke(revoked)
         self.now = 2.0
         good = self.grant()
-        for expected, arguments in (
+        for expected, arguments in list[Any]([
             ("policy_allow", {"grant": good}),
             ("agent_not_approved", {"grant": good, "agent": "miner"}),
             ("agent_code_changed", {"grant": good, "code": b"agent v2"}),
@@ -738,7 +742,7 @@ class PsDomainTests(HubTestCase):
             ("grant_not_valid", {"grant": None}),
             ("capability_not_granted_to_principal",
              {"grant": self.grant(capabilities=["telemetry.read"])}),
-        ):
+        ]):
             with self.subTest(expected=expected):
                 self.assertEqual(self.reason(**arguments), expected)
 
@@ -760,9 +764,9 @@ class PsDomainTests(HubTestCase):
         test = self
 
         class LateGovernance(GovernanceAgent):
-            def authorize(self, *arguments):
+            def authorize(self, principal, capability, target):
                 test.hub.recheck(replace(GOOD, trust_score=0.1))
-                return super().authorize(*arguments)
+                return super().authorize(principal, capability, target)
 
         self.clear()
         gateway = PsDomainGateway(
@@ -797,7 +801,7 @@ class PsDomainTests(HubTestCase):
     def test_the_bootstrap_agent_sets_the_filter(self) -> None:
         calls = []
 
-        class Filter:
+        class Filter(SocketFilter):
             def set_cleared(self, cleared):
                 calls.append(cleared)
 
@@ -808,7 +812,7 @@ class PsDomainTests(HubTestCase):
                 calls.append(f"withdraw {cgroup}")
 
         approved = {"telemetry": hashlib.sha256(self.CODE).hexdigest()}
-        agent = BootstrapAgent("d", approved, self.gateway, Filter())
+        agent = BootstrapAgent("d", approved, self.gateway, Filter("/maps"))
         agent.sync()
         self.clear()
         agent.sync()
@@ -829,21 +833,21 @@ class PsDomainTests(HubTestCase):
             before = time.monotonic_ns()
             socket_filter.set_cleared(True)
             socket_filter.set_cleared(False)
-            socket_filter.set_cleared("yes")
+            socket_filter.set_cleared(cast(Any, "yes"))
         values = [
             int.from_bytes(bytes.fromhex("".join(call.args[0][-8:])), sys.byteorder)
             for call in run.call_args_list
         ]
         self.assertTrue(before + 2e9 <= values[0] <= time.monotonic_ns() + 2e9)
         self.assertEqual(values[1:], [0, 0])
-        for lease in (0, -1, 61, True, None):
+        for lease in list[Any]([0, -1, 61, True, None]):
             with self.subTest(lease=lease), self.assertRaises(ValueError):
                 SocketFilter("/maps", lease_s=lease)
 
     def test_the_bootstrap_agent_survives_an_outage_and_locks_at_the_end(self) -> None:
         calls, stop = [], threading.Event()
 
-        class Filter:
+        class Filter(SocketFilter):
             def set_cleared(self, cleared):
                 calls.append(cleared)
 
@@ -859,7 +863,7 @@ class PsDomainTests(HubTestCase):
             return answer
 
         with patch.object(self.gateway, "device_cleared", side_effect=cleared):
-            BootstrapAgent("d", {}, self.gateway, Filter()).run(stop, 0.001)
+            BootstrapAgent("d", {}, self.gateway, Filter("/maps")).run(stop, 0.001)
         self.assertEqual(calls, [True, False, True, True, False])
 
     def test_a_failed_filter_command_is_an_error(self) -> None:
@@ -876,10 +880,10 @@ class PsDomainTests(HubTestCase):
             with self.assertRaises(ValueError):
                 self.reason(grant, **arguments)
         with self.assertRaises(ValueError):
-            BootstrapAgent("d", {"telemetry": None}, self.gateway)
+            BootstrapAgent("d", cast(Any, {"telemetry": None}), self.gateway)
 
     def test_ambiguous_names_and_digests_are_refused(self) -> None:
-        for device, agent in (("a/b", "c"), ("a", "b/c"), ("", "c"), ("a", None)):
+        for device, agent in list[Any]([("a/b", "c"), ("a", "b/c"), ("", "c"), ("a", None)]):
             with self.subTest(agent=agent), self.assertRaises(ValueError):
                 agent_subject(device, agent)
         with self.assertRaisesRegex(ValueError, "SHA-256"):

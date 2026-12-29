@@ -32,14 +32,16 @@ def satellite(
     east, north, up = below.axes
     radius = EARTH_KM + height_km
     speed, heading = math.sqrt(GRAVITY / radius), math.radians(heading_deg)
-    position = tuple(radius * item for item in up)
+    x, y, z = (radius * item for item in up)
     # The broadcast speed is relative to the rotating Earth
-    turning = (-ROTATION * position[1], ROTATION * position[0], 0.0)
-    velocity = tuple(
+    turning = (-ROTATION * y, ROTATION * x, 0.0)
+    speed_x, speed_y, speed_z = (
         speed * (math.sin(heading) * e + math.cos(heading) * n) - t
         for e, n, t in zip(east, north, turning)
     )
-    return SatelliteState(name, epoch, position, velocity, valid_s)
+    return SatelliteState(
+        name, epoch, (x, y, z), (speed_x, speed_y, speed_z), valid_s
+    )
 
 
 def round_trips(
