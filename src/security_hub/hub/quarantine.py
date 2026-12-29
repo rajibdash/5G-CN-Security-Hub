@@ -12,11 +12,12 @@ import secrets
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 
 from security_hub.checks import is_number, require_name
 
+from .attestation import AttestationError, AttestationPolicy
 from .audit import AuditLog
 from .policy import AccessContext, AccessDecision, AccessOutcome, AccessPolicy
 
@@ -46,8 +47,8 @@ class _Device:
     failures: int = 0
 
 
-# TODO: N5 - Change the slice through the 3GPP procedure, and verify real
-# attestation instead of trusting the caller's flag (Q3, Q4).
+# TODO: N5 - Change the slice through the 3GPP procedure, and take attestation
+# from a device's hardware (Q3, Q4).
 class QuarantineController:
     """Hold each device in quarantine until fresh evidence satisfies the policy.
 
@@ -55,6 +56,9 @@ class QuarantineController:
     first and recorded second, so a failing audit log never leaves a device in
     production. A device is blocked after too many failed attempts or too long in quarantine.
     Only an operator can release it. The limits are lab defaults.
+
+    With an ``attestation`` policy, a signed result decides whether the device is
+    attested and how old its evidence is. Without one, the caller's values count.
     """
 
     def __init__(
@@ -65,6 +69,7 @@ class QuarantineController:
         maximum_failures: int = 3,
         maximum_quarantine_s: float = 300.0,
         maximum_devices: int = 10_000,
+        attestation: AttestationPolicy | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         if (
@@ -79,9 +84,14 @@ class QuarantineController:
         self._maximum_failures = maximum_failures
         self._maximum_quarantine_s = maximum_quarantine_s
         self._maximum_devices = maximum_devices
+        self._attestation = attestation
         self._clock = clock
         self._devices: dict[str, _Device] = {}
         self._lock = threading.RLock()
+
+    @property
+    def verifies_attestation(self) -> bool:
+        return self._attestation is not None
 
     def hold(self) -> threading.RLock:
         """Lock every device state, so that a decision can depend on it."""
@@ -102,7 +112,11 @@ class QuarantineController:
 
     @_locked
     def submit_evidence(
-        self, device_id: str, nonce: str, context: AccessContext
+        self,
+        device_id: str,
+        nonce: str,
+        context: AccessContext,
+        attestation_result: str = "",
     ) -> AccessDecision:
         """Evaluate evidence for a quarantined device. Each nonce works once."""
         device = self._get(device_id)
@@ -120,7 +134,7 @@ class QuarantineController:
                 AccessOutcome.DENY, "nonce_not_valid", self._policy.version
             )
         else:
-            decision = self._policy.evaluate(context)
+            decision = self._evaluate(context, nonce, attestation_result)
         if decision.outcome is AccessOutcome.ALLOW:
             self._record(
                 "evidence_evaluated", device_id, decision, DeviceState.PRODUCTION
@@ -132,6 +146,21 @@ class QuarantineController:
             device.state = DeviceState.BLOCKED
         self._record("evidence_evaluated", device_id, decision)
         return decision
+
+    def _evaluate(
+        self, context: AccessContext, nonce: str, attestation_result: str
+    ) -> AccessDecision:
+        if self._attestation is None:
+            return self._policy.evaluate(context)
+        try:
+            age = self._attestation.age(attestation_result, context.device_id, nonce)
+        except AttestationError as error:
+            return AccessDecision(
+                AccessOutcome.QUARANTINE, str(error), self._policy.version
+            )
+        return self._policy.evaluate(
+            replace(context, attestation_verified=True, evidence_age_s=age)
+        )
 
     def next_nonce(self, device_id: str) -> str:
         device = self._get(device_id)

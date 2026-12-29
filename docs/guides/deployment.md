@@ -2,7 +2,7 @@
 
 This guide covers installing, checking, and removing the Security Hub prototype from the delivery package.
 
-> **Deploy in a lab only.** The package contains command-line tools that work on synthetic data. It has no network service and does not connect to a 5G Core. Do not use it to admit, block, or quarantine real devices.
+> **Deploy in a lab only.** The package contains command-line tools that work on synthetic data. It installs no background service and does not connect to a 5G Core. One demo starts a Hub service that only this computer can reach. Do not use it to admit, block, or quarantine real devices.
 
 ## What gets deployed
 
@@ -14,6 +14,7 @@ This guide covers installing, checking, and removing the Security Hub prototype 
 | Simulation model training | `security-hub-train-ota-baseline` | No |
 | Repository verification (needs a git checkout) | `security-hub-verify-repo` | No |
 | Hub demo: quarantine and on-device agents | `examples/run_hub_demo.py` | No |
+| Hub service demo (optional) | `examples/run_hub_service_demo.py` | Only during installation |
 | Device clearance demo (optional) | `examples/run_clearance_demo.py` | Only during installation |
 
 ## Requirements
@@ -36,9 +37,9 @@ The script verifies the checksums, creates `.venv`, installs the package without
 | --- | --- |
 | Install somewhere else | `sh deploy/install.sh /path/to/environment` |
 | Choose a Python version | `PYTHON=python3.12 sh deploy/install.sh` |
-| Add the device clearance demo | `sh deploy/install.sh --with-clearance-demo` |
+| Add the device clearance and Hub service demos | `sh deploy/install.sh --with-clearance-demo` |
 
-The clearance demo downloads `cryptography`, `river`, and their dependencies from the configured Python package index.
+These demos download `cryptography`, `river`, and their dependencies from the configured Python package index.
 
 ## Option B: container
 

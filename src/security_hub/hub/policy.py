@@ -7,10 +7,12 @@ Description: Deterministic access policy over identity, posture, trust, risk, an
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from enum import Enum
+from pathlib import Path
 
-from security_hub.checks import is_name, is_number
+from security_hub.checks import is_name, is_number, require_name
+from security_hub.files import read_json_object
 
 
 class AccessOutcome(str, Enum):
@@ -40,7 +42,6 @@ class AccessDecision:
     policy_version: str
 
 
-# TODO: N2 - Load agreed limits from an operator policy file (Q2).
 @dataclass(frozen=True)
 class AccessPolicy:
     """Lab defaults, not agreed values: an operator has to choose its own.
@@ -66,8 +67,20 @@ class AccessPolicy:
             raise ValueError("maximum_risk must be between 0 and 1")
         if not is_number(self.maximum_evidence_age_s) or self.maximum_evidence_age_s <= 0:
             raise ValueError("maximum_evidence_age_s must be positive")
-        if not self.version.strip():
-            raise ValueError("policy version must be non-empty")
+        require_name(self.version, "policy version")
+
+    @classmethod
+    def load(cls, path: str | Path) -> AccessPolicy:
+        """Read an operator's policy file. Every setting must be stated."""
+        values = read_json_object(path)
+        expected = {field.name for field in fields(cls)}
+        if set(values) != expected:
+            wrong = ", ".join(sorted(set(values) ^ expected))
+            raise ValueError(f"{path}: missing or unknown settings: {wrong}")
+        try:
+            return cls(**values)
+        except ValueError as error:
+            raise ValueError(f"{path}: {error}") from error
 
     def evaluate(self, context: AccessContext) -> AccessDecision:
         deny, quarantine = AccessOutcome.DENY, AccessOutcome.QUARANTINE

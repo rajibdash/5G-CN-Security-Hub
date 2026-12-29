@@ -5,16 +5,24 @@ Author: Rajib Dash
 Description: Tests for short-lived agent grants.
 """
 
+import importlib.util
+import json
 import math
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
 from unittest import TestCase
 
 from security_hub.agents import GovernanceAgent, GrantAuthority, GrantError
+from security_hub.agents.revocations import SharedRevocations
+from security_hub.keys import PrivateKey, SharedKey
 
 KEY = b"k" * 32
 
 
-# TODO: N7 - Test that a service which can verify a grant cannot create one.
-# TODO: N8 - Test that a revocation reaches a second process in time.
+# TODO: N7 - Test key rotation and a managed issuer.
+# TODO: N8 - Test that a revocation reaches another host in time.
 class GrantTests(TestCase):
     def setUp(self) -> None:
         self.now = 1_000.0
@@ -75,6 +83,71 @@ class GrantTests(TestCase):
         self.now += 30  # The child cannot outlive its parent
         with self.assertRaises(GrantError):
             self.authority.verify(child, "hub")
+
+    def test_a_service_with_the_public_key_cannot_create_grants(self) -> None:
+        if importlib.util.find_spec("cryptography") is None:
+            self.skipTest("requires the optional clearance extra")
+        private = PrivateKey()
+        issuer = GrantAuthority("lab", private, clock=lambda: self.now)
+        service = GrantAuthority("lab", private.public, clock=lambda: self.now)
+        request = {
+            "subject": "a", "audience": "hub", "capabilities": ["read"], "targets": ["amf"],
+        }
+        grant = issuer.issue(**request)
+        self.assertEqual(service.verify(grant, "hub").identity, "a")
+        body, seal = grant.split(".")
+        for forged in (f"{body}.{seal.upper()}", f"{body}.{'0' * 128}", f"{body}.x", body):
+            with self.subTest(forged=forged[-9:]), self.assertRaises(GrantError):
+                service.verify(forged, "hub")
+        with self.assertRaisesRegex(ValueError, "only check"):
+            service.issue(**request)
+        with self.assertRaisesRegex(ValueError, "only check"):
+            service.delegate(grant, **request)
+        # Knowing the public key does not help with a shared-key grant either
+        fake = GrantAuthority("lab", private.raw, clock=lambda: self.now).issue(**request)
+        with self.assertRaises(GrantError):
+            service.verify(fake, "hub")
+
+    def test_a_seal_works_for_one_purpose(self) -> None:
+        key = SharedKey(KEY)
+        self.assertTrue(key.check("a", "text", key.seal("a", "text")))
+        self.assertFalse(key.check("b", "text", key.seal("a", "text")))
+        with self.assertRaisesRegex(ValueError, "32 bytes"):
+            SharedKey(b"short")
+
+    def test_a_revocation_reaches_another_process(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "revoked # 1.db"
+            first, second = (
+                GrantAuthority(
+                    "lab", KEY, clock=lambda: self.now, revocations=SharedRevocations(path)
+                )
+                for _ in range(2)
+            )
+            request = {
+                "subject": "a", "audience": "hub", "capabilities": ["read"],
+                "targets": ["amf"],
+            }
+            grant, other = first.issue(**request), first.issue(**request)
+            child = first.delegate(grant, **request)
+            second.verify(child, "hub")
+            grant_id = json.loads(bytes.fromhex(grant.split(".")[0]))["id"]
+            code = (
+                "import sys; from security_hub.agents.revocations import SharedRevocations;"
+                "SharedRevocations(sys.argv[1]).add(sys.argv[2], 9e9, 0)"
+            )
+            subprocess.run([sys.executable, "-c", code, str(path), grant_id], check=True)
+            for authority in (first, second):
+                with self.assertRaisesRegex(GrantError, "revoked"):
+                    authority.verify(child, "hub")
+                authority.verify(other, "hub")
+            # A missing or damaged file means no access, not an empty list
+            path.write_bytes(b"damaged" * 200)
+            with self.assertRaises(OSError):
+                first.verify(other, "hub")
+            path.unlink()
+            with self.assertRaises(OSError):
+                first.verify(other, "hub")
 
     def test_a_faulty_clock_does_not_restore_a_revoked_grant(self) -> None:
         start, grant = self.now, self.issue()

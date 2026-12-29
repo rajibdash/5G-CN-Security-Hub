@@ -27,6 +27,7 @@ One person maintains this project, so there is no guaranteed response time. Plea
 | In scope | Example |
 | --- | --- |
 | Device clearance | A tampered, replayed, or expired token is accepted |
+| Hub service | A client acts outside its certificate's name or role, or a device enters production without valid evidence |
 | Agents | A request outside the allowlist is approved, or a plan becomes executable |
 | Command-line tools | A crafted input file writes outside the output folder or runs code |
 | Delivery package | The installer or container does something the deployment guide does not describe |

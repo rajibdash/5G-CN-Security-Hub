@@ -14,6 +14,7 @@ from typing import Dict, Tuple
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
+from security_hub.clearance import post_quantum
 from security_hub.clearance.behavior import BehavioralBaseline
 
 
@@ -24,14 +25,26 @@ class RANSecurityAIAgent:
     5G Core AI Domain access, and continuously updates its model.
     """
 
-    def __init__(self, device_id: str, trust_threshold: float = 0.70):
+    def __init__(
+        self,
+        device_id: str,
+        trust_threshold: float = 0.70,
+        use_post_quantum: bool = False,
+    ):
         if not 0 < trust_threshold <= 1:
             raise ValueError("trust_threshold must be above 0 and at most 1")
         self.device_id = device_id
         self.trust_threshold = trust_threshold
 
-        # TODO: P1 - Keep the key in secure hardware and issue a certificate (Q3).
-        # TODO: N13 - Support a post-quantum signature next to ECDSA (Q10).
+        # TODO: P1 - Keep the key in secure hardware (Q3).
+        # TODO: N13 - Move certificates, grants, and TLS to post-quantum algorithms
+        # after an inventory. Only this request has a second signature today (Q10).
+        self._post_quantum_key = post_quantum.new_key() if use_post_quantum else None
+        self.post_quantum_public_key = (
+            self._post_quantum_key.public_key().public_bytes_raw()
+            if self._post_quantum_key
+            else None
+        )
         # Generate device cryptographic keypair (in production, load from TPM / Secure Enclave)
         self._private_key = ec.generate_private_key(ec.SECP256R1())
         self.public_key_pem = self._private_key.public_key().public_bytes(
@@ -119,4 +132,8 @@ class RANSecurityAIAgent:
             "payload": payload,
             "signature_hex": signature_bytes.hex(),
         }
+        if self._post_quantum_key:
+            signed_request["post_quantum_signature_hex"] = post_quantum.sign(
+                self._post_quantum_key, canonical_bytes
+            )
         return True, signed_request

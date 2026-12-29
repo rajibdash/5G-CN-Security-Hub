@@ -32,6 +32,10 @@
 ### Added
 
 - Lab versions of the access policy, quarantine flow, on-device agent access to the PS domain, audit log, and agent grants, with a demo.
+- A lab Hub service over mutual TLS, with a role for each client, and a demo. Simulation events can be sent to it.
+- An eBPF socket filter in C that keeps on-device agents off the network until the device is cleared.
+- An operator policy file, signed attestation results, and a syslog export of the audit log.
+- Ed25519 grants, a revocation file that several processes can share, device certificates, and an optional ML-DSA-65 signature.
 - Six agents that verify the repository, and three AI reviewer definitions.
 - `security-hub-score-telemetry`, the `cipher_app_auth` protection mode, records of failed and cancelled runs, and measured [results](docs/results.md).
 - A [security policy](SECURITY.md), weekly dependency updates, and CodeQL code scanning.

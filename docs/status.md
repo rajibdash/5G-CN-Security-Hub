@@ -38,6 +38,8 @@ This page tracks what the repository has built, what is missing, and what is blo
 | P5 | Records for completed, failed, and cancelled simulation runs, each with a code hash | [runner.py](../src/security_hub/simulation/ota/runner.py) |
 | P7 | Results from five independent runs of 5,000 packets per scenario | [Simulation results](results.md) |
 | N9 | Application-level authentication mode (`cipher_app_auth`) | [packets.py](../src/security_hub/simulation/ota/packets.py) |
+| N2 | Policy engine that combines identity, posture, trust, risk, evidence age, and slice, with limits from an operator's [policy file](../examples/access_policy.json). The values are examples until Q2 is answered. | [policy.py](../src/security_hub/hub/policy.py) |
+| P6 | Simulation events sent to the Hub over mutual TLS; a sender without the right certificate is refused | [service.py](../src/security_hub/hub/service.py) |
 
 ## Partially done
 
@@ -45,16 +47,16 @@ The lab versions below use default limits that this project chose. The open ques
 
 | ID | Item | Works today | Still missing |
 | --- | --- | --- | --- |
-| P1 | Device identity | Each device signs with its own P-256 key and can be removed | Hardware-protected keys and certificates (Q3) |
-| P2 | Network-side trust score | The gateway requires one and uses the lower score | An independent source; the demo feeds both sides the same samples |
+| P1 | Device identity | Each device signs with its own P-256 key. A lab authority can issue a certificate, which stops working when it expires. | Keys held in device hardware (Q3) |
+| P2 | Network-side trust score | The gateway requires one and uses the lower score. The Hub service accepts scores only from a separate monitor, never from the device. | A real monitor that measures the scores (Q2) |
 | P3 | Agent identity | A verified grant produces the identity that authorization uses | Managed identities; a caller that builds its own `Principal` object still sets `verified` itself (Q7) |
-| P6 | Simulation event export | Cleaned events go to a local file, without duplicates | Authenticated transport to a Hub |
-| N2 | [Policy engine](../src/security_hub/hub/policy.py) | Combines identity, posture, trust, risk, evidence age, and slice | Agreed limits and an operator policy format (Q2) |
-| N3 | [Audit log](../src/security_hub/hub/audit.py) | Detects changed, reordered, or inserted records | Protected storage, retention, and SIEM export (Q6). Records cut from the end are noticed only by comparing with a saved copy of the last hash. |
-| N5 | [Quarantine flow](../src/security_hub/hub/quarantine.py) | Holds, clears, returns, blocks, and releases devices | The 3GPP procedure that changes the slice (Q4), and real attestation (Q3) |
-| N6 | [On-device agent access to the PS domain](../src/security_hub/hub/on_device.py) | A bootstrap agent keeps other agents locked until the device is cleared, and the network checks again | The real socket filter: an eBPF program written in C, tested on a target device (Q3) |
-| N7 | [Agent grants](../src/security_hub/agents/grants.py) | Short-lived grants that can only be narrowed when delegated, at most four times | Asymmetric keys and managed issuers (Q7) |
-| N8 | Agent revocation | Revoking a grant also stops everything delegated from it | Discovery, sessions across protocols, and shared revocation (Q7) |
+| N1 | [Running Hub service](../src/security_hub/hub/service.py) | A lab service joins quarantine, attestation, trust scores, and PS access over mutual TLS. It listens on the local computer unless told otherwise. | Saved state, more than one instance, and rules for an outage (Q1, Q5) |
+| N3 | [Audit log](../src/security_hub/hub/audit.py) | Detects changed, reordered, or inserted records, and exports verified records as RFC 5424 syslog lines | Protected storage, retention, and the fields a real SIEM needs (Q6). Records cut from the end are noticed only by comparing with a saved copy of the last hash. |
+| N5 | [Quarantine flow](../src/security_hub/hub/quarantine.py) | Holds, clears, returns, blocks, and releases devices. A [signed attestation result](../src/security_hub/hub/attestation.py) for the right device, request, and software is verified. | The 3GPP procedure that changes the slice (Q4), and evidence from device hardware behind the signed result (Q3) |
+| N6 | On-device agent access to the PS domain | An [eBPF filter in C](../bpf/ps_domain_filter.bpf.c) blocks agents until the device is cleared and stops open connections when clearance is lost. CI tests it in a Linux kernel. A [bootstrap agent model](../src/security_hub/hub/on_device.py) and the network check each agent. | A bootstrap agent that controls the filter, and a test on a target device (Q3) |
+| N7 | [Agent grants](../src/security_hub/agents/grants.py) | Short-lived Ed25519 grants that can only be narrowed when delegated, at most four times. A service with the public key can check grants but not create them. | A managed issuer and key rotation (Q7) |
+| N8 | [Agent revocation](../src/security_hub/agents/revocations.py) | Revoking a grant also stops everything delegated from it, in every process that shares the revocation file | Discovery, sessions across protocols, and revocation across hosts (Q7) |
+| N13 | Post-quantum migration | Clearance requests can carry an [ML-DSA-65 signature](../src/security_hub/clearance/post_quantum.py) next to ECDSA. Once a device is enrolled with both, both are required. | Certificates, grants, attestation, and TLS, after an inventory (Q10) |
 
 ## Not done
 
@@ -62,12 +64,10 @@ These items need something that does not exist in this repository, such as a net
 
 | ID | Item | Design | Waiting for |
 | --- | --- | --- | --- |
-| N1 | Running Hub service | [Design notes](design/design-notes.md#runtime-components) | Q1, Q2, Q5 |
 | N4 | Connections to AMF, SMF, PCF, NRF, and NEF | [Design notes](design/design-notes.md#nf-integration-and-enforcement) | Q1 |
 | N10 | Real 5G stack and radio waveform tests | [Simulation design](design/ota-bit-flip-simulation-design.md#12-implementation-sequence-and-deliverables) | Q9 |
 | N11 | 6G AI domain integration | [Poster](poster.md#where-the-ai-domain-fits) | Q8 |
 | N12 | 6G radio security features | [6G access security](design/6g-access-stratum-security.md) | 3GPP decisions |
-| N13 | Post-quantum migration | [Overview](../README.md#pqc-migration) | Q10 |
 
 ## Needs more design information
 
@@ -76,15 +76,15 @@ These questions cannot be settled inside this repository. Until someone answers 
 | ID | Question | The lab version assumes | Information needed | Who can answer |
 | --- | --- | --- | --- | --- |
 | Q1 | How does the Hub connect to each network function? | No connection. All input is synthetic. | Supported events, interfaces, versions, and latency limits | Network operator and vendors |
-| Q2 | How is an access decision calculated? | All checks must pass; scores are not weighted. A device signs at 0.70, the gateway accepts at 0.72, and quarantine ends at 0.90 with risk of at most 0.30. | Inputs, their weight, and agreed trust limits | Project owner and operator |
-| Q3 | What proves that a device is genuine and healthy? | The caller states whether attestation passed. Nothing verifies it. | Attestation format, hardware root of trust, and who verifies it | Device vendors and operator |
+| Q2 | How is an access decision calculated? | All checks must pass; scores are not weighted. The limits are in a policy file: quarantine ends at a trust of 0.90 with risk of at most 0.30. In the separate clearance demo, a device signs at 0.70 and the gateway accepts at 0.72. | Inputs, their weight, and agreed trust limits | Project owner and operator |
+| Q3 | What proves that a device is genuine and healthy? | A lab verifier signs a result that names the device, the request, and its software. It does not check any hardware evidence first. | Attestation format, hardware root of trust, and who verifies it | Device vendors and operator |
 | Q4 | How does a device leave quarantine? | Three failed attempts or 300 seconds block the device. An operator releases it back to quarantine. | Slice and data network names, time limits, retry rules, and the 3GPP procedure that changes the allowed slices. The design shows `Npcf_PolicyAuthorization` for this step, which needs checking against the specifications. | Operator and 3GPP specifications |
 | Q5 | What happens when the Hub is down? | No access without the Hub: a failed audit write or an unknown state means refusal. This suits a lab, not emergency calls. | Which access continues, for how long, and who can override it | Mission-critical service owner |
 | Q6 | What must be logged, and for how long? | Time, event, subject, target, outcome, reason, and policy version. Nothing is deleted. | Event fields, retention, access rules, and SIEM format | Operator security and privacy teams |
-| Q7 | Which agent credentials are used? | Grants signed with a shared key, valid for at most 300 seconds. Revocation applies at the next check. | Credential format, issuer, lifetime, and how fast revocation must take effect | Project owner and operator |
+| Q7 | Which agent credentials are used? | Grants signed with Ed25519, or with a shared key in the small demo, valid for at most 300 seconds. Revocation applies at the next check. | Credential format, issuer, lifetime, and how fast revocation must take effect | Project owner and operator |
 | Q8 | How would the Hub admit traffic to the AI domain? | The Hub has no role in the AI domain. | The final AI1 and AI2 interfaces, and an agreed role for the Hub at the AI gateway | 3GPP study results |
 | Q9 | Which 5G test stack is used? | A packet model without a radio or 5G stack. | Pinned software version, radio setup, and permission to test | Lab owner |
-| Q10 | What has to move to post-quantum algorithms first? | ECDSA P-256 for devices, HMAC-SHA-256 for grants and the audit log. | An inventory of the algorithms in use, data lifetimes, and target algorithms | Operator and vendors |
+| Q10 | What has to move to post-quantum algorithms first? | Only the clearance request has an optional ML-DSA-65 signature. ECDSA P-256 is used for certificates, Ed25519 for grants and attestation, and HMAC-SHA-256 for the audit log. | An inventory of the algorithms in use, data lifetimes, and target algorithms | Operator and vendors |
 | Q11 | Which data can train the models? | Generated telemetry and simulator runs. | Authorized, representative telemetry with labeled anomalies | Operator |
 
 ## Limitations
@@ -98,13 +98,17 @@ These questions cannot be settled inside this repository. Until someone answers 
 - **L7. The 6G material may change.** It follows vendor proposals and unfinished 3GPP studies.
 - **L8. No compliance claim.** Alignment with 3GPP, GSMA, ETSI, NIST, and ISO/IEC standards is a design aim.
 - **L9. Application authentication does not cover packet headers.** Random flips that cancel out inside the header can pass while the data stays correct.
-- **L10. State is kept in memory.** Devices in quarantine and revoked grants are forgotten when the process ends.
-- **L11. Grants use a shared key.** Anyone who can check a grant can also create one.
+- **L10. Most state is kept in memory.** Device states and trust scores are forgotten when the Hub stops, so devices have to be admitted again. Revoked grants are kept only when the shared file is used.
+- **L11. A shared grant key is still possible.** With it, anyone who can check a grant can also create one. Use an Ed25519 key pair instead, as the Hub service demo does.
+- **L12. The Hub service is for a lab.** Its certificates come from a throwaway authority, and there is no certificate revocation. It has had no load test and no independent security review.
+- **L13. The eBPF filter trusts root.** A process with root rights on the device can change it, and it was tested only over the loopback interface.
 
 ## Suggested order
 
-1. Agree on the trust limits and the policy format (Q2).
-2. Settle the quarantine procedure (Q4) and the attestation format (Q3).
-3. Choose agent credentials (Q7), then replace the shared grant key.
-4. Write and test the eBPF socket filter on a target device (N6).
-5. Work with an operator on Q1, Q5, and Q6 before starting N1 and N4.
+Everything that could be built without an outside answer is built. Each remaining step starts with a decision or a device:
+
+1. Agree on the trust limits (Q2) and put them in the policy file.
+2. Settle the attestation format (Q3) and the quarantine procedure (Q4), then finish P1 and N5.
+3. Choose the agent credentials and their issuer (Q7), then finish P3, N7, and N8.
+4. Pick a target device, and connect the bootstrap agent to the eBPF filter on it (N6).
+5. Work with an operator on Q1, Q5, and Q6 before finishing N1 and N3 and starting N4.

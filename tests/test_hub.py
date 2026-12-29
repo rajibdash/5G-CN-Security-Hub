@@ -8,6 +8,7 @@ Description: Tests for the access policy, quarantine, audit log, and PS access.
 import hashlib
 import json
 import math
+import re
 import tempfile
 import threading
 from dataclasses import replace
@@ -18,14 +19,18 @@ from security_hub.agents import GovernanceAgent, GrantAuthority
 from security_hub.hub import (
     AccessContext,
     AccessPolicy,
+    AttestationPolicy,
+    AttestationService,
     AuditLog,
     BootstrapAgent,
     DeviceState,
     PsDomainGateway,
     QuarantineController,
     agent_subject,
+    export_siem,
     verify_audit_log,
 )
+from security_hub.keys import SharedKey
 
 KEY = b"k" * 32
 GOOD = AccessContext("d", "ps", frozenset({"ps"}), True, True, 0.95, 0.1, 1.0)
@@ -35,8 +40,6 @@ RECORD = {
 }
 
 
-# TODO: N1 - Test one device through clearance, quarantine, and PS access.
-# TODO: N2 - Test an operator policy file.
 class PolicyTests(TestCase):
     def test_only_complete_evidence_is_allowed(self) -> None:
         policy = AccessPolicy()
@@ -79,6 +82,24 @@ class PolicyTests(TestCase):
                 AccessPolicy(**settings)
 
 
+    def test_an_operator_policy_file(self) -> None:
+        example = Path(__file__).resolve().parents[1] / "examples/access_policy.json"
+        self.assertEqual(AccessPolicy.load(example), AccessPolicy())
+        settings = json.loads(example.read_text())
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "policy.json"
+            path.write_text(json.dumps({**settings, "maximum_risk": 0.05}))
+            policy = AccessPolicy.load(path)
+            self.assertEqual(policy.evaluate(GOOD).reason, "risk_too_high")
+            for bad in (
+                {}, [], {**settings, "maximum_riks": 0.1}, {**settings, "maximum_risk": "x"},
+                {k: v for k, v in settings.items() if k != "maximum_risk"},
+            ):
+                path.write_text(json.dumps(bad))
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    AccessPolicy.load(path)
+
+
 class HubTestCase(TestCase):
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
@@ -96,7 +117,7 @@ class HubTestCase(TestCase):
 
 
 # TODO: N4 - Test the network-function adapters against a recorded exchange.
-# TODO: N5 - Test with real attestation evidence and a slice change.
+# TODO: N5 - Test with evidence from device hardware and a slice change.
 class QuarantineTests(HubTestCase):
     def test_a_device_leaves_quarantine_only_with_good_evidence(self) -> None:
         nonce = self.hub.admit("d")
@@ -149,6 +170,48 @@ class QuarantineTests(HubTestCase):
             self.hub.recheck(replace(GOOD, device_id="inside", trust_score=0.1))
         self.assertIs(self.hub.state("inside"), DeviceState.BLOCKED)
 
+    def test_a_signed_result_replaces_the_callers_flag(self) -> None:
+        wall = 500.0
+        key = SharedKey(b"v" * 32)
+        service = AttestationService("verifier", key, clock=lambda: wall)
+        others = {
+            "attestation_not_authentic": AttestationService(
+                "verifier", SharedKey(b"w" * 32), clock=lambda: wall
+            ),
+            "attestation_from_another_verifier": AttestationService(
+                "other", key, clock=lambda: wall
+            ),
+            "evidence_not_fresh": AttestationService(
+                "verifier", key, clock=lambda: wall - 31
+            ),
+        }
+        hub = QuarantineController(
+            AccessPolicy(), self.audit, maximum_failures=20,
+            attestation=AttestationPolicy("verifier", key, {"good"}, clock=lambda: wall),
+        )
+        # The caller's own flag says that all is well each time
+        old = hub.admit("d")
+        self.assertEqual(
+            hub.submit_evidence("d", old, GOOD).reason, "attestation_not_authentic"
+        )
+
+        def submit(make) -> str:
+            nonce = hub.next_nonce("d")
+            return hub.submit_evidence("d", nonce, GOOD, make(nonce)).reason
+
+        for reason, signer in others.items():
+            with self.subTest(reason=reason):
+                self.assertEqual(submit(lambda n: signer.attest("d", n, "good")), reason)
+        for make, reason in (
+            (lambda n: service.attest("d", old, "good"), "attestation_for_another_request"),
+            (lambda n: service.attest("e", n, "good"), "attestation_for_another_request"),
+            (lambda n: service.attest("d", n, "bad"), "device_software_not_accepted"),
+            (lambda n: None, "attestation_not_authentic"),
+        ):
+            with self.subTest(reason=reason):
+                self.assertEqual(submit(make), reason)
+        self.assertEqual(submit(lambda n: service.attest("d", n, "good")), "policy_allow")
+
     def test_a_clock_that_runs_backwards_does_not_extend_the_limit(self) -> None:
         self.now = 1_000.0
         nonce = self.hub.admit("d")
@@ -182,7 +245,7 @@ class QuarantineTests(HubTestCase):
                 call("nobody")
 
 
-# TODO: N3 - Test retention and SIEM export.
+# TODO: N3 - Test protected storage and retention.
 class AuditTests(HubTestCase):
     def test_changes_are_detected(self) -> None:
         for number in range(3):
@@ -222,6 +285,26 @@ class AuditTests(HubTestCase):
             thread.join()
         self.assertEqual(verify_audit_log(self.path, KEY)[0], 400)
 
+    def test_siem_export(self) -> None:
+        hostile = 'a"] \\ [x="1"]\n<13>1 forged\u2028'
+        self.audit.append(**{**RECORD, "subject": hostile, "outcome": "deny"})
+        self.audit.append(**RECORD)
+        target = self.path.with_name("siem.log")
+        self.assertEqual(export_siem(self.path, KEY, target), 2)
+        lines = target.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertRegex(lines[0], r"^<108>1 \S+ - security-hub - - \[audit@32473 .*\]$")
+        self.assertTrue(lines[1].startswith("<109>1 "))
+        # Every quote or bracket inside a value is escaped, so none can end it early
+        value = re.search(r' subject="((?:[^"\\\]]|\\.)*)" ', lines[0]).group(1)
+        self.assertIn("forged", value)
+        with self.assertRaises(FileExistsError):
+            export_siem(self.path, KEY, target)
+        self.path.write_text("changed")
+        with self.assertRaisesRegex(ValueError, "fails verification"):
+            export_siem(self.path, KEY, self.path.with_name("other.log"))
+        self.assertFalse(self.path.with_name("other.log").exists())
+
     def test_only_the_listed_fields_are_stored(self) -> None:
         for fields in ({**RECORD, "imsi": "1"}, {"event": "e"}, {**RECORD, "event": 1}):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
@@ -230,7 +313,8 @@ class AuditTests(HubTestCase):
             AuditLog(self.path, b"short")
 
 
-# TODO: N6 - Test the eBPF filter on a device, including open connections.
+# The eBPF filter itself is tested in a Linux kernel by bpf/test_filter.py.
+# TODO: N6 - Test the filter on a target device, driven by the bootstrap agent.
 class PsDomainTests(HubTestCase):
     CODE = b"agent v1"
 

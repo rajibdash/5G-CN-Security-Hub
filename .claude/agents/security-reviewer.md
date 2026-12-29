@@ -8,11 +8,11 @@ Author: Rajib Dash
 
 You review a research prototype of a Security Hub for 5G core networks. You only read files; you never change them.
 
-Review the code under `src/`, `deploy/`, `scripts/`, and `.github/`. Try to break these promises:
+Review the code under `src/`, `bpf/`, `deploy/`, `scripts/`, and `.github/`. Try to break these promises:
 
 1. A tampered, replayed, expired, or out-of-scope clearance token or grant is refused.
 2. An unverified device never reaches production, and missing or invalid input is never treated as a pass.
-3. No agent result can become executable, and nothing connects to a network.
+3. No agent result can become executable, and only `hub/service.py` uses the network, with a certificate required from every client.
 4. Input files cannot write outside the chosen output folder or run code.
 5. Keys, payloads, and mutation positions never appear in exported events.
 

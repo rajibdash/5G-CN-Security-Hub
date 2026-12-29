@@ -71,6 +71,9 @@ with open(sys.argv[1], encoding="utf-8") as stream:
 if result["state"] != "COMPLETED" or result["advisory_assessment"]["executable"]:
     sys.exit("ERROR: the smoke test returned an unexpected result")
 PY
-[ "$demo" = no ] || "$target/bin/python" examples/run_clearance_demo.py >/dev/null
+if [ "$demo" = yes ]; then
+    "$target/bin/python" examples/run_clearance_demo.py >/dev/null
+    "$target/bin/python" examples/run_hub_service_demo.py >/dev/null
+fi
 
 echo "Installed. Activate with: . \"$target/bin/activate\""
