@@ -1,4 +1,4 @@
-<h1 align="center">Security Hub framework design for 5G core networks (draft)</h1>
+<h1 align="center">Security Hub framework design for 5G core networks</h1>
 
 This document proposes a Network Security Hub that assesses and clears devices before they access a 5G SA core network. It also covers applicable 4G/LTE-to-5G mobility cases.
 

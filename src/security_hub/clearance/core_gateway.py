@@ -159,8 +159,9 @@ class FiveGCoreAIDomainGateway:
             )
 
         # 6. Enforce AI Behavioral Trust policy on the device's own score and the
-        # network's. Maybe also re-register the device signature when the AI
-        # security policy changes with the network state.
+        # network's. The trust limit is fixed for the life of the gateway: a stricter
+        # policy needs a new gateway. To replace a device key, revoke the device
+        # and register it again.
         scores = (payload.get("trust_score"), observed_trust)
         if not all(_is_trust_score(score) for score in scores):
             return False, "REJECTED: Missing or invalid trust score."

@@ -1,8 +1,7 @@
 <h1 align="center">5G Core Security Hub — Implementation Design Notes</h1>
 
-> **Status:** draft for review and possible later integration into the README. These notes are personal
-> investigations. They are not final or authoritative project documentation and do not represent the
-> objectives of any telecom operator.
+> **Status:** design proposal by the author. It does not represent the objectives of any telecom operator, and it is
+> not a 3GPP specification. The [status tracker](../status.md) shows which parts have code.
 
 ## Purpose and placement
 
@@ -147,9 +146,9 @@ Collect only fields needed for a defined policy or detection purpose. Prefer pse
 
 Define stable internal event and policy schemas, with versioned adapters for NF/API variations and explicit handling of unknown fields or unsupported versions. Keep detectors and enforcement connectors replaceable. Track applicable 3GPP releases and deployment capabilities, and verify each integration against the operator’s supported interfaces; do not assume a future standard or optional feature is universally available.
 
-## README diagram guidance
+## Views an implementation needs
 
-When this draft is reviewed for possible README integration, include implementation-focused views showing:
+Before building an integration, document these views for the target network:
 
 - Security Hub placement alongside 5G core NFs, outside the user-data path.
 - Trust boundaries between NFs, the Hub, platform services, and external applications.

@@ -69,19 +69,21 @@ These items need something that does not exist in this repository, such as a net
 
 ## Needs more design information
 
-| ID | Open question | Information needed | Likely source |
-| --- | --- | --- | --- |
-| Q1 | How does the Hub connect to each network function? | Supported events, interfaces, versions, and latency limits | Network operator and vendors |
-| Q2 | How is an access decision calculated? | Inputs, their weight, and agreed trust limits. The lab defaults are 0.70 for a device to sign, 0.72 for the gateway, and 0.90 for leaving quarantine. | Project owner and operator |
-| Q3 | What proves that a device is genuine and healthy? | Attestation format, hardware root of trust, and who verifies it | Device vendors and operator |
-| Q4 | How does a device leave quarantine? | Slice and data network names, time limits, retry rules, and the 3GPP procedure that changes the allowed slices. The design shows `Npcf_PolicyAuthorization` for this step, which needs checking against the specifications. | Operator and 3GPP specifications |
-| Q5 | What happens when the Hub is down? | Which access continues, for how long, and who can override it | Mission-critical service owner |
-| Q6 | What must be logged, and for how long? | Event fields, retention, access rules, and SIEM format | Operator security and privacy teams |
-| Q7 | Which agent credentials are used? | Credential format, issuer, lifetime, and how fast revocation must take effect | Project owner and operator |
-| Q8 | How would the Hub admit traffic to the AI domain? | The final AI1 and AI2 interfaces, and an agreed role for the Hub at the AI gateway | 3GPP study results |
-| Q9 | Which 5G test stack is used? | Pinned software version, radio setup, and permission to test | Lab owner |
-| Q10 | What has to move to post-quantum algorithms first? | An inventory of the algorithms in use, data lifetimes, and target algorithms | Operator and vendors |
-| Q11 | Which data can train the models? | Authorized, representative telemetry with labeled anomalies | Operator |
+These questions cannot be settled inside this repository. Until someone answers them, the code uses the assumption shown.
+
+| ID | Question | The lab version assumes | Information needed | Who can answer |
+| --- | --- | --- | --- | --- |
+| Q1 | How does the Hub connect to each network function? | No connection. All input is synthetic. | Supported events, interfaces, versions, and latency limits | Network operator and vendors |
+| Q2 | How is an access decision calculated? | All checks must pass; scores are not weighted. A device signs at 0.70, the gateway accepts at 0.72, and quarantine ends at 0.90 with risk of at most 0.30. | Inputs, their weight, and agreed trust limits | Project owner and operator |
+| Q3 | What proves that a device is genuine and healthy? | The caller states whether attestation passed. Nothing verifies it. | Attestation format, hardware root of trust, and who verifies it | Device vendors and operator |
+| Q4 | How does a device leave quarantine? | Three failed attempts or 300 seconds block the device. An operator releases it back to quarantine. | Slice and data network names, time limits, retry rules, and the 3GPP procedure that changes the allowed slices. The design shows `Npcf_PolicyAuthorization` for this step, which needs checking against the specifications. | Operator and 3GPP specifications |
+| Q5 | What happens when the Hub is down? | No access without the Hub: a failed audit write or an unknown state means refusal. This suits a lab, not emergency calls. | Which access continues, for how long, and who can override it | Mission-critical service owner |
+| Q6 | What must be logged, and for how long? | Time, event, subject, target, outcome, reason, and policy version. Nothing is deleted. | Event fields, retention, access rules, and SIEM format | Operator security and privacy teams |
+| Q7 | Which agent credentials are used? | Grants signed with a shared key, valid for at most 300 seconds. Revocation applies at the next check. | Credential format, issuer, lifetime, and how fast revocation must take effect | Project owner and operator |
+| Q8 | How would the Hub admit traffic to the AI domain? | The Hub has no role in the AI domain. | The final AI1 and AI2 interfaces, and an agreed role for the Hub at the AI gateway | 3GPP study results |
+| Q9 | Which 5G test stack is used? | A packet model without a radio or 5G stack. | Pinned software version, radio setup, and permission to test | Lab owner |
+| Q10 | What has to move to post-quantum algorithms first? | ECDSA P-256 for devices, HMAC-SHA-256 for grants and the audit log. | An inventory of the algorithms in use, data lifetimes, and target algorithms | Operator and vendors |
+| Q11 | Which data can train the models? | Generated telemetry and simulator runs. | Authorized, representative telemetry with labeled anomalies | Operator |
 
 ## Limitations
 

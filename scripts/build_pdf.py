@@ -486,7 +486,7 @@ class Book:
 <style>{style}{HtmlFormatter().get_style_defs(".highlight")}</style></head><body>
 <section class="cover"><h1>{TITLE}</h1>
 <div class="sub">Architecture, mission-critical security, AI-enabled operations, 6G research directions, and implementation guidance</div>
-<dl><dt>Author</dt><dd>Rajib Dash</dd><dt>Edition</dt><dd>{self.edition}, draft technical design</dd>
+<dl><dt>Author</dt><dd>Rajib Dash</dd><dt>Edition</dt><dd>{self.edition}, research design</dd>
 <dt>Repository</dt><dd><a href="{REPOSITORY}">{REPOSITORY.removeprefix("https://")}</a></dd></dl></section>
 <section class="front"><h2>About This Document</h2>
 <p>This document proposes a Network Security Hub that assesses and clears devices before they access a 5G Core network. It describes the design, the supporting research, and a small software prototype.</p>

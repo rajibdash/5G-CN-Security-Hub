@@ -29,7 +29,7 @@ The PDFs cover different subjects and have different levels of authority. Standa
 | Mission-critical service continuity | Include service criticality, latency budgets, and safety constraints in control selection. Test overload handling, priority treatment, redundancy, graceful degradation, and recovery without depending on an unavailable Hub. |
 | AI-enabled security | Establish ownership and integrity controls for models, training/reference data, prompts or inputs, and outputs. Evaluate drift, false positives, adversarial behavior, privacy, and human approval requirements before using model output to influence access decisions. |
 | Governance and evidence | Maintain a deployment-specific crosswalk from risks to controls and source clauses. Record scope, edition, rationale, owner, evidence, exceptions, remediation, and retest; do not treat a mapping or a standards target as certification. |
-| Incident (risk/predictive threat) reporting and management | To be defined. |
+| Incident reporting and predictive risk management | Treat a model alert as a lead, not a confirmed incident. Have a person confirm it, preserve the audit records, and contain the smallest scope first: one grant, then one agent, then one device. Follow the operator's reporting duties, and feed lessons back into the policy. See [NIST SP 800-61r3](../references/standards-and-guidance/nist-sp-800-61r3.pdf) and the [agent incident steps](design/agentic-ai-identity-framework.md#103-incident-response). The prototype covers revocation, blocking, and the audit log; it has no incident workflow. |
 
 ## Source-by-source summary
 
