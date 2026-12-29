@@ -37,49 +37,63 @@ The **Security Hub** is a separate security layer beside the 5G Core. It combine
 
 ## 3. Architecture
 
-Solid lines are standard 5G paths. Dotted lines are proposed, operator-defined Hub integrations, not standardized 3GPP interfaces.
+Solid lines between domains are standard 5G paths; inside the Hub they join its parts. Dotted lines are proposed, operator-defined Hub integrations, not standardized 3GPP interfaces.
 
 ```mermaid
 %%{init: {"layout": "dagre"}}%%
-flowchart TB
-    accTitle: Security Hub beside the 5G Core
-    Evidence["Device posture<br/>and attestation"]
-    Hub["SECURITY HUB<br/>Identity • posture<br/>risk • audit"]
-    PEP["Operator-owned policy<br/>and admission controls"]
+flowchart LR
+    accTitle: Security Hub beside the RAN, transport, and core domains
+    Evidence["Device posture,<br/>monitor scores,<br/>path reports"]
+    subgraph Hub["SECURITY HUB"]
+        Policy["Policy engine<br/>decides access"]
+        Quarantine["Quarantine<br/>device states"]
+        Audit["Audit log<br/>every decision"]
+    end
     Ops["Operator review<br/>SIEM / SOAR"]
+    Watchdog["Slice watchdog<br/>withdraws slices<br/>if the Hub is silent"]
 
-    AMF["AMF<br/>Access"]
-    PCF["PCF<br/>Policy"]
-    SMF["SMF<br/>Sessions"]
-
-    UE["UE<br/>Device"]
-    RAN["gNB<br/>Base station"]
-    UPF["UPF<br/>Packet forwarding"]
+    UE["Device<br/>AI agents, eBPF filter"]
+    subgraph RAN["RAN domain"]
+        GNB["Ground cell<br/>gNB (TN)"]
+        SAT["Satellite<br/>(NTN)"]
+    end
+    subgraph Transport["Transport domain"]
+        BH["Backhaul<br/>N2, N3, IPsec"]
+        FL["Feeder link<br/>N2, N3 if the gNB<br/>is in orbit, IPsec"]
+    end
+    subgraph Core["Core domain (PS)"]
+        AMF["AMF, SMF, PCF<br/>NSSAAF"]
+        UPF["UPF<br/>Packet forwarding"]
+    end
     DN["Data<br/>network"]
 
-    Evidence -.-> Hub
-    Hub -.->|"Scoped<br/>decision input"| PEP
-    Hub -.->|"Alerts and<br/>audit"| Ops
-    PEP -.-> AMF
-    PEP -.-> PCF
-    PEP -.-> SMF
-    AMF <--> PCF
-    PCF <--> SMF
-    RAN <-->|"N2: signaling"| AMF
-    SMF <-->|"N4: rules"| UPF
-    UE <-->|"Radio"| RAN
-    RAN <-->|"N3: user data"| UPF
+    Evidence -.-> Policy
+    Policy --- Quarantine
+    Quarantine --- Audit
+    Audit -.->|"Alerts and<br/>audit"| Ops
+    Quarantine -.->|"Allow or withdraw<br/>the slice"| Watchdog
+    Watchdog -.->|"Slice revocation<br/>through the NSSAAF"| AMF
+    Quarantine -.->|"Clearance for<br/>the filter"| UE
+    UE <-->|"Radio"| GNB
+    UE <-->|"Radio"| SAT
+    GNB <--> BH
+    SAT <--> FL
+    BH <--> AMF
+    BH <--> UPF
+    FL <--> AMF
+    FL <--> UPF
+    AMF <-->|"N4"| UPF
     UPF <-->|"N6"| DN
 
     classDef hub fill:#12395f,stroke:#12395f,color:#ffffff
     classDef proposed fill:#e8eef5,stroke:#12395f,color:#12395f
     classDef data fill:#e3f3e6,stroke:#2f7d43,color:#173d21
-    class Hub hub
-    class Evidence,PEP,Ops proposed
-    class UE,RAN,UPF,DN data
+    class Policy,Quarantine,Audit hub
+    class Evidence,Watchdog,Ops proposed
+    class UE,GNB,SAT,UPF,DN data
 ```
 
-Green marks the user-data path, which the Hub does not touch. This view is simplified: AMF and SMF events also feed the Hub, as shown in the [design notes](design/design-notes.md#hub-placement-trust-boundaries-and-interaction).
+Dark blue marks the Hub, which exists as lab code. Light blue marks the evidence, the slice watchdog (lab code), and operator review: integrations that no 3GPP interface defines. Green marks the user-data path, which the Hub does not sit in or inspect. This view is simplified: AMF and SMF events also feed the Hub, as shown in the [design notes](design/design-notes.md#hub-placement-trust-boundaries-and-interaction).
 
 ### Where the AI domain fits
 
@@ -298,6 +312,8 @@ These priorities come from the published 5G vulnerability survey reviewed in the
 | Hub service, device certificates, and attestation results | Lab version runs over mutual TLS |
 | eBPF socket filter for on-device agents | Tested in a Linux kernel, not on a device |
 | Checks for handovers between ground and satellite networks ([TN-NTN](design/ntn-security.md)) | Lab version runs on simulated orbits |
+| Simulations with SGP4, ProVerif, and ns-3 ([simulations](../simulations/README.md)) | Run; the key and orbit rules held, and jamming cannot be prevented |
+| Security while the Hub is down or overloaded ([outage](design/hub-outage-security.md)) | Lab version measured on one computer |
 | Real slice change and hardware attestation | Design only |
 | Managed agent credentials | Design only |
 | 6G AI domain and other 6G extensions | Design only, based on studies that are still changing |

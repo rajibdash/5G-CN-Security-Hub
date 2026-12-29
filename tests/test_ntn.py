@@ -9,6 +9,7 @@ import contextlib
 import io
 import json
 import math
+import re
 import sys
 import tempfile
 from dataclasses import asdict, replace
@@ -320,6 +321,36 @@ class PathTests(TestCase):
         for _ in range(2):
             self.assertEqual(self.report(other).reason, "key_needs_renewal_by_the_core")
 
+    def test_the_key_rules_match_the_proverif_model(self) -> None:
+        """The Hub accepts a key exactly when simulations/handover_keys.pv proves it secret."""
+        model = (Path(__file__).resolve().parents[1] / "simulations/handover_keys.pv").read_text()
+        # ProVerif 2.05: "not attacker(...) is true" means secret
+        secret = {
+            "after_xn": False, "after_n2": True, "after_open_n2": False,
+            "after_refresh": True, "unchanged": False,
+        }
+        self.assertEqual(re.findall(r"^query attacker\((\w+)\)", model, re.M), list(secret))
+        ground, links = lab.ground_path(NOW), frozenset({"N2", "N3", "Xn"})
+        cases = {
+            "after_xn": [replace(
+                ground, key_source=KeySource.PREVIOUS_BASE_STATION, protected_links=links
+            )],
+            "after_n2": [replace(ground, key_source=KeySource.CORE)],
+            # The next base station is in orbit too, and its N2 link is open
+            "after_open_n2": [self.leo(base_station="gnb-leo-2", protected_links=frozenset({"N3"}))],
+            "after_refresh": [
+                replace(ground, key_source=KeySource.PREVIOUS_BASE_STATION, protected_links=links),
+                replace(ground, key_source=KeySource.CORE),
+            ],
+            "unchanged": [replace(ground, key_source=KeySource.UNCHANGED)],
+        }
+        for name, paths in cases.items():
+            with self.subTest(case=name):
+                self.monitor = self.start()
+                self.assertTrue(self.report(self.leo()).accepted)  # On a satellite gNB
+                decisions = [self.report(path) for path in paths]
+                self.assertIs(decisions[-1].accepted, secret[name])
+
     def test_a_refused_key_stays_refused_until_the_core_renews_it(self) -> None:
         ground = lab.ground_path(NOW)
         handed_over, unchanged = KeySource.PREVIOUS_BASE_STATION, KeySource.UNCHANGED
@@ -537,7 +568,7 @@ class HandoverTests(TestCase):
         )
         self.service = HubService(
             self.devices, gateway, {"sensor-7": ["ps"]}, LocalJsonlSink(folder / "events"),
-            access_paths=AccessPathMonitor(clock=lambda: self.now),
+            access_paths=AccessPathMonitor(clock=lambda: self.now), clock=lambda: self.now,
         )
         self.ask("m", "monitor", "/v1/assessment",
                  {"device_id": "sensor-7", "trust_score": 0.95, "risk_score": 0.1})
@@ -604,10 +635,53 @@ class HandoverTests(TestCase):
             self.assertEqual(self.connect()["outcome"], "deny")
         verify_audit_log(self.log, KEY)
 
+    def test_the_network_changes_in_the_middle_of_a_clearance(self) -> None:
+        """Each change between the nonce and the evidence stops the clearance."""
+        def assess(trust: float) -> None:
+            self.ask("m", "monitor", "/v1/assessment",
+                     {"device_id": "sensor-7", "trust_score": trust, "risk_score": 0.1})
+
+        def unregister() -> None:
+            """The device leaves the network, so the core cannot allow a slice."""
+            del self.core._devices["sensor-7"]
+
+        changes = [
+            ("bad handover", lambda: self.report(
+                replace(lab.leo_path(self.now), integrity="NIA0"), status=200),
+             400, "access path refused"),
+            ("unusable path report", lambda: self.ask(
+                "amf", "network", "/v1/path",
+                {"device_id": "sensor-7", "sequence": self.sequence + 1}, status=400),
+             400, "path_report_not_valid"),
+            ("monitor falls silent", lambda: setattr(self, "now", self.now + 61),
+             400, "no recent assessment"),
+            ("trust drops", lambda: assess(0.80), 200, "trust_below_production"),
+            ("operator blocks", lambda: self.ask(
+                "alice", "operator", "/v1/block", {"device_id": "sensor-7"}),
+             200, "device_blocked"),
+            ("core refuses the slice", unregister, 503, "cannot decide"),
+        ]
+        for what, change, status, reason in changes:
+            with self.subTest(what=what):
+                self.setUp()
+                self.report(lab.ground_path(self.now))
+                nonce = self.ask("sensor-7", "device", "/v1/nonce", {})["nonce"]
+                attestation = self.verifier.attest("sensor-7", nonce, "good")
+                change()
+                body = {"nonce": nonce, "slice": "ps", "attestation": attestation}
+                answer = self.ask("sensor-7", "device", "/v1/evidence", body, status)
+                self.assertIn(reason, answer.get("reason", answer.get("error", "")))
+                self.assertNotEqual(self.state(), "production")
+                self.assertNotIn("ps", self.core.allowed("sensor-7"))
+                self.connect(status=400 if status == 400 else 200)
+        self.assertIn("slice_change_failed", self.log.read_text())
+
     def test_access_ends_when_the_satellite_evidence_expires(self) -> None:
         self.report(lab.leo_path(self.now))
         self.clear()
         self.now += 181
+        self.ask("m", "monitor", "/v1/assessment",  # Only the satellite evidence is old
+                 {"device_id": "sensor-7", "trust_score": 0.95, "risk_score": 0.1})
         self.connect(status=400)
         self.service.maintain()
         self.assertEqual(self.state(), "quarantined")

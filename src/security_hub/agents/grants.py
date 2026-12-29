@@ -31,6 +31,12 @@ class GrantError(ValueError):
     """The grant is malformed, forged, expired, revoked, or not for this service."""
 
 
+class GrantDeadlineError(GrantError):
+    """An authentic grant without a usable deadline: none, a past one, or one too far
+    away. Its holder must be cleared again, not just refused.
+    """
+
+
 # TODO: N7 - Take the keys from a managed issuer (Q7).
 # TODO: N8 - Carry one session across agent protocols (Q7).
 class GrantAuthority:
@@ -51,7 +57,9 @@ class GrantAuthority:
         revocations: Revocations | None = None,
     ) -> None:
         require_name(issuer, "issuer")
-        if maximum_lifetime_s <= 0:
+        # The issuer and every service that checks its grants need the same value:
+        # a grant that lasts longer than a service allows sends the device back
+        if not is_number(maximum_lifetime_s) or maximum_lifetime_s <= 0:
             raise ValueError("maximum_lifetime_s must be positive")
         self._issuer = issuer
         self._key = SharedKey(key) if isinstance(key, bytes) else key
@@ -142,8 +150,15 @@ class GrantAuthority:
             raise GrantError("the grant has another issuer")
         if claims["audience"] != audience:
             raise GrantError("the grant is for another service")
-        if not claims["issued_at"] <= self._now() < claims["expires_at"]:
-            raise GrantError("the grant is not valid at this time")
+        issued, deadline, now = claims["issued_at"], claims["expires_at"], self._now()
+        if not is_number(deadline):
+            raise GrantDeadlineError("the grant has no deadline")
+        if not is_number(issued) or now < issued:
+            raise GrantError("the grant is not valid yet")
+        if now >= deadline:
+            raise GrantDeadlineError("the deadline of the grant has passed")
+        if deadline - issued > self._maximum_lifetime_s:
+            raise GrantDeadlineError("the deadline of the grant is too far away")
         if self._revocations.contains_any({claims["id"], *claims["ancestors"]}):
             raise GrantError("the grant is revoked")
         return claims
@@ -158,7 +173,12 @@ class GrantAuthority:
             claims = json.loads(bytes.fromhex(body)) if valid else None
         except (AttributeError, ValueError):
             claims = None
-        if not isinstance(claims, dict) or set(claims) != _CLAIMS:
+        if not isinstance(claims, dict):
+            raise GrantError("the grant is not authentic")
+        if set(claims) == _CLAIMS - {"expires_at"}:
+            # Sealed by the issuer, but without a deadline: never accepted
+            raise GrantDeadlineError("the grant has no deadline")
+        if set(claims) != _CLAIMS:
             raise GrantError("the grant is not authentic")
         return claims
 

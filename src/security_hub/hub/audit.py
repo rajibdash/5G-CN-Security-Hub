@@ -83,6 +83,10 @@ class AuditLog:
             if record["sequence"] == int(saved_count) and record["mac"] != saved_head:
                 raise ValueError("the audit log does not match the saved hash")
 
+    def records(self) -> Iterator[dict[str, Any]]:
+        """Yield the verified records of the current file, oldest first."""
+        return _verified(self._path, self._key) if self._path.exists() else iter(())
+
     def append(self, **fields: str) -> dict[str, object]:
         """Record one decision. Only the listed text fields are accepted."""
         if set(fields) != set(FIELDS) or not all(

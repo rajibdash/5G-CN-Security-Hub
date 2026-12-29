@@ -9,14 +9,15 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import random
 import threading
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import Protocol
 
 from security_hub.agents.governance import GovernanceAgent
-from security_hub.agents.grants import GrantAuthority, GrantError
-from security_hub.checks import require_name
+from security_hub.agents.grants import GrantAuthority, GrantDeadlineError, GrantError
+from security_hub.checks import is_name, require_name
 from security_hub.models import DecisionOutcome
 
 from .audit import AuditLog
@@ -26,7 +27,8 @@ from .socket_filter import SocketFilter
 
 CAPABILITY = "ps_domain.connect"
 AUDIENCE = "ps-domain-gateway"
-_VERSION = "lab-ps-access-v1"
+DEADLINE_REASON = "grant_deadline_missing_or_passed"
+_VERSION = "lab-ps-access-v2"
 
 
 def agent_subject(device_id: str, agent_name: str) -> str:
@@ -42,6 +44,10 @@ class PsDomainGateway:
 
     A compromised device can skip its own checks, so every connection is decided
     again here from the device state, the grant, and the policy.
+
+    ``agent_devices`` lists the devices that may run AI agents. They need a higher
+    trust score to leave quarantine. Without the list, every device may run agents,
+    so every device needs the higher score.
     """
 
     def __init__(
@@ -50,18 +56,33 @@ class PsDomainGateway:
         grants: GrantAuthority,
         governance: GovernanceAgent,
         audit: AuditLog,
+        agent_devices: Collection[str] | None = None,
     ) -> None:
+        if agent_devices is not None and (
+            isinstance(agent_devices, str) or not all(map(is_name, agent_devices))
+        ):
+            raise ValueError("agent_devices must be a collection of device names")
+        self._agent_devices = None if agent_devices is None else frozenset(agent_devices)
         self._devices = devices
         self._grants = grants
         self._governance = governance
         self._audit = audit
 
+    def allows_agents(self, device_id: str) -> bool:
+        """Return whether a device may run AI agents, so that the higher limit applies."""
+        return self._agent_devices is None or device_id in self._agent_devices
+
     def device_cleared(self, device_id: str) -> bool:
-        """Return whether the device is in production. An unknown device is not."""
+        """Return whether the agents of a device may use the network.
+
+        Only a device that is in production and may run agents. An unknown device is
+        not cleared, and the filter of a device without agents stays locked.
+        """
         try:
-            return self._devices.state(device_id) is DeviceState.PRODUCTION
+            state = self._devices.state(device_id)
         except ValueError:
             return False
+        return state is DeviceState.PRODUCTION and self.allows_agents(device_id)
 
     def connect(
         self, device_id: str, agent_name: str, grant: str, network: str
@@ -79,6 +100,9 @@ class PsDomainGateway:
     ) -> AccessDecision:
         """Decide and record. The caller must hold the device states."""
         reason = self._reason(device_id, subject, grant, network)
+        if reason == DEADLINE_REASON:
+            # Strict: access ends before the refusal is recorded
+            self._devices.return_for_clearance(device_id, reason)
         outcome = (
             AccessOutcome.ALLOW if reason == "policy_allow" else AccessOutcome.DENY
         )
@@ -95,10 +119,14 @@ class PsDomainGateway:
 
     def _reason(self, device_id: str, subject: str, grant: str, network: str) -> str:
         """Return ``policy_allow`` or the first reason to refuse."""
+        if not self.allows_agents(device_id):
+            return "device_not_enrolled_for_agents"
         if not self.device_cleared(device_id):
             return "device_not_cleared"
         try:
             principal = self._grants.verify(grant, AUDIENCE)
+        except GrantDeadlineError:
+            return DEADLINE_REASON
         except GrantError:
             return "grant_not_valid"
         if principal.identity != subject:
@@ -169,7 +197,8 @@ class BootstrapAgent:
                     self.sync()
                 except OSError:
                     pass  # Locked by sync, or else by the end of the lease
-                stop.wait(interval_s)
+                # Not all at the same moment, above all when the Hub comes back
+                stop.wait(interval_s * random.uniform(0.8, 1.0))
         finally:
             if self._filter:
                 self._filter.set_cleared(False)

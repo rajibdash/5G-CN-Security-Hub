@@ -20,7 +20,9 @@ New here? Start with the [poster](poster.md), then check the [status tracker](st
 | [Security Hub design](design/security-hub-design.md) | Understand the main design and its network diagrams |
 | [Implementation design notes](design/design-notes.md) | See the Hub's components, integration points, and quarantine flow |
 | [Security algorithms](design/security-algorithms.md) | See which algorithms protect on-device agents, and which new ones are being tested |
-| [TN-NTN security](design/ntn-security.md) | See what changes when a device moves between ground and satellite networks |
+| [TN-NTN security](design/ntn-security.md) | See what changes when a device moves between ground and satellite networks, and what the simulations showed |
+| [Defense in depth](design/defense-in-depth.md) | See the controls of each layer, what holds when one fails, and what happens when the network changes during a clearance |
+| [Hub outage and overload](design/hub-outage-security.md) | See which threats exist while the Hub is down, and how fast access ends and returns |
 | [Agentic AI identity framework](design/agentic-ai-identity-framework.md) | See how AI agents get identities and limited permissions |
 | [AI infusion in the 6G Core](design/6g-core-ai-infusion.md) | See where AI runs in a 6G core |
 | [6G access-stratum security](design/6g-access-stratum-security.md) | Follow the radio-side security changes |
@@ -34,4 +36,4 @@ New here? Start with the [poster](poster.md), then check the [status tracker](st
 | [Deployment](guides/deployment.md) | Install, check, and remove the delivery package |
 | [PyPI page](pypi.md) | See the short introduction shown on PyPI |
 
-The source PDFs are listed in the [reference library](../references/README.md).
+The source PDFs are listed in the [reference library](../references/README.md). The simulation programs are described in [simulations](../simulations/README.md).

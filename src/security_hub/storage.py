@@ -12,6 +12,7 @@ import time
 from collections.abc import Iterable
 from contextlib import closing
 from pathlib import Path
+from typing import ClassVar
 
 # A process whose clock is ahead must not drop entries that others still need
 MARGIN_S = 86_400
@@ -74,7 +75,13 @@ class ActiveLock:
     Take it before opening the audit log and the device states. The operating system
     releases it when the process ends, even after a crash, so no clock is involved.
     The file must be on a local disk: locks on network storage are not reliable.
+
+    A frozen process keeps the lock. Whoever supervises the Hub has to kill it before
+    another one can take over.
     """
+
+    # Without this, a lock that the caller does not store would be released at once
+    _all_held: ClassVar[set[ActiveLock]] = set()
 
     def __init__(self, path: str | Path) -> None:
         self._path = Path(path)
@@ -106,6 +113,7 @@ class ActiveLock:
                 return False
             raise OSError(f"cannot use the lock file: {error}") from error
         self._held = connection
+        self._all_held.add(self)
         return True
 
     def release(self) -> None:
@@ -113,6 +121,7 @@ class ActiveLock:
         if self._held:
             self._held.close()
             self._held = None
+            self._all_held.discard(self)
 
 
 class UsedTokens:

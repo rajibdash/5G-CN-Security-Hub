@@ -10,10 +10,10 @@ from __future__ import annotations
 import json
 import re
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from security_hub.checks import is_name
 from security_hub.files import parse_json
@@ -86,10 +86,14 @@ class AuditWitness:
         self._heads[name] = count, head
 
 
+class Refused(OSError):
+    """The other host answered, but could not do what was asked."""
+
+
 class Client(Protocol):
     """Sends one request to another host, such as a ``HubClient``."""
 
-    def post(self, path: str, body: dict[str, object]) -> dict[str, object]: ...
+    def post(self, path: str, body: Mapping[str, object]) -> dict[str, Any]: ...
 
 
 class RemoteWitness:

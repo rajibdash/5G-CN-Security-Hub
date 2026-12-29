@@ -17,7 +17,7 @@ Three principles run through every part of the design:
 | Topic | Conclusion |
 | --- | --- |
 | Access security | Device identity and posture strengthen an access decision only when they are verified, current, and combined with subscriber authentication. |
-| Mission-critical service | Availability is part of security. A Hub outage must not interrupt ongoing critical calls or open unrestricted access. |
+| Mission-critical service | Availability is part of security. A Hub outage must not open unrestricted access, and should not interrupt ongoing critical calls. The lab's fail-closed rule does not meet the second goal yet: it ends all access, including open sessions (question Q5). |
 | 5G vulnerabilities | Signaling floods and container or orchestration compromise need the most urgent assessment. User-plane visibility and slice isolation also need more attention. |
 | AI agents | Each agent needs its own verifiable identity, narrow and short-lived permissions, and a revocation path that works across protocols. |
 | 6G evolution | Protection should extend to lower-layer signaling and broadcast information, with separate keys for each role and room to change algorithms. |
@@ -39,6 +39,10 @@ The device clearance demonstration shows the access flow on synthetic data. A tr
 The Hub demonstration shows a device leaving quarantine and its on-device agents then reaching the packet-switched domain. Each agent needs its own short-lived grant, and access ends when the device loses trust. The Hub also runs as a lab service, where every client proves its name and role with a certificate. An eBPF filter, tested in a Linux kernel, blocks the agents and stops their open connections. None of this includes signaling in a 5G network.
 
 The satellite demonstration shows which handovers between ground and satellite networks are refused: without integrity protection, with an unprotected link to the ground, with a key that a satellite knew, or with a position that the measured delays contradict. In the tests, the Hub then withdraws access. All satellites are simulated.
+
+Three independent tools support these rules. SGP4 confirms the orbit calculation within 30 m, ProVerif confirms which handover keys an attacker in orbit learns, and ns-3 shows that a satellite cell is about 35 dB easier to jam than a ground cell. Jamming cannot be prevented, so the Hub has to fail closed.
+
+When the Hub itself is down, access still ends: the device's filter locks within 5 seconds, and a watchdog outside the Hub withdraws the slice within about 15 seconds. Under twice the load that the Hub accepts, no check was skipped. All of this was measured on one computer with a lab model of the core.
 
 ## Limits of this work
 

@@ -35,6 +35,8 @@ class AccessContext:
     trust_score: float
     risk_score: float
     evidence_age_s: float
+    # The stricter value unless a caller states otherwise; anything but False counts
+    runs_agents: bool = True
 
 
 @dataclass(frozen=True)
@@ -51,22 +53,29 @@ class AccessPolicy:
     """Lab defaults, not agreed values: an operator has to choose its own.
 
     Below ``deny_below_trust`` a device is refused. From there up to
-    ``production_trust`` it stays in quarantine.
+    ``production_trust`` it stays in quarantine. A device that runs AI agents needs
+    ``production_trust_with_agents``, because each of its agents can act on the
+    network by itself.
     """
 
     deny_below_trust: float = 0.72
     production_trust: float = 0.90
+    production_trust_with_agents: float = 0.95
     maximum_risk: float = 0.30
     maximum_evidence_age_s: float = 30.0
-    version: str = "lab-access-policy-v1"
+    version: str = "lab-access-policy-v2"
 
     def __post_init__(self) -> None:
         if not (
             _fraction(self.deny_below_trust)
             and _fraction(self.production_trust)
+            and _fraction(self.production_trust_with_agents)
             and 0 < self.deny_below_trust <= self.production_trust
+            <= self.production_trust_with_agents
         ):
-            raise ValueError("trust limits must satisfy 0 < deny <= production <= 1")
+            raise ValueError(
+                "trust limits must satisfy 0 < deny <= production <= with agents <= 1"
+            )
         if not _fraction(self.maximum_risk):
             raise ValueError("maximum_risk must be between 0 and 1")
         if not is_number(self.maximum_evidence_age_s) or self.maximum_evidence_age_s <= 0:
@@ -117,6 +126,10 @@ class AccessPolicy:
             return self._decide(quarantine, "risk_too_high")
         if context.trust_score < self.production_trust:
             return self._decide(quarantine, "trust_below_production")
+        if context.runs_agents is not False and (
+            context.trust_score < self.production_trust_with_agents
+        ):
+            return self._decide(quarantine, "trust_below_production_with_agents")
         return self._decide(AccessOutcome.ALLOW, "policy_allow")
 
     def _decide(self, outcome: AccessOutcome, reason: str) -> AccessDecision:

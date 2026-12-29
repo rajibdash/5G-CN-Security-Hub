@@ -1,0 +1,49 @@
+(* Author: Rajib Dash
+   Description: Which radio keys an attacker learns after a satellite base station is taken over.
+
+   Run with ProVerif 2.05:  proverif simulations/handover_keys.pv
+   Each case sends one secret message under the key that the new base station uses.
+   The attacker controls the public channel c and knows the key of the base station
+   in orbit that the device has left. Key derivation (TS 33.501 annex A) is modeled as a
+   one-way function; the target's cell identity and frequency are public. *)
+
+free c: channel.
+free protected_a, protected_b: channel [private].  (* IPsec on N2 *)
+
+type key.
+fun kdf(key, bitstring): key.
+fun senc(bitstring, key): bitstring.
+reduc forall m: bitstring, k: key; sdec(senc(m, k), k) = m.
+
+free target_cell: bitstring.
+free k_amf: key [private].  (* Known only to the core and the device *)
+
+free after_xn, after_n2, after_open_n2, after_refresh, unchanged: bitstring [private].
+
+query attacker(after_xn).        (* 1. Xn handover: key from the previous base station *)
+query attacker(after_n2).        (* 2. N2 handover: key from the core over IPsec *)
+query attacker(after_open_n2).   (* 3. As 2, but N2 to orbit is not protected *)
+query attacker(after_refresh).   (* 4. Xn handover, then a new key from the core *)
+query attacker(unchanged).       (* 5. No new key at all *)
+
+process
+  new k_satellite: key;
+  out(c, k_satellite);  (* The previous base station, in orbit, is taken over *)
+  (
+    (* 1. The source derives K_gNB* from its own key, or from a next-hop value that it
+       also holds, and sends it over Xn *)
+    out(c, senc(after_xn, kdf(k_satellite, target_cell)))
+  | (* 2. The core sends a fresh next-hop value straight to the target *)
+    (new count: bitstring; out(protected_a, kdf(k_amf, count)))
+    | (in(protected_a, next_hop: key); out(c, senc(after_n2, kdf(next_hop, target_cell))))
+  | (* 3. The same over a feeder link without IPsec *)
+    (new count: bitstring; out(c, kdf(k_amf, count)))
+    | (in(c, next_hop: key); out(c, senc(after_open_n2, kdf(next_hop, target_cell))))
+  | (* 4. After an Xn handover the core supplies a new next-hop value, which the target
+       uses for an intra-cell handover *)
+    (out(c, senc(after_xn, kdf(k_satellite, target_cell))))
+    | (new count: bitstring; out(protected_b, kdf(k_amf, count)))
+    | (in(protected_b, next_hop: key); out(c, senc(after_refresh, kdf(next_hop, target_cell))))
+  | (* 5. The next satellite keeps the old key *)
+    out(c, senc(unchanged, k_satellite))
+  )

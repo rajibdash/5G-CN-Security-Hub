@@ -19,7 +19,7 @@ from .ntn import AccessPath, AccessPathMonitor, NtnPolicy, PathDecision
 from .on_device import BootstrapAgent, PsDomainGateway, agent_subject
 from .policy import AccessContext, AccessDecision, AccessOutcome, AccessPolicy
 from .quarantine import DeviceState, QuarantineController
-from .slices import LabCore, SliceControl
+from .slices import LabCore, RemoteSlices, SliceControl, SliceWatchdog
 from .witness import AuditWitness, RemoteWitness
 
 __all__ = [
@@ -41,8 +41,10 @@ __all__ = [
     "PathDecision",
     "PsDomainGateway",
     "QuarantineController",
+    "RemoteSlices",
     "RemoteWitness",
     "SliceControl",
+    "SliceWatchdog",
     "agent_subject",
     "delete_archives",
     "export_siem",

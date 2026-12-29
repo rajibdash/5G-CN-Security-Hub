@@ -4,11 +4,25 @@
 
 ### Changed
 
+- Policy files need `production_trust_with_agents`. The version of the lab policy is now `lab-access-policy-v2`, and that of the PS-domain check `lab-ps-access-v2`.
+- A grant that is not yet valid raises "not valid yet". One without a deadline, past its deadline, or with a deadline beyond the longest lifetime raises `GrantDeadlineError`, a kind of `GrantError`.
+- `HubService` refuses a `slice_renewal_s` that is not a positive number.
+- `HubClient` checks the role in the server's certificate: `hub` by default. A client for an audit witness needs `server_role="witness"`.
+- `SliceControl` needs `renew` and `revoke_all`, so that slices can end by themselves when the Hub falls silent. `LabCore` has both.
+- The poster shows the RAN, transport, and core domains, and the policy engine inside the Hub.
+- A bootstrap agent waits a random 80 to 100% of its interval, so devices do not all return at the same moment.
 - The poster image shows ground and satellite access, and how a device loses access again.
 - The repository is now called `5G-CN-Security-Hub`. GitHub redirects the old address. The package and container names stay the same.
 
 ### Added
 
+- A stricter trust limit for devices with AI agents (0.95 against 0.90), `AccessContext.runs_agents`, and `PsDomainGateway(agent_devices=...)` for the operator's list of devices that may run agents.
+- A [defense-in-depth document](docs/design/defense-in-depth.md) for each layer, with what happens when the network changes during a clearance.
+- `QuarantineController.return_for_clearance`.
+- `SliceWatchdog` and `RemoteSlices`: a watchdog on another host withdraws every slice about 15 seconds after the Hub stops renewing it. A [design document](docs/design/hub-outage-security.md) describes the threats while the Hub is down, and `scripts/measure_outage.py` measures them.
+- A test and a measurement under overload: with twice as many clients as the Hub accepts, no check is skipped.
+- [Simulations](simulations/README.md) of the satellite rules with SGP4, ProVerif, and ns-3, with their results in the TN-NTN design and further satellite challenges.
+- `AuditLog.records` yields the verified records.
 - Type checking with Pyright and linting with Ruff in CI. All 222 type errors are fixed.
 - A TN-NTN section in the README with the checks and the open debt.
 - A citation with the article's details at the end of the README.
@@ -27,6 +41,11 @@
 
 ### Security
 
+- A grant without a deadline, with a past one, or with one too far away sends a cleared device back to quarantine, so all its agents must wait for a new clearance.
+- The slice watchdog expires leases in threads of its own and returns within about a second, however slowly the core answers. An authorization that could not start in time is dropped, so it cannot grant a slice after the Hub was told it failed. A withdrawal ends the lease at once, before the core is asked.
+- A restart can no longer release a blocked device when the stored device states were replaced with older ones or lost. The audit log decides.
+- Slices of cleared devices no longer stay open while the Hub is down.
+- Another server of the same certificate authority can no longer pose as the Hub.
 - The on-device socket filter locks by itself when the bootstrap agent stops.
 - A device goes back to quarantine when its monitor stops reporting.
 - A connection to the Hub ends after 30 seconds, so slow clients cannot hold every place.

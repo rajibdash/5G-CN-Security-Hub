@@ -30,6 +30,7 @@ from .ntn import AccessPath, AccessPathMonitor, RepeatedReport
 from .on_device import PsDomainGateway
 from .policy import AccessContext, AccessDecision, AccessOutcome
 from .quarantine import DeviceState, QuarantineController
+from .witness import HUB_ROLE, Refused
 
 MAXIMUM_BODY = 64 * 1024
 MAXIMUM_CONNECTIONS = 32
@@ -64,7 +65,8 @@ class HubService:
     verified, so the service refuses a controller without an attestation policy.
 
     ``maintain`` returns a cleared device to quarantine when its monitor has stopped
-    reporting. A ``HubServer`` calls it every second.
+    reporting. A ``HubServer`` calls it every second. Every ``slice_renewal_s`` it also
+    renews the slices of cleared devices, which a ``SliceWatchdog`` withdraws otherwise.
 
     With ``access_paths``, the network reports how each device is connected, on the
     ground or over a satellite. A device without an acceptable path gets no access. A
@@ -82,6 +84,7 @@ class HubService:
         revocations: Revocations | None = None,
         maximum_assessment_age_s: float = 60.0,
         access_paths: AccessPathMonitor | None = None,
+        slice_renewal_s: float = 5.0,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         if not devices.verifies_attestation:
@@ -100,6 +103,10 @@ class HubService:
         self._assessments: dict[str, _Assessment] = {}
         self._access_paths = access_paths
         self._requested: dict[str, str] = {}
+        if not is_number(slice_renewal_s) or slice_renewal_s <= 0:
+            raise ValueError("slice_renewal_s must be positive")
+        self._slice_renewal_s = slice_renewal_s
+        self._next_renewal = float("-inf")
         self._lock = threading.RLock()
         self._routes = {
             "/v1/admit": ("device", self._admit),
@@ -151,8 +158,11 @@ class HubService:
                     self._devices.withdraw(names, reason)
                 except OSError as error:
                     failure = error  # The other devices must still lose their access
-            if failure:
-                raise failure
+        if self._clock() >= self._next_renewal:
+            self._devices.renew_slices()  # Without the lock: the core may answer slowly
+            self._next_renewal = self._clock() + self._slice_renewal_s
+        if failure:
+            raise failure
 
     def _admit(self, name: str, body: dict) -> dict[str, object]:
         """Place an enrolled device in quarantine."""
@@ -184,7 +194,11 @@ class HubService:
     def _state(self, name: str, body: dict) -> dict[str, object]:
         """Tell a device its own state, so that it can set its socket filter."""
         _text(body)
-        return {"device_id": name, "state": self._devices.state(name).value}
+        return {
+            "device_id": name,
+            "state": self._devices.state(name).value,
+            "agents_allowed": self._gateway.allows_agents(name),
+        }
 
     def _assess(self, name: str, body: dict) -> dict[str, object]:
         """Store a monitor's scores, and check a cleared device again at once."""
@@ -295,6 +309,8 @@ class HubService:
             trust_score=assessment.trust_score,
             risk_score=assessment.risk_score,
             evidence_age_s=0.0,
+            # Set by the operator's list in the gateway, never by the device
+            runs_agents=self._gateway.allows_agents(device_id),
         )
 
     def _assessment(self, device_id: str) -> _Assessment:
@@ -390,7 +406,7 @@ def _load_revocations(context: ssl.SSLContext, revoked: str | Path) -> None:
 
 
 class RequestHandler(Protocol):
-    """Decides requests: a ``HubService``, or an ``AuditWitness`` on another host."""
+    """Decides requests: a ``HubService``, or a watcher of it on another host."""
 
     def handle(
         self, name: str, role: str, path: str, body: object
@@ -544,6 +560,9 @@ class HubClient:
     ``standby`` lists the addresses to try when no connection to the first is possible.
     A request that was already sent is never repeated elsewhere, because the Hub may
     have acted on it.
+
+    The server's certificate must state ``server_role``. Otherwise any other server of
+    the same authority could pose as the Hub, for example during an outage.
     """
 
     def __init__(
@@ -552,7 +571,10 @@ class HubClient:
         port: int,
         context: ssl.SSLContext,
         standby: Iterable[tuple[str, int]] = (),
+        server_role: str = HUB_ROLE,
+        timeout_s: float = _TIMEOUT_S,
     ) -> None:
+        self._server_role, self._timeout_s = server_role, timeout_s
         self._addresses = [(host, port), *standby]
         self._context = context
 
@@ -571,7 +593,7 @@ class HubClient:
             raise OSError("the Hub did not answer with a JSON object")
         if response.status == 200:
             return answer
-        kind = {400: ValueError, 403: PermissionError}.get(response.status, OSError)
+        kind = {400: ValueError, 403: PermissionError}.get(response.status, Refused)
         raise kind(str(answer.get("error", f"status {response.status}")))
 
     def _connect(self) -> HTTPSConnection:
@@ -579,10 +601,13 @@ class HubClient:
         failure = OSError("no address to connect to")
         for address in self._addresses:
             connection = HTTPSConnection(
-                *address, context=self._context, timeout=_TIMEOUT_S
+                *address, context=self._context, timeout=self._timeout_s
             )
             try:
                 connection.connect()
+                certificate = getattr(connection.sock, "getpeercert")()
+                if _identity(certificate)[1] != self._server_role:
+                    raise OSError(f"the server is not a {self._server_role}")
                 return connection
             except OSError as error:
                 connection.close()
@@ -597,13 +622,17 @@ class HubGateway:
         self._client = client
 
     def device_cleared(self, device_id: str) -> bool:
-        """Ask whether this device is in production."""
+        """Ask whether this device is in production and may run agents."""
         try:
             answer = self._client.post("/v1/state", {})
         except ValueError:
             return False  # Unknown to the Hub
         # The certificate decides whose state this is, so it must be the same device
-        return answer == {"device_id": device_id, "state": DeviceState.PRODUCTION.value}
+        return answer == {
+            "device_id": device_id,
+            "state": DeviceState.PRODUCTION.value,
+            "agents_allowed": True,
+        }
 
     def connect(
         self, device_id: str, agent_name: str, grant: str, network: str

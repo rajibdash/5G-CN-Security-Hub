@@ -1,7 +1,8 @@
 {
   "deny_below_trust": 0.72,
   "production_trust": 0.90,
+  "production_trust_with_agents": 0.95,
   "maximum_risk": 0.30,
   "maximum_evidence_age_s": 30.0,
-  "version": "lab-access-policy-v1"
+  "version": "lab-access-policy-v2"
 }

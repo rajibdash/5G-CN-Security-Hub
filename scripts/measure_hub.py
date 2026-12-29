@@ -30,6 +30,7 @@ from security_hub.hub import (  # noqa: E402
     BootstrapAgent,
     PsDomainGateway,
     QuarantineController,
+    SliceControl,
     agent_subject,
     verify_audit_log,
 )
@@ -37,6 +38,7 @@ from security_hub.hub.service import (  # noqa: E402
     HubClient,
     HubGateway,
     HubServer,
+    MAXIMUM_CONNECTIONS,
     HubService,
     tls_context,
 )
@@ -47,6 +49,7 @@ from security_hub.storage import ActiveLock, DeviceStore  # noqa: E402
 
 DEVICES = 1_000
 CLIENTS = 8
+OVERLOAD_CLIENTS = 64  # Twice the connections that the Hub accepts
 # The lab parts share fixed keys, so that two processes can act as one Hub
 AUDIT_KEY, ATTESTATION_KEY, GRANT_KEY = b"a" * 32, SharedKey(b"b" * 32), SharedKey(b"c" * 32)
 
@@ -70,11 +73,12 @@ class Filter(SocketFilter):
                 raise RuntimeError("the filter did not change in time")
 
 
-def hub(folder: Path, port: int = 0) -> HubServer:
+def hub(folder: Path, port: int = 0, slices: SliceControl | None = None) -> HubServer:
     """Create a Hub on the state in one folder."""
     audit = AuditLog(folder / "audit.jsonl", AUDIT_KEY)
     devices = QuarantineController(
         AccessPolicy(), audit, store=DeviceStore(folder / "devices.db"),
+        slices=slices,
         attestation=AttestationPolicy("v", ATTESTATION_KEY, {"good"}),
     )
     gateway = PsDomainGateway(
@@ -82,7 +86,7 @@ def hub(folder: Path, port: int = 0) -> HubServer:
         GovernanceAgent({"lab"}, {"ps_domain.connect"}), audit,
     )
     service = HubService(
-        devices, gateway, {f"d{number}": ["ps"] for number in range(DEVICES)},
+        devices, gateway, {f"{prefix}{number}": ["ps"] for prefix in "do" for number in range(DEVICES)},
         LocalJsonlSink(folder / "events.jsonl"),
     )
     context = tls_context(
@@ -340,6 +344,76 @@ def takeover(lab: Lab) -> None:
             process.communicate()  # Also closes the pipe
 
 
+def overload(lab: Lab, server: HubServer) -> None:
+    """Send far more clients than the Hub accepts, and check that no check is skipped.
+
+    Every fifth device is honest. The others carry changed software, too little trust,
+    too much risk, or a grant that does not fit. Dropped connections are sent again.
+    """
+    port = server.server_address[1]
+    kinds = ("good", "changed_software", "low_trust", "high_risk", "wrong_grant")
+    monitor = HubClient("127.0.0.1", port, lab.monitor)
+    names = [f"o{number}" for number in range(DEVICES)]
+    contexts = {name: lab.write(name, "device") for name in names}
+    dropped: list[int] = []
+    outcomes: dict[tuple[str, str], int] = {}
+    lock = threading.Lock()
+
+    def call(client: HubClient, path: str, body: dict) -> dict:
+        """Repeat a request that the busy Hub dropped. A refusal is returned as such."""
+        while True:
+            try:
+                return client.post(path, body)
+            except ValueError as error:
+                return {"outcome": "refused", "reason": str(error)}
+            except OSError:
+                with lock:
+                    dropped.append(1)
+                time.sleep(0.01)
+
+    def visit(number: int) -> None:
+        """Take one device through the checks and ask for PS access twice."""
+        name, kind = names[number], kinds[number % len(kinds)]
+        device = HubClient("127.0.0.1", port, contexts[name])
+        trust = 0.8 if kind == "low_trust" else 0.95
+        risk = 0.5 if kind == "high_risk" else 0.1
+        call(monitor, "/v1/assessment", {"device_id": name, "trust_score": trust, "risk_score": risk})
+        nonce = call(device, "/v1/admit", {})["nonce"]
+        measurement = "changed" if kind == "changed_software" else "good"
+        call(device, "/v1/evidence", {
+            "nonce": nonce, "slice": "ps",
+            "attestation": lab.verifier.attest(name, nonce, measurement),
+        })
+        grant = lab.issuer.issue(
+            subject=agent_subject(name, "b" if kind == "wrong_grant" else "a"),
+            audience="ps-domain-gateway", capabilities=["ps_domain.connect"], targets=["n"],
+        )
+        for _ in range(2):
+            answer = call(device, "/v1/connect", {"agent": "a", "grant": grant, "network": "n"})
+            with lock:
+                key = kind, answer["outcome"]
+                outcomes[key] = outcomes.get(key, 0) + 1
+
+    start = time.perf_counter()
+    with ThreadPoolExecutor(OVERLOAD_CLIENTS) as pool:
+        list(pool.map(visit, range(DEVICES)))
+    duration = time.perf_counter() - start
+    wrong = sum(count for (kind, outcome), count in outcomes.items()
+                if (kind == "good") != (outcome == "allow"))
+    print(
+        f"\nOverload: {OVERLOAD_CLIENTS} clients for {MAXIMUM_CONNECTIONS} places, "
+        f"{DEVICES:,} devices in {duration:.0f} s, {len(dropped):,} failed requests "
+        f"sent again. Wrong decisions: {wrong}.\n"
+    )
+    print("| Device | Allowed | Denied | Refused before a decision |")
+    print("| --- | --- | --- | --- |")
+    for kind in kinds:
+        cells = [outcomes.get((kind, outcome), 0) for outcome in ("allow", "deny", "refused")]
+        print(f"| {kind.replace('_', ' ').capitalize()} | " + " | ".join(map(str, cells)) + " |")
+    if wrong:
+        raise RuntimeError("a check was skipped under load")
+
+
 def main() -> None:
     """Run every measurement in a temporary folder, or act as one Hub."""
     if sys.argv[1:2] == ["--hub"]:
@@ -354,6 +428,7 @@ def main() -> None:
         server = hub(lab.folder)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         load(lab, server)
+        overload(lab, server)
         cut_off(lab, server)
         satellite(lab, server)
         server.shutdown()

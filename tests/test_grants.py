@@ -16,6 +16,7 @@ from typing import Any
 from unittest import TestCase
 
 from security_hub.agents import GovernanceAgent, GrantAuthority, GrantError
+from security_hub.agents.grants import _PURPOSE as GRANT_PURPOSE, GrantDeadlineError
 from security_hub.agents.revocations import SharedRevocations
 from security_hub.agents.registry import AgentRegistry
 from security_hub.keys import HybridPrivateKey, KeyRing, PrivateKey, SharedKey
@@ -61,10 +62,48 @@ class GrantTests(TestCase):
         with self.assertRaisesRegex(GrantError, "another issuer"):
             other.verify(grant, "hub")
         # At a service whose clock is behind the issuer's, and exactly at expiry
-        for moment in (999.0, 1_060.0):
+        for moment, error, text in (
+            (999.0, GrantError, "not valid yet"),
+            (1_060.0, GrantDeadlineError, "has passed"),
+        ):
             service = GrantAuthority("lab", KEY, clock=lambda: moment)
-            with self.assertRaisesRegex(GrantError, "not valid at this time"):
+            with self.assertRaisesRegex(error, text):
                 service.verify(grant, "hub")
+        self.assertNotIsInstance(GrantError("x"), GrantDeadlineError)
+
+    def test_the_longest_lifetime_must_be_positive(self) -> None:
+        for wrong in list[Any]([0, -1, math.nan, math.inf, None]):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                GrantAuthority("lab", KEY, maximum_lifetime_s=wrong)
+        GrantAuthority("lab", KEY, maximum_lifetime_s=1)
+
+    def test_a_grant_needs_a_usable_deadline(self) -> None:
+        """Even a grant sealed with the right key is refused without a deadline."""
+
+        def sealed(**changes) -> str:
+            claims = json.loads(bytes.fromhex(self.issue().split(".")[0]))
+            claims.update(changes)
+            claims = {key: value for key, value in claims.items() if value != "drop"}
+            body = json.dumps(claims, sort_keys=True).encode().hex()
+            return f"{body}.{SharedKey(KEY).seal(GRANT_PURPOSE, body)}"
+
+        for changes, text in list[Any]([
+            ({"expires_at": "drop"}, "no deadline"),
+            ({"expires_at": None}, "no deadline"),
+            ({"expires_at": "soon"}, "no deadline"),
+            ({"expires_at": math.inf}, "no deadline"),
+            ({"expires_at": 999.0}, "has passed"),
+            ({"expires_at": 1_000.0 + 301}, "too far away"),
+        ]):
+            with self.subTest(changes=changes):
+                with self.assertRaisesRegex(GrantDeadlineError, text):
+                    self.authority.verify(sealed(**changes), "hub")
+        self.authority.verify(sealed(expires_at=1_000.0 + 300), "hub")
+        with self.assertRaisesRegex(GrantError, "not valid yet") as caught:
+            self.authority.verify(sealed(issued_at=1_001.0), "hub")
+        self.assertNotIsInstance(caught.exception, GrantDeadlineError)
+        with self.assertRaisesRegex(GrantError, "not authentic"):
+            self.authority.verify(sealed(expires_at="drop", issued_at="drop"), "hub")
 
     def test_delegation_can_only_narrow(self) -> None:
         parent = self.issue(lifetime_s=30)

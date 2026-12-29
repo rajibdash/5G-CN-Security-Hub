@@ -121,6 +121,57 @@ Subscriber authentication remains the UE–AMF/AUSF/UDM procedure. Hub posture a
 - **Correlation and detection layer** correlates policy, identity, NF, and platform events to detect abuse, unexpected NF interactions, and slice-policy violations; it can raise alerts or request a policy reevaluation.
 - **Audit and security-event store** maintains access-controlled, tamper-evident decision and administrative records, with defined retention and export to the operator’s SIEM.
 
+### The policy engine
+
+The policy engine is the Hub's policy decision point. It decides; other parts carry the decision out. In the code it has two policies: one for the device, and one for agents that is applied to each agent's grant. Every request to the PS domain must pass both. Path reports are judged separately, by the access path checks.
+
+```mermaid
+flowchart LR
+    accTitle: Inputs, decisions, and enforcement points of the policy engine
+    subgraph Inputs["Inputs"]
+        Cert["Client certificate<br/>who is asking"]
+        Attest["Signed attestation<br/>software of the device"]
+        Monitor["Monitor<br/>trust and risk scores"]
+        Path["Network<br/>access path report"]
+        Grant["Signed grant<br/>for one agent"]
+    end
+    subgraph Engine["Policy engine in the Hub"]
+        Device["Device policy<br/>trust, risk, evidence age, slice<br/>higher trust with agents"]
+        Paths["Access path checks<br/>ground or satellite"]
+        Agent["Agent policy<br/>capability, network, deadline"]
+        States["Quarantine<br/>state of each device"]
+    end
+    subgraph Enforcement["Enforcement points"]
+        Gateway["PS-domain check<br/>in the Hub"]
+        Slice["Slice in the core<br/>through the watchdog"]
+        Filter["eBPF filter<br/>on the device"]
+    end
+    Cert --> Device
+    Attest --> Device
+    Monitor --> Device
+    Path --> Paths
+    Paths --> States
+    Paths --> Service["Hub service<br/>refuses unknown paths"]
+    Service --> Gateway
+    Grant --> Agent
+    Device --> States
+    States --> Gateway
+    Agent --> Gateway
+    States --> Slice
+    States --> Filter
+    Engine --> Log["Audit log"]
+```
+
+| Part | Code | Decides |
+| --- | --- | --- |
+| Device policy | [policy.py](../../src/security_hub/hub/policy.py), with limits from an [operator file](../../examples/access_policy.json) | Allow, quarantine, or deny |
+| Access path checks | [ntn.py](../../src/security_hub/hub/ntn.py) | Whether the ground or satellite connection is safe enough |
+| Device states | [quarantine.py](../../src/security_hub/hub/quarantine.py) | Quarantine, production, or blocked |
+| Agent policy | [governance.py](../../src/security_hub/agents/governance.py), [grants.py](../../src/security_hub/agents/grants.py) | Whether one agent may reach one network |
+| PS-domain check | `PsDomainGateway` in [on_device.py](../../src/security_hub/hub/on_device.py) | Both of the above, recorded before the answer. The Hub service checks the access path before it, and such a refusal is an error answer without a record. |
+
+A device that runs AI agents needs more trust to leave quarantine: 0.95, against 0.90 for a device without agents. Each of its agents can act on the network by itself. The operator lists the devices that may run agents (`agent_devices`), and a device that is not on the list cannot connect an agent at all. Each agent then also needs its own grant. A grant whose deadline is missing, has passed, or lies beyond the longest lifetime sends a cleared device back to quarantine. The layers around the policy engine are in [Defense in depth](defense-in-depth.md). Choosing the limits is question Q2 in the [status tracker](../status.md#needs-more-design-information).
+
 ## NF integration and enforcement
 
 Integrate through authenticated APIs, event subscriptions, and deployment-supported policy hooks. Enforce decisions at the NF or gateway that owns the action; do not assume the Hub can intercept every SBI request or user-plane packet.

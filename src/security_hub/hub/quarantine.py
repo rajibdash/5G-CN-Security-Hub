@@ -8,6 +8,7 @@ Description: Lab model of the quarantine-slice flow; it sends nothing to a netwo
 from __future__ import annotations
 
 import functools
+import itertools
 import secrets
 import threading
 import time
@@ -57,6 +58,14 @@ class _Device:
     nonce: str
     entered_at: float
     failures: int = 0
+
+
+_WITHDRAWING_S = 1.0  # Longest time for slice withdrawals in one call
+_BATCH = 200  # Devices in one withdrawal request
+_DEVICE_EVENTS = frozenset({
+    "admitted", "evidence_evaluated", "production_recheck", "released", "request_refused",
+    "returned",
+})
 
 
 # TODO: N5 - Connect ``slices`` to a real NSSAAF, and take attestation from a
@@ -113,12 +122,32 @@ class QuarantineController:
         self._unsaved: set[str] = set()
         self._slices = slices
         self._to_withdraw: set[str] = set()
+        self._failed: dict[str, int] = {}
+        self._failures = itertools.count(1)
         self._restore()
 
     @_locked
     def _restore(self) -> None:
-        """Load saved devices. None of them returns straight to production."""
-        for device_id, state, failures in self._store.load() if self._store else ():
+        """Load saved devices. None of them returns straight to production.
+
+        Someone may have replaced the stored states with older ones while the Hub was
+        down. The audit log is protected by a key, so a device that it shows as blocked
+        stays blocked.
+        """
+        logged, last = self._last_in_the_log() if self._store else (set[str](), "")
+        saved = {name: (state, failures) for name, state, failures in (
+            self._store.load() if self._store else ()
+        )}
+        # The audit log comes first: a start that is cut short cannot undo a block
+        for device_id in sorted(logged):
+            state, failures = saved.pop(device_id, ("", 0))
+            self._devices[device_id] = _Device(
+                DeviceState.BLOCKED, secrets.token_hex(16), self._clock(), failures
+            )
+            self._to_withdraw.add(device_id)
+            if state != DeviceState.BLOCKED.value:
+                self._refuse(device_id, "blocked_in_the_audit_log")
+        for device_id, (state, failures) in saved.items():
             blocked = state == DeviceState.BLOCKED.value
             self._devices[device_id] = _Device(
                 DeviceState.BLOCKED if blocked else DeviceState.QUARANTINED,
@@ -132,6 +161,27 @@ class QuarantineController:
                     AccessOutcome.QUARANTINE, "hub_restarted", self._policy.version
                 )
                 self._record("returned", device_id, reason)
+        if last:
+            # Nothing was decided or recorded between these two times
+            self._audit.append(
+                event="hub_started", subject="security-hub", target="all-devices",
+                outcome=AccessOutcome.QUARANTINE.value, reason=f"last_record_at_{last}",
+                policy_version=self._policy.version,
+            )
+
+    def _last_in_the_log(self) -> tuple[set[str], str]:
+        """Return the devices whose last state in the audit log is blocked, and its end."""
+        blocked: set[str] = set()
+        last = ""
+        for record in self._audit.records():
+            last = str(record["recorded_at"])
+            if record["event"] in _DEVICE_EVENTS:
+                change = (
+                    blocked.add if record["target"] == DeviceState.BLOCKED.value
+                    else blocked.discard
+                )
+                change(str(record["subject"]))
+        return blocked, last
 
     def _save(self) -> None:
         """Save the devices that changed during the current call."""
@@ -156,12 +206,23 @@ class QuarantineController:
         if self._slices is None:
             self._to_withdraw.clear()
             return
-        for name in sorted(self._to_withdraw):
+        # Those that failed last come last, and a slow core cannot hold the lock long
+        end = time.monotonic() + _WITHDRAWING_S
+        order = sorted(self._to_withdraw, key=lambda item: (self._failed.get(item, 0), item))
+        for start in range(0, len(order), _BATCH):
+            if time.monotonic() >= end:
+                break
+            batch = order[start:start + _BATCH]
             try:
-                self._slices.revoke(name)
+                confirmed = set(self._slices.revoke_all(batch))
             except OSError:
-                continue  # Tried again at the next call
-            self._to_withdraw.discard(name)
+                confirmed = set()
+            for name in batch:
+                if name in confirmed:
+                    self._to_withdraw.discard(name)
+                    self._failed.pop(name, None)
+                else:
+                    self._failed[name] = next(self._failures)  # Tried again later
 
     @property
     def unconfirmed_withdrawals(self) -> frozenset[str]:
@@ -281,6 +342,27 @@ class QuarantineController:
         self._record("production_recheck", context.device_id, decision)
         return decision
 
+    def renew_slices(self) -> None:
+        """Tell the core which devices are still cleared, and withdraw the others.
+
+        The core may have withdrawn a slice while it had no contact with the Hub.
+        """
+        with self._lock:
+            listed = {
+                name: device for name, device in self._devices.items()
+                if device.state is DeviceState.PRODUCTION
+            }
+        if self._slices and listed:
+            self._end_slices(listed, self._slices.renew(list(listed)))
+
+    @_locked
+    def _end_slices(self, listed: dict[str, _Device], ended: Iterable[str]) -> None:
+        """Withdraw devices whose slice ended, unless they were cleared again meanwhile."""
+        self.withdraw(
+            [name for name in ended if self._devices.get(name) is listed[name]],
+            "slice_authorization_ended",
+        )
+
     def in_production(self) -> list[str]:
         """Return the devices that are in production now."""
         with self._lock:
@@ -309,6 +391,19 @@ class QuarantineController:
             raise failure
 
     @_locked
+    def return_for_clearance(self, device_id: str, reason: str) -> None:
+        """Strictly return a device in production to quarantine, as one failure.
+
+        For a request that broke a rule rather than lacked evidence, for example a
+        grant without a deadline. The device and all its agents must be cleared
+        again, and fewer failed attempts then block it.
+        """
+        if self._get(device_id).state is not DeviceState.PRODUCTION:
+            return
+        self._to_withdraw.add(device_id)
+        self._quarantine(device_id, "returned", reason, failures=1)
+
+    @_locked
     def block(self, device_id: str, operator: str) -> None:
         """Block a device in any state, for example after its certificate was revoked.
 
@@ -331,11 +426,13 @@ class QuarantineController:
             raise ValueError("only a blocked device can be released")
         return self._quarantine(device_id, "released", f"operator:{operator}")
 
-    def _quarantine(self, device_id: str, event: str, reason: str) -> str:
+    def _quarantine(
+        self, device_id: str, event: str, reason: str, failures: int = 0
+    ) -> str:
         """Put a device in quarantine with a new nonce and time limit."""
         nonce = secrets.token_hex(16)
         self._devices[device_id] = _Device(
-            DeviceState.QUARANTINED, nonce, self._clock()
+            DeviceState.QUARANTINED, nonce, self._clock(), failures
         )
         self._record(
             event,

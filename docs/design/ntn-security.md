@@ -2,7 +2,7 @@
 
 A device can reach the 5G core through a cell on the ground, a **terrestrial network (TN)**, or through a satellite, a **non-terrestrial network (NTN)**. This document describes what changes for security when a device moves between the two, what the Security Hub checks, and how to verify it with open-source 5G software.
 
-**What exists:** a [path monitor](../../src/security_hub/hub/ntn.py), its [orbit and position calculations](../../src/security_hub/hub/orbit.py), a [demo](../../examples/run_ntn_demo.py), and tests. All input is simulated. Nothing here has been connected to a satellite, a radio, or a 5G core.
+**What exists:** a [path monitor](../../src/security_hub/hub/ntn.py), its [orbit and position calculations](../../src/security_hub/hub/orbit.py), a [demo](../../examples/run_ntn_demo.py), tests, and [simulations](#11-simulation-results) with SGP4, ProVerif, and ns-3. All input is simulated. Nothing here has been connected to a satellite, a radio, or a 5G core.
 
 ## 1. Short answer
 
@@ -60,13 +60,13 @@ TS 33.501 clauses 9.2 to 9.4 require IPsec to be implemented for N2, N3, and Xn.
 | Someone listens on the feeder link | With a base station in orbit, N2 and N3 cross a radio link | Requires these links to be protected | Tested |
 | The device reports a false position | One satellite cell can cover several countries, so the cell does not prove the country | Compares the position with measured delays | Tested on simulated orbits |
 | False or old satellite data (ephemeris) | Devices calculate timing from data that the cell broadcasts | Checks that the orbit is possible, current, and fits the access type | Tested |
-| The device adds a false height to hide a false position | Height and position both change the delay | The claim must also fit a device on the ground | Tested: none of 2,000 random attempts succeeded |
+| The device adds a false height to hide a false position | Height and position both change the delay | The claim must also fit a device on the ground | Tested, and measured: none of 2,000 random attempts succeeded |
 | A relay between device and satellite | A delay of milliseconds is normal here, so a relay is harder to notice | The added delay moves the measured position | Tested; small delays go unnoticed |
 | A satellite is taken over after the device has left it | Nobody can inspect a satellite, and handovers are frequent | Refuses a key that a previous base station in orbit knew | Tested |
 | An old path report is sent again | Paths change every few minutes | Requires increasing numbers and recent times | Tested |
 | A report is made unusable so that the old path stays valid | A report has many fields, some from the device | An unusable report that names the device ends the access. Otherwise the old path expires within 15 minutes. | Tested |
 | The satellite works without ground contact | Requests are stored and answered later | Refuses access | Tested |
-| Jamming of the satellite or of GNSS | Signals from space are weak | Nothing. Access ends when the evidence expires. | Not covered |
+| Jamming of the satellite or of GNSS | Signals from space are weak: a few milliwatts nearby are enough ([section 11](#11-simulation-results)) | Cannot prevent it. Access ends when the device loses the Hub or the evidence expires. | Simulated, not prevented |
 | Attack on the satellite's own control link | A different system, outside 5G | Nothing | Out of scope |
 
 ## 4. A handover between ground and satellite
@@ -196,7 +196,7 @@ The device asked the Hub every second. Each row shows the longest of five to ten
 
 ### What the projects support today
 
-This was read from their source code on 29 December 2026. **Nothing was run yet.** The state can change with every version.
+This was read from their source code on 29 December 2026. **None of these projects was run yet.** The state can change with every version.
 
 | Project | Version read | Satellite support that matters here |
 | --- | --- | --- |
@@ -234,3 +234,76 @@ These tasks together are item N15 in the [status tracker](../status.md#not-done)
 - **A satellite between a ground cell and the core** (satellite backhaul) is not recognized. The Hub sees an ordinary ground path and does not ask for protected links.
 - **The history is in memory.** After a restart, the Hub accepts only a key from the core, and every path has to be reported again. The network must number its reports without starting again.
 - **Platforms on aircraft or balloons** are not supported, because the orbit check would refuse them.
+
+## 11. Simulation results
+
+Three independent tools checked parts of the rules above. The programs and the commands to run them are in [simulations](../../simulations/README.md). They ran on 29 December 2026.
+
+### The orbit calculation, compared with SGP4
+
+SGP4 is the standard model for published satellite orbits. Both models started from the same position and speed, without air drag, and were compared over the 15 minutes that the Hub uses an orbit.
+
+| Orbit | After 60 s | After 300 s | After 900 s | Error in the delay at 900 s |
+| --- | --- | --- | --- | --- |
+| LEO 550 km, 53° | 1 m | 2 m | 9 m | 0.06 µs |
+| LEO 1,200 km, 87.9° | 0 m | 2 m | 13 m | 0.09 µs |
+| LEO 600 km, 97.8° (sun-synchronous) | 1 m | 5 m | 30 m | 0.20 µs |
+| MEO 8,062 km, 0.05° | 0 m | 1 m | 2 m | 0.01 µs |
+| MEO 20,200 km, 55° | 1 m | 3 m | 10 m | 0.07 µs |
+
+**What this means:** the orbit adds at most about 30 m to the position check, against a tolerance of 10 km. Measuring errors and relays matter far more (section 5).
+
+To make sure the comparison can fail, the Earth's flattening was switched off in the Hub's calculation, by a change made by hand for this check; the script has no option for it. The error after 15 minutes then grew to 4.7 to 6.7 km in low orbits. Without the Earth's rotation, it grew to hundreds of kilometres.
+
+### The handover keys, proved with ProVerif
+
+ProVerif checks whether an attacker can learn a secret in a protocol model. The model gives the attacker the key of a satellite base station that the device has left, and control of every unprotected link.
+
+| Case | Attacker learns the new key | Hub decision |
+| --- | --- | --- |
+| Xn handover: the previous base station calculates the key | Yes | Refused: `key_known_to_a_previous_satellite` |
+| N2 handover: the core sends a fresh value over IPsec | No | Accepted |
+| The same, over a feeder link without IPsec | Yes | Refused: `link_not_protected_N2` |
+| Xn handover, followed by a new key from the core | No | Accepted after the new key |
+| No new key | Yes | Refused |
+
+A [test](../../tests/test_ntn.py) runs the same five cases through the Hub and compares its decisions with the results that ProVerif 2.05 gave for this model. It also fails if the list of queries in the model changes. The test does not run ProVerif itself. The model is simple. Peltonen, Sasse, and Basin modelled the four 5G handover protocols in much more detail with Tamarin ([WiSec 2021, summary](https://ssg.aalto.fi/wp-content/uploads/2021/06/demo_day_2021_aleksi_peltonen.pdf)). [5G Handover: When Forward Security Breaks](https://www.scitepress.org/Papers/2023/121284/121284.pdf) describes how forward security of the handover keys is lost. Running those models is left open.
+
+### Jamming, simulated with ns-3
+
+ns-3 3.49 contains the propagation models of TR 38.811 for satellites and TR 38.901 for ground cells. The program calculates how much power an attacker 10 m above the ground needs so that a handheld device loses its cell. The satellite values come from TR 38.821 table 6.1.1.1-1, for the S band at 2 GHz. The device loses the cell below a signal-to-interference-and-noise ratio of −6 dB, which is an assumption of this project.
+
+| Serving cell | Signal-to-noise ratio | Jammer needed at 100 m | at 1 km | at 5 km |
+| --- | --- | --- | --- | --- |
+| LEO 600 km, overhead, open sky | 14.8 dB | 5.2 mW | 36.6 W | 22.9 kW |
+| LEO 600 km, 30° elevation, open sky | 9.7 dB | 1.6 mW | 11.2 W | 7.0 kW |
+| GEO, 30° elevation, open sky | 3.6 dB | 359 µW | 2.5 W | 1.6 kW |
+| Ground cell 500 m away, open sky | 51.1 dB | 22.8 W | 159.3 kW | 100 MW |
+| Ground cell 500 m away, behind buildings | 22.9 dB | 34.7 mW | 242.1 W | 151.3 kW |
+| LEO 600 km, 30° elevation, behind buildings | −8.7 dB | none: no service at all | | |
+
+Powers are the attacker's radiated power over 20 MHz. Shadowing is switched off, so these are median values.
+
+**What this means:**
+
+- **A satellite cell is about 35 dB easier to jam than a ground cell.** A transmitter of a few milliwatts nearby, or a few watts within a kilometre, is enough.
+- **A false satellite cell needs only a few watts.** At 1 km, 1.4 to 18.5 W overshadow the real satellite by 3 dB. Such a cell can broadcast false orbit data (SIB19), because 3GPP does not sign system information.
+- **The Hub cannot stop jamming.** It must fail closed: the filter locks when the device loses the Hub, and a false cell gets no access, because only the core can send a path report.
+- **Behind buildings, a handheld device has no satellite service at all,** so jamming changes nothing there.
+
+## 12. Further challenges
+
+| Challenge | Why it matters | What the Hub does | State |
+| --- | --- | --- | --- |
+| False orbit data (SIB19) broadcast to devices | Devices calculate timing and the position from it. System information is not signed in 3GPP. Signed broadcasts are proposed in [research](https://vtechworks.lib.vt.edu/items/b2faf7aa-041a-46a0-94bb-8d9b890ec84b). | Checks the orbit data that the network reports, not what the device received | Device side open |
+| Jamming and false cells | Section 11 | Fails closed | Simulated |
+| False GNSS signals | The device reports a false position | The delay measurement finds a deceived device (section 5) | Tested |
+| Many handovers at the same moment | A low satellite crosses a cell in a few minutes, so all its devices change at once | Each path report is judged alone. The cost of many reports at once has not been measured. | Open (I6) |
+| Feeder link switch | The satellite changes its ground station | Every report is checked in full, so a switch that drops a protection is refused | Tested |
+| Store and forward | The satellite has no ground contact | Refused | Tested |
+| Satellite behind a ground cell (backhaul) | The core sees an ordinary ground path | Not recognized | Open (section 10) |
+| Aircraft and balloons | Platforms that are neither ground cells nor satellites | Refused by the orbit check | Open |
+| Post-quantum signatures | An ML-DSA-65 signature has 3,309 bytes, which costs time on a slow link. The GSMA describes the migration for satellite networks in [PQ.07](https://www.gsma.com/solutions-and-impact/technologies/security/?p=14033). | Optional ML-DSA-65 signatures and hybrid TLS | Measured on one computer (I8) |
+| Delays of authentication | Each round trip to a geostationary satellite takes more than half a second, so EAP and evidence take seconds | One request to the Hub takes 1.7 s over GEO. The leases leave room for it. | Measured (section 7) |
+| The Hub is down, or reached only over the satellite | Nobody can withdraw access | The filter locks, and a watchdog withdraws the slice | Measured ([Hub outage](hub-outage-security.md)) |
+| A survey of further threats | Satellite networks have many more, outside 5G | See the [survey of satellite security](https://arxiv.org/pdf/2112.11324) | Out of scope |

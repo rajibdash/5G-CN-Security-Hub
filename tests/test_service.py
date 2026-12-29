@@ -8,6 +8,8 @@ Description: Tests for the Hub service, its certificates, and event export (clea
 import contextlib
 import io
 import json
+import math
+import random
 import socket
 import ssl
 import sys
@@ -15,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -32,7 +35,8 @@ except ModuleNotFoundError as error:
     raise unittest.SkipTest("requires the optional clearance extra") from error
 
 from security_hub.agents import GovernanceAgent, GrantAuthority, GrantError
-from security_hub.agents.revocations import SharedRevocations
+from security_hub.agents.grants import _PURPOSE as GRANT_PURPOSE
+from security_hub.agents.revocations import MemoryRevocations, SharedRevocations
 from security_hub.hub import (
     AccessPolicy,
     AttestationPolicy,
@@ -40,9 +44,12 @@ from security_hub.hub import (
     AuditLog,
     AuditWitness,
     BootstrapAgent,
+    LabCore,
     PsDomainGateway,
     QuarantineController,
+    RemoteSlices,
     RemoteWitness,
+    SliceWatchdog,
     agent_subject,
     verify_audit_log,
 )
@@ -66,6 +73,29 @@ from security_hub.simulation.ota.runner import ExperimentRunner
 from security_hub.storage import ActiveLock, DeviceStore
 
 ROOT = Path(__file__).resolve().parents[1]
+# What each device in the high-load test is and does
+KINDS = (
+    "good", "changed_software", "low_trust", "very_low_trust", "loses_trust",
+    "grant_of_another_agent", "revoked_grant", "grant_for_another_network", "high_risk",
+)
+# Why the evidence of each kind is refused, and the state that each kind ends in
+REFUSAL = {
+    "changed_software": "device_software_not_accepted", "low_trust": "trust_below_production",
+    "very_low_trust": "trust_too_low", "high_risk": "risk_too_high",
+}
+FINAL_STATE = {**dict.fromkeys(REFUSAL, "quarantined"), "loses_trust": "blocked"}
+
+
+class RecordingFilter(SocketFilter):
+    """Stands in for the kernel filter and remembers every state it was given."""
+
+    def __init__(self) -> None:
+        super().__init__("/maps")
+        self.states: list[bool] = []
+
+    def set_cleared(self, cleared: bool) -> None:
+        """Remember the state."""
+        self.states.append(cleared)
 
 
 # TODO: N1 - Test instances on several hosts.
@@ -145,6 +175,85 @@ class ServiceTests(unittest.TestCase):
             capabilities=["ps_domain.connect"], targets=["n"],
         )
         return {"agent": "a", "grant": grant, "network": "n"}
+
+    def test_devices_with_agents_need_more_trust_at_the_hub(self) -> None:
+        """The operator's list decides which devices run agents, not the device."""
+        devices = QuarantineController(
+            AccessPolicy(), self.audit,
+            attestation=AttestationPolicy("v", self.attestation_key.public, {"good"}),
+        )
+        gateway = PsDomainGateway(
+            devices, GrantAuthority("lab", self.grant_key.public),
+            GovernanceAgent({"lab"}, {"ps_domain.connect"}), self.audit,
+            agent_devices=["agents"],
+        )
+        service = HubService(
+            devices, gateway, {"agents": ["ps"], "plain": ["ps"]},
+            LocalJsonlSink(self.folder / "other.jsonl"), clock=lambda: self.now,
+        )
+
+        def ask(name, path, body, role="device"):
+            status, answer = service.handle(name, role, path, body)
+            self.assertEqual(status, 200, answer)
+            return answer
+
+        def assess(name, trust):
+            body = {"device_id": name, "trust_score": trust, "risk_score": 0.1}
+            return ask("m", "/v1/assessment", body, role="monitor")
+
+        def submit(name):
+            nonce = ask(name, "/v1/nonce", {})["nonce"]
+            result = self.verifier.attest(name, str(nonce), "good")
+            body = {"nonce": nonce, "attestation": result, "slice": "ps"}
+            return ask(name, "/v1/evidence", body)
+
+        for name in ("agents", "plain"):
+            assess(name, 0.92)
+            ask(name, "/v1/admit", {})
+        self.assertEqual(
+            (submit("agents")["reason"], submit("plain")["reason"]),
+            ("trust_below_production_with_agents", "policy_allow"),
+        )
+        # A device that is not on the list may not use agents at all
+        grant = self.issuer.issue(
+            subject=agent_subject("plain", "a"), audience="ps-domain-gateway",
+            capabilities=["ps_domain.connect"], targets=["n"],
+        )
+        answer = ask("plain", "/v1/connect", {"agent": "a", "grant": grant, "network": "n"})
+        self.assertEqual(answer["reason"], "device_not_enrolled_for_agents")
+        # Its own filter stays locked too
+        self.assertFalse(gateway.device_cleared("plain"))
+        self.assertTrue(gateway.device_cleared("agents") is False)  # Not cleared yet
+        self.assertEqual(ask("plain", "/v1/state", {}), {
+            "device_id": "plain", "state": "production", "agents_allowed": False,
+        })
+        # Cleared above the higher limit, an agent device loses it when trust drops
+        assess("agents", 0.97)
+        self.assertEqual(submit("agents")["state"], "production")
+        self.assertEqual(assess("agents", 0.93)["state"], "quarantined")
+        self.assertEqual(assess("plain", 0.93)["state"], "production")
+        for wrong in list[Any](["agents", [1], ["", "x"]]):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                PsDomainGateway(
+                    devices, GrantAuthority("lab", self.grant_key.public),
+                    GovernanceAgent({"lab"}, {"ps_domain.connect"}), self.audit,
+                    agent_devices=wrong,
+                )
+
+    def test_a_grant_without_a_deadline_sends_the_device_back(self) -> None:
+        self.client().post("/v1/admit", {})
+        self.clear()
+        claims = json.loads(bytes.fromhex(self.connection()["grant"].split(".")[0]))
+        del claims["expires_at"]
+        body = json.dumps(claims).encode().hex()
+        grant = f"{body}.{self.grant_key.seal(GRANT_PURPOSE, body)}"
+        answer = self.client().post("/v1/connect", {**self.connection(), "grant": grant})
+        self.assertEqual(
+            (answer["reason"], answer["state"]),
+            ("grant_deadline_missing_or_passed", "quarantined"),
+        )
+        self.assertEqual(self.client().post("/v1/connect", self.connection())["reason"],
+                         "device_not_cleared")
 
     def test_a_device_is_cleared_connected_and_blocked(self) -> None:
         device = self.client()
@@ -447,7 +556,7 @@ class ServiceTests(unittest.TestCase):
             )
             if trust > 0.9:
                 nonce = client.post("/v1/admit", {})["nonce"]
-                result = self.verifier.attest(name, nonce, "good")
+                result = self.verifier.attest(name, str(nonce), "good")
                 client.post(
                     "/v1/evidence", {"nonce": nonce, "attestation": result, "slice": "ps"}
                 )
@@ -584,7 +693,14 @@ class ServiceTests(unittest.TestCase):
             AuditWitness(self.folder / "witness.jsonl"),
             self.context("witness", "witness", server=True),
         )
-        remote = RemoteWitness(HubClient("127.0.0.1", port, self.context("h", "hub")))
+        with self.assertRaisesRegex(OSError, "not a hub"):
+            # A witness cannot pose as the Hub while the Hub is down
+            HubGateway(
+                HubClient("127.0.0.1", port, self.context("d", "device"))
+            ).device_cleared("d")
+        remote = RemoteWitness(
+            HubClient("127.0.0.1", port, self.context("h", "hub"), server_role="witness")
+        )
         audit = AuditLog(self.folder / "own.jsonl", b"a" * 32, witness=remote)
         fields = dict.fromkeys(
             ("event", "subject", "target", "outcome", "reason", "policy_version"), "x"
@@ -594,9 +710,226 @@ class ServiceTests(unittest.TestCase):
         (self.folder / "own.jsonl").write_text("")
         with self.assertRaisesRegex(ValueError, "missing"):
             AuditLog(self.folder / "own.jsonl", b"a" * 32, witness=remote)
-        device = RemoteWitness(HubClient("127.0.0.1", port, self.context("d", "device")))
+        device = RemoteWitness(
+            HubClient("127.0.0.1", port, self.context("d", "device"), server_role="witness")
+        )
         with self.assertRaises(PermissionError):
             device.last()
+
+    def test_a_device_cannot_pose_as_the_hub(self) -> None:
+        port = self.serve(self.service, self.context("d2", "device", server=True))
+        real = "127.0.0.1", self.port
+        client = HubClient("127.0.0.1", port, self.context("d", "device"))
+        with self.assertRaisesRegex(OSError, "not a hub"):
+            client.post("/v1/admit", {})
+        # The client goes on to the real Hub if it knows a second address
+        client = HubClient("127.0.0.1", port, self.context("d", "device"), standby=[real])
+        self.assertIn("nonce", client.post("/v1/admit", {}))
+
+    def test_a_slice_watchdog_on_another_host(self) -> None:
+        core = LabCore()
+        core.register("d")
+        watchdog = SliceWatchdog(core, self.folder / "slices.json", lease_s=1.0)
+        quick = patch.object(HubServer, "maintenance_interval_s", 0.05)
+        quick.start()
+        self.addCleanup(quick.stop)
+        port = self.serve(watchdog, self.context("w", "watchdog", server=True))
+        slices = RemoteSlices(HubClient(
+            "127.0.0.1", port, self.context("h", "hub"), server_role="watchdog", timeout_s=2
+        ))
+        self.devices._slices = slices
+        self.assess()
+        self.client().post("/v1/admit", {})
+        self.clear()
+        for _ in range(15):
+            self.now += 5
+            self.assess()
+            self.service.maintain()
+            time.sleep(0.1)
+        self.assertIn("ps", core.allowed("d"))
+        # The renewal is not repeated before its time, so the lease ends
+        self.service.maintain()
+        deadline = time.monotonic() + 5
+        while "ps" in core.allowed("d") and time.monotonic() < deadline:
+            self.service.maintain()
+            time.sleep(0.05)
+        self.assertEqual(core.allowed("d"), {"quarantine"})
+        self.now += 5
+        self.service.maintain()
+        self.assertEqual(self.client().post("/v1/state", {})["state"], "quarantined")
+
+    def test_the_renewal_interval_is_checked(self) -> None:
+        for wrong in list[Any]([0, -1, math.nan, math.inf, "5", None]):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                HubService(
+                    self.devices, self.gateway, {"d": ["ps"]},
+                    LocalJsonlSink(self.folder / "x.jsonl"), slice_renewal_s=wrong,
+                )
+
+    def test_renewals_continue_when_a_record_cannot_be_written(self) -> None:
+        self.assess()
+        self.client().post("/v1/admit", {})
+        self.clear()
+        self.now += 61
+        with patch.object(self.devices, "renew_slices") as renew:
+            with patch.object(self.audit, "append", side_effect=OSError("disk full")):
+                with self.assertRaisesRegex(OSError, "disk full"):
+                    self.service.maintain()
+            renew.assert_called_once()
+            self.now += 5
+            renew.side_effect = OSError("no answer")
+            for _ in range(2):  # A failed renewal is tried again at once
+                with self.assertRaisesRegex(OSError, "no answer"):
+                    self.service.maintain()
+
+    def test_no_check_is_skipped_under_high_load(self) -> None:
+        """Nine kinds of device at once, with far more clients than the Hub accepts."""
+        names = [f"L{number}" for number in range(6 * len(KINDS))]
+        kind = {name: KINDS[number % len(KINDS)] for number, name in enumerate(names)}
+        revocations = MemoryRevocations()
+        audit = AuditLog(self.folder / "load.jsonl", b"a" * 32)
+        devices = QuarantineController(
+            AccessPolicy(), audit,
+            attestation=AttestationPolicy("v", self.attestation_key.public, {"good"}),
+        )
+        gateway = PsDomainGateway(
+            devices, GrantAuthority("lab", self.grant_key.public, revocations=revocations),
+            GovernanceAgent({"lab"}, {"ps_domain.connect"}), audit,
+        )
+        service = HubService(
+            devices, gateway, {name: ["ps"] for name in names},
+            LocalJsonlSink(self.folder / "load-events.jsonl"), revocations=revocations,
+            clock=lambda: self.now,
+        )
+        # Four places for about 90 busy clients, and maintenance all the time
+        often = patch.object(HubServer, "maintenance_interval_s", 0.01)
+        often.start()
+        self.addCleanup(often.stop)
+        with patch("security_hub.hub.service.MAXIMUM_CONNECTIONS", 4):
+            port = self.serve(service, self.context("hub", "hub", server=True))
+        overloaded: list[int] = []
+
+        def call(client: HubClient, path: str, body: dict) -> dict:
+            """Send a request again whenever the overloaded Hub drops it."""
+            for _ in range(400):
+                try:
+                    return client.post(path, body)
+                except (PermissionError, ValueError):
+                    raise
+                except OSError:
+                    overloaded.append(1)
+                    time.sleep(random.uniform(0.005, 0.03))
+            raise AssertionError("the Hub never answered")
+
+        # Certificates first: the threads below must not write files at the same time
+        contexts = {name: self.context(name, "device") for name in [*names, "stranger"]}
+
+        def hub(name: str, role: str = "device") -> HubClient:
+            context = contexts[name] if role == "device" else self.context(name, role)
+            return HubClient("127.0.0.1", port, context)
+
+        monitor, issuing = hub("m", "monitor"), hub("i", "issuer")
+        issuer = GrantAuthority("lab", self.grant_key, revocations=HubRevocations(issuing))
+        seen: dict[str, list[str]] = {name: [] for name in names}
+        reasons: dict[str, str] = {}
+
+        def connect(device: HubClient, name: str, grant: str, network: str = "n") -> None:
+            """Ask for PS access, and note the outcome. A refusal counts as a denial."""
+            try:
+                answer = call(device, "/v1/connect", {"agent": "a", "grant": grant, "network": network})
+                seen[name].append(answer["outcome"])
+            except ValueError:
+                seen[name].append("refused")
+
+        def grant(name: str, agent: str = "a", targets: tuple = ("n",)) -> str:
+            return issuer.issue(
+                subject=agent_subject(name, agent), audience="ps-domain-gateway",
+                capabilities=["ps_domain.connect"], targets=list(targets),
+            )
+
+        def visit(name: str) -> None:
+            """Take one device as far as its kind allows, then try to reach the PS domain."""
+            device, what = hub(name), kind[name]
+            trust = {"low_trust": 0.8, "very_low_trust": 0.5}.get(what, 0.95)
+            risk = 0.5 if what == "high_risk" else 0.1
+            body = {"device_id": name, "trust_score": trust, "risk_score": risk}
+            call(monitor, "/v1/assessment", body)
+            nonce = call(device, "/v1/admit", {})["nonce"]
+            measurement = "changed" if what == "changed_software" else "good"
+            evidence = {
+                "nonce": nonce, "slice": "ps",
+                "attestation": self.verifier.attest(name, nonce, measurement),
+            }
+            reasons[name] = call(device, "/v1/evidence", evidence)["reason"]
+            again = call(device, "/v1/evidence", evidence)  # A nonce works once
+            self.assertEqual(again["outcome"], "deny")
+            token = grant(name)
+            if what == "loses_trust":
+                connect(device, name, token)
+                call(monitor, "/v1/assessment", {**body, "trust_score": 0.1})
+                seen[name].append("--- trust lost ---")
+            elif what == "grant_of_another_agent":
+                token = grant(name, agent="b")
+            elif what == "revoked_grant":
+                for _ in range(400):
+                    try:
+                        issuer.revoke(token)
+                        break
+                    except OSError:
+                        time.sleep(0.01)
+            elif what == "grant_for_another_network":
+                token = grant(name, targets=("other",))
+            for _ in range(3):
+                connect(device, name, token)
+
+        filters = {name: RecordingFilter() for name in names}
+        stop = threading.Event()
+        agents = [
+            threading.Thread(
+                target=BootstrapAgent(name, {}, HubGateway(hub(name)), filters[name]).run,
+                args=(stop, 0.05),
+            )
+            for name in names
+        ]
+        for agent in agents:
+            agent.start()
+        try:
+            with ThreadPoolExecutor(32) as pool:
+                list(pool.map(visit, names))
+            # Strangers are refused however busy the Hub is
+            with self.assertRaisesRegex(ValueError, "not enrolled"):
+                call(hub("stranger"), "/v1/admit", {})
+        finally:
+            stop.set()
+            for agent in agents:
+                agent.join()
+
+        self.assertTrue(overloaded, "the test did not overload the Hub")
+        for name in names:
+            with self.subTest(name=name, kind=kind[name]):
+                outcomes = seen[name]
+                if kind[name] == "good":
+                    self.assertEqual(outcomes, ["allow"] * 3)
+                elif kind[name] == "loses_trust":
+                    self.assertEqual(outcomes[:2], ["allow", "--- trust lost ---"])
+                    self.assertNotIn("allow", outcomes[2:])
+                else:
+                    self.assertNotIn("allow", outcomes)
+                # The kernel filter opened only for a device that the Hub had cleared
+                if kind[name] in ("changed_software", "low_trust", "very_low_trust", "high_risk"):
+                    self.assertNotIn(True, filters[name].states)
+                self.assertEqual(reasons[name], REFUSAL.get(kind[name], "policy_allow"))
+                state = devices.state(name).value
+                self.assertEqual(state, FINAL_STATE.get(kind[name], "production"))
+                self.assertFalse(filters[name].states[-1])  # Locked at the end
+        # Every recorded grant of access belongs to a cleared device
+        allowed = [
+            record["subject"].split("/")[0] for record in audit.records()
+            if record["event"] == "ps_domain_connect" and record["outcome"] == "allow"
+        ]
+        self.assertTrue(allowed)
+        self.assertTrue(all(kind[name] in ("good", "loses_trust") for name in allowed))
+        verify_audit_log(self.folder / "load.jsonl", b"a" * 32)
 
     def test_device_certificates(self) -> None:
         _, public = new_key()

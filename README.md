@@ -36,6 +36,9 @@
 - [Ground and Satellite Networks (TN-NTN)](#ground-and-satellite-networks-tn-ntn)
   - [What the Hub Checks](#what-the-hub-checks)
   - [Open Debt](#open-debt)
+  - [Simulations](#simulations)
+- [When the Hub Is Down or Overloaded](#when-the-hub-is-down-or-overloaded)
+- [Defense in Depth](#defense-in-depth)
 - [Project Status](#project-status)
 - [Security](#security)
 - [Documentation](#documentation)
@@ -244,8 +247,46 @@ measurements.
 | Short relays and manipulated modems | A relay that adds less than about 30 microseconds often passes | I10, L16 |
 | Honest devices that are refused | About 16% with a beam of 100 km radius, and about 47% with 500 km | L16 |
 | Position with a single geostationary satellite | Cannot be checked, so the default is to refuse | L16, Q12 |
-| Jamming of the satellite or of GNSS | No detection. Access ends when the evidence expires. | [Design, section 3](docs/design/ntn-security.md#3-threats) |
+| Jamming of the satellite or of GNSS | A few milliwatts nearby are enough. The Hub cannot detect it; access ends when the device loses the Hub. | [Design, section 11](docs/design/ntn-security.md#11-simulation-results) |
+| False orbit data broadcast to devices (SIB19) | 3GPP does not sign system information, so a false cell can mislead the device | [Design, section 12](docs/design/ntn-security.md#12-further-challenges) |
+| Many handovers at the same moment | The cost of many path reports at once is not measured | I6 |
 | Satellite links behind a ground cell, and platforms on aircraft or balloons | Not recognized or not supported | [Design, section 10](docs/design/ntn-security.md#10-limits-and-open-questions) |
+
+### Simulations
+
+Three independent tools checked the satellite rules. The programs are in [simulations](simulations/README.md).
+
+| Tool | Result |
+| --- | --- |
+| SGP4 2.27 | The Hub's orbit calculation stays within 30 m over 15 minutes, against a tolerance of 10 km |
+| ProVerif 2.05 | An attacker who holds a satellite base station learns the next key after an Xn handover, over an open N2 link, or when the key is not changed. The key stays secret after an N2 handover over IPsec, or a new key from the core. The Hub refuses exactly the first three. |
+| ns-3 3.49 | A satellite cell is about 35 dB easier to jam than a ground cell: a few milliwatts within 100 m are enough |
+
+OpenAirInterface, OCUDU, UERANSIM, Open5GS, Tamarin, 5G-LENA, and Simu5G were not run. The [simulations page](simulations/README.md#tools-that-were-not-run) says why.
+
+## When the Hub Is Down or Overloaded
+
+No Hub means no new access, and existing access ends by itself. The [outage design](docs/design/hub-outage-security.md) has the threats, the timeline, and the measurements.
+
+| Event | What happens | Measured on one computer |
+| --- | --- | --- |
+| Hub killed or frozen | The device's filter locks | 0.9 s or 5.0 s at most |
+| The same, for a device that ignores its filter | A slice watchdog on another host withdraws the slice | 16.0 s at most; without it, still open after 25 s |
+| Hub restarts with 1,000 cleared devices | All return to quarantine; a blocked device stays blocked even if the stored states were replaced | All devices back 13.0 s after the new Hub started |
+| Another server poses as the Hub | The client refuses a certificate without the role `hub` | Tested |
+| 64 clients for 32 places | 3,477 requests failed and were sent again | 0 wrong decisions out of 2,000 |
+
+## Defense in Depth
+
+No single layer decides access. A device reaches the PS domain only if the agent, the device, the access path, the transport, the core, and the Hub all agree, and each layer fails closed. The [defense-in-depth design](docs/design/defense-in-depth.md) lists the controls of each layer and what still holds when one fails.
+
+| Rule | Device without AI agents | Device with AI agents |
+| --- | --- | --- |
+| Trust needed to leave quarantine (lab values) | 0.90 | 0.95 |
+| May connect an agent | No | With an approved code hash and its own grant |
+| Grant without a deadline, past it, or too far away | Not applicable | Refused, and a cleared device goes back to quarantine |
+
+When the network changes between the nonce and the evidence (a bad handover, a silent monitor, lower trust, an operator block, or a core that refuses the slice), the evidence is refused. After clearance, a bad handover, a silent monitor, or lower trust send the device back to quarantine; an operator block, or trust below 0.72, blocks it; and the slice watchdog ends the slice when its lease is not renewed.
 
 ## Project Status
 
@@ -289,7 +330,9 @@ The [documentation index](docs/README.md) helps you choose where to start.
 | --- | --- |
 | [Implementation design notes](docs/design/design-notes.md) | Hub placement, runtime components, NF integration, and the quarantine-slice flow |
 | [Security algorithms](docs/design/security-algorithms.md) | Algorithms that protect on-device AI agents with a 5G SA core, and new methods being tested |
-| [TN-NTN security](docs/design/ntn-security.md) | Checks for handovers between ground and satellite networks, and open-source verification tasks |
+| [TN-NTN security](docs/design/ntn-security.md) | Checks for handovers between ground and satellite networks, simulation results, and open-source verification tasks |
+| [Defense in depth](docs/design/defense-in-depth.md) | Controls of each layer, what holds when one fails, devices with and without AI agents, and network changes during a clearance |
+| [Hub outage and overload](docs/design/hub-outage-security.md) | Threats while the Hub is down, how fast access ends, how fast it returns, and tests under high load |
 | [Agentic AI identity framework](docs/design/agentic-ai-identity-framework.md) | Design and implementation guide for agent identity and access management |
 | [AI infusion in the 6G Core](docs/design/6g-core-ai-infusion.md) | Detailed, diagrammed design based on the supplied 6G Core AI Infusion presentation |
 | [6G access-stratum security](docs/design/6g-access-stratum-security.md) | Detailed notes and diagrams |
@@ -327,7 +370,9 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── 6g-access-stratum-security.md                       # 6G AS-security notes and diagrams
 │   │   ├── 6g-core-ai-infusion.md                              # AI integration architecture for the 6G Core
 │   │   ├── agentic-ai-identity-framework.md                    # Agent IAM design and implementation
+│   │   ├── defense-in-depth.md                                 # Controls of each layer and what holds when one fails
 │   │   ├── design-notes.md                                     # Hub implementation notes
+│   │   ├── hub-outage-security.md                              # Security while the Hub is down or overloaded
 │   │   ├── ntn-security.md                                     # Ground and satellite handovers (TN-NTN)
 │   │   ├── ota-bit-flip-simulation-design.md                   # Simulation contracts and examples
 │   │   ├── security-algorithms.md                              # Security algorithms for on-device agents and 5G SA
@@ -363,10 +408,16 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── build_pdf.py                                            # Builds the PDF edition
 │   ├── generate_telemetry.py                                   # Recreates the example telemetry
 │   ├── measure_crypto.py                                       # Measures the cost of the algorithms
-│   ├── measure_hub.py                                          # Load, cut-off time, and takeover of the lab Hub
+│   ├── measure_hub.py                                          # Load, overload, cut-off time, and takeover of the lab Hub
 │   ├── measure_ntn.py                                          # Attacks the satellite position check
+│   ├── measure_outage.py                                       # What ends, and when, while the Hub is down
 │   ├── release_notes.py                                        # Checks a version tag and prints its notes
 │   └── run_evidence.py                                         # Recreates docs/results.md
+├── simulations/
+│   ├── README.md                                               # How to run the simulations, and the tools not run
+│   ├── compare_orbit_sgp4.py                                   # Orbit calculation against SGP4
+│   ├── handover_keys.pv                                        # ProVerif model of the handover keys
+│   └── ntn_jamming.cc                                          # ns-3 program: jamming a satellite cell (GPL-2.0-only)
 ├── src/
 │   └── security_hub/
 │       ├── agents/                                             # Human-reviewed AI agents
@@ -399,7 +450,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   ├── policy.py                                       # Access policy
 │       │   ├── quarantine.py                                   # Quarantine flow
 │       │   ├── service.py                                      # Hub service and client over mutual TLS
-│       │   ├── slices.py                                       # Allowed slices, with a lab model of the core
+│       │   ├── slices.py                                       # Allowed slices, the slice watchdog, and a lab core
 │       │   ├── socket_filter.py                                # Controls the eBPF filter
 │       │   └── witness.py                                      # Keeps audit hashes on another host
 │       ├── ml/                                                 # Detectors, training, and the packaged model
@@ -580,6 +631,7 @@ This table is a summary. The [license text](LICENSE) is what counts.
 - The PDF files in [`references/`](references/README.md) are third-party publications. They belong to their authors and publishers, and
   this license does not cover them.
 - The [socket filter](bpf/ps_domain_filter.bpf.c) may also be used under `GPL-2.0-only`, the license of the Linux kernel.
+- The [ns-3 program](simulations/ntn_jamming.cc) is licensed under `GPL-2.0-only`, the license of ns-3, which it links to.
 
 ## Citation
 
