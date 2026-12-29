@@ -446,6 +446,12 @@ class SliceTests(HubTestCase):
             with self.assertRaises(OSError):
                 self.hub.recheck(replace(GOOD, trust_score=0.8))
         self.assertEqual(self.core.allowed("d"), {"quarantine"})
+        # A block that could not be saved is saved by the next call
+        with patch.object(store, "save", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.hub.block("d", "alice")
+        self.hub.admit("another")
+        self.assertEqual({name: state for name, state, _ in store.load()}["d"], "blocked")
 
     def test_a_device_without_any_slice_is_deregistered(self) -> None:
         core = LabCore(quarantine_slices=())

@@ -15,7 +15,7 @@
 - `AuditWitness` keeps the newest hash of the audit log on another host.
 - `QuarantineController(slices=...)` allows and revokes the production slice. `LabCore` models the 3GPP rules for tests.
 - `scripts/measure_crypto.py` measures the size and time of the algorithms.
-- Security for handovers between ground and satellite networks (TN-NTN): a [design document](docs/design/ntn-security.md), `AccessPathMonitor`, the Hub routes for path reports, a demo, and `scripts/measure_ntn.py`.
+- Security for handovers between ground and satellite networks (TN-NTN): a [design document](docs/design/ntn-security.md), `AccessPathMonitor`, the Hub route `/v1/path`, a demo, and `scripts/measure_ntn.py`.
 - Certificate revocation: `LabCertificateAuthority.revoke` and `tls_context(revoked=...)`. Operators can block a device with `/v1/block`.
 - Post-quantum certificates with ML-DSA-65, where the installed `cryptography` version supports them.
 - A second Hub on the same host takes over when the first one stops (`ActiveLock`, `HubClient(standby=...)`).

@@ -12,7 +12,7 @@ See `docs/guides/ai-agents.md` for the integration and safety boundaries.
 - `packages/`: Python wheel and source distribution.
 - `bpf/`: socket filter for on-device agents, with its Linux test.
 - `deploy/`: installer and container recipe; see `docs/guides/deployment.md`.
-- `examples/`: synthetic input, the Hub demo, and the device clearance demo.
+- `examples/`: synthetic input and the Hub, satellite handover, and device clearance demos.
 - `docs/` and `README.md`: design and usage documentation. Start with `docs/README.md`.
 - `CHANGELOG.md`: changes in each version, including moved files.
 - `BUILD_INFO.json`: package version and source commit.

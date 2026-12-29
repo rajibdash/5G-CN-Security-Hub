@@ -340,6 +340,7 @@ class _Known:
     """What the monitor remembers about a device."""
 
     path: AccessPath
+    sequence: int  # The newest one seen, also in a report that could not be used
     decision: PathDecision
     key_is_old: bool
     key_known_in_orbit: bool
@@ -352,8 +353,8 @@ class _Known:
 class AccessPathMonitor:
     """Follow each device's path and decide whether it may carry PS traffic.
 
-    The rules for user data are the same on the ground and in orbit, so a handover can
-    never lower the protection. A satellite path has to pass further checks, in this
+    The rules for user data are the same on the ground and in orbit, so a handover
+    that switches either protection off ends the access. A satellite path has to pass further checks, in this
     order: ground contact, orbit, and position. Every path has to be reported again after
     a while, a satellite path at the latest when its ephemeris expires.
 
@@ -375,8 +376,11 @@ class AccessPathMonitor:
         """
         now = self._clock()
         last = self._known.get(path.device_id)
-        if last and path.sequence <= last.path.sequence:
-            raise RepeatedReport("the path report is a repetition or out of order")
+        if last and path.sequence <= last.sequence:
+            if path.reported_at <= last.path.reported_at:
+                raise RepeatedReport("the path report is a repetition")
+            # Perhaps the sender lost its count. Its news may be bad, so do not ignore it
+            raise ValueError("the path report is out of order")
         age = now - path.reported_at
         if not -self._policy.clock_tolerance_s <= age <= self._policy.maximum_report_age_s:
             raise ValueError("the path report is too old, or from the future")
@@ -387,25 +391,33 @@ class AccessPathMonitor:
         location = None
         if not reason and path.satellite_link:
             reason, location = self._satellite_problem(path, path.satellite_link, last, now)
+        if _links_carrying_the_key(path, last) - path.protected_links:
+            key_is_old = True  # Someone may have read it, also if the link is protected later
         verified = path.satellite_link is not None and not reason
         decision = PathDecision(not reason, reason or "path_accepted", transition, location)
         self._known[path.device_id] = _Known(
-            path, decision, key_is_old, known_in_orbit,
+            path, path.sequence, decision, key_is_old, known_in_orbit,
             path.satellite_link.claimed_place if verified
             else last.verified_place if last else None,
             path.reported_at if verified else last.verified_at if last else 0.0,
         )
         return decision
 
-    def invalidate(self, device_id: str) -> None:
-        """Stop trusting the present path, because a newer report could not be used.
+    def invalidate(self, device_id: str, sequence: object = None) -> None:
+        """Stop trusting the present path and key, because a report could not be used.
 
         Otherwise a device could keep its old path by making the next report invalid,
-        for example with an impossible position.
+        for example with an impossible position. The key counts as unclear too: the
+        unknown path may have led over a satellite. Reports up to ``sequence`` are older.
         """
         if known := self._known.get(device_id):
             refused = replace(known.decision, accepted=False, reason="path_report_not_valid")
-            self._known[device_id] = replace(known, decision=refused)
+            newest = known.sequence
+            if type(sequence) is int:
+                newest = max(newest, sequence)
+            self._known[device_id] = replace(
+                known, decision=refused, key_is_old=True, sequence=newest
+            )
 
     def problem(self, device_id: str) -> str:
         """Return why a device's present path is not acceptable, or an empty text."""
@@ -417,8 +429,10 @@ class AccessPathMonitor:
         now, link = self._clock(), known.path.satellite_link
         if link and now > link.satellite.epoch + link.satellite.valid_s:
             return "satellite_evidence_expired"
-        if now - known.path.reported_at > self._policy.maximum_path_age_s:
-            return "access_path_too_old"
+        age = now - known.path.reported_at
+        # A negative age means that the clock was set back
+        if not -self._policy.clock_tolerance_s <= age <= self._policy.maximum_path_age_s:
+            return "access_path_not_current"
         return ""
 
     def _protection_problem(
@@ -432,14 +446,10 @@ class AccessPathMonitor:
         if path.integrity == "NIA0":
             return "user_plane_without_integrity"
         if key_is_old:
-            return "key_not_from_a_known_source"
+            return "key_needs_renewal_by_the_core"
         if known_in_orbit:
             return "key_known_to_a_previous_satellite"
-        needed = _LINKS_FROM_ORBIT[path.payload]
-        if last and path.key_source is KeySource.PREVIOUS_BASE_STATION:
-            # The new key itself travelled over Xn
-            if path.payload.decrypts_in_orbit or last.path.payload.decrypts_in_orbit:
-                needed |= {"Xn"}
+        needed = _LINKS_FROM_ORBIT[path.payload] | _links_carrying_the_key(path, last)
         if missing := sorted(needed - path.protected_links):
             return f"link_not_protected_{missing[0]}"
         return ""
@@ -498,7 +508,9 @@ class AccessPathMonitor:
     ) -> tuple[str, LocationCheck | None]:
         """Compare the claimed position with the delays that the network measured."""
         policy = self._policy
-        if len({trip.measured_at for trip in link.round_trips}) < 3:
+        # Copies of one measurement would only make the result look more precise
+        moments = len({trip.measured_at for trip in link.round_trips})
+        if moments < 3 or moments < len(link.round_trips):
             return "location_not_measured", None
         for trip in link.round_trips:
             age = path.reported_at - trip.measured_at
@@ -510,9 +522,9 @@ class AccessPathMonitor:
         ground = check_location(
             replace(link.claimed_place, height_km=0.0), link.satellite, link.round_trips
         )
-        check = replace(check, error_km=max(check.error_km, ground.error_km))
-        if not all(map(math.isfinite, (check.error_km, check.misfit_km))):
+        if not all(map(math.isfinite, (check.error_km, check.misfit_km, ground.error_km))):
             return "location_measurements_contradict", check
+        check = replace(check, error_km=max(check.error_km, ground.error_km))
         if not check.precision_km * policy.timing_error_us <= policy.location_tolerance_km:
             return "location_cannot_be_measured", check
         # Half the light path of the timing error, three times over
@@ -562,6 +574,17 @@ def _key_state(last: _Known | None, path: AccessPath) -> tuple[bool, bool]:
     if _base_station(last.path) == _base_station(path):
         return last.key_is_old, known_in_orbit
     return True, known_in_orbit or last.path.payload.decrypts_in_orbit
+
+
+def _links_carrying_the_key(path: AccessPath, last: _Known | None) -> frozenset[str]:
+    """Return the links to or from orbit over which the present key was delivered."""
+    if path.key_source is KeySource.CORE and path.payload.decrypts_in_orbit:
+        return frozenset({"N2"})
+    if path.key_source is KeySource.PREVIOUS_BASE_STATION and (
+        path.payload.decrypts_in_orbit or last and last.path.payload.decrypts_in_orbit
+    ):
+        return frozenset({"Xn"})
+    return frozenset()
 
 
 def _base_station(path: AccessPath) -> tuple[str, str]:

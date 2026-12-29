@@ -38,7 +38,7 @@ The device clearance demonstration shows the access flow on synthetic data. A tr
 
 The Hub demonstration shows a device leaving quarantine and its on-device agents then reaching the packet-switched domain. Each agent needs its own short-lived grant, and access ends when the device loses trust. The Hub also runs as a lab service, where every client proves its name and role with a certificate. An eBPF filter, tested in a Linux kernel, blocks the agents and stops their open connections. None of this includes signaling in a 5G network.
 
-The satellite demonstration shows a device moving between a ground network and a satellite network. The Hub withdraws access when the handover weakens the encryption, reuses a key that a satellite knew, or comes with a position that the measured delays contradict. All satellites are simulated.
+The satellite demonstration shows which handovers between ground and satellite networks are refused: without integrity protection, with an unprotected link to the ground, with a key that a satellite knew, or with a position that the measured delays contradict. In the tests, the Hub then withdraws access. All satellites are simulated.
 
 ## Limits of this work
 

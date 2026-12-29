@@ -148,6 +148,7 @@ class QuarantineController:
             for name in changed:
                 self._devices[name].state = DeviceState.BLOCKED
                 self._to_withdraw.add(name)
+            self._unsaved |= changed  # Try again at the next call
             raise
 
     def _withdraw_slices(self) -> None:
@@ -308,9 +309,16 @@ class QuarantineController:
 
     @_locked
     def block(self, device_id: str, operator: str) -> None:
-        """Block a device in any state, for example after its certificate was revoked."""
+        """Block a device in any state, for example after its certificate was revoked.
+
+        A device that was never here is blocked too, so it cannot be admitted later.
+        """
         require_name(operator, "operator")
-        self._get(device_id).state = DeviceState.BLOCKED
+        require_name(device_id, "device_id")
+        device = self._devices.setdefault(
+            device_id, _Device(DeviceState.BLOCKED, secrets.token_hex(16), self._clock())
+        )
+        device.state = DeviceState.BLOCKED
         self._to_withdraw.add(device_id)
         self._refuse(device_id, f"operator:{operator}")
 

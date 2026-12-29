@@ -306,6 +306,15 @@ class ServiceTests(unittest.TestCase):
                             time.sleep(0.05)
                     self.assertLess(time.monotonic() - start, 3)
 
+    def test_a_failed_thread_does_not_cost_a_place(self) -> None:
+        with patch("security_hub.hub.service.MAXIMUM_CONNECTIONS", 1):
+            server = HubServer(self.service, self.context("hub", "hub", server=True))
+        self.addCleanup(server.server_close)
+        for _ in range(2):  # The second one would find no free place
+            with patch("threading.Thread.start", side_effect=RuntimeError("no thread")):
+                with self.assertRaisesRegex(RuntimeError, "no thread"):
+                    server.process_request(None, None)
+
     def test_a_revocation_with_a_huge_time_is_stored(self) -> None:
         self.service._revocations = SharedRevocations(self.folder / "revoked.db")
         body = {"grant_id": "g", "expires_at": 10**30}

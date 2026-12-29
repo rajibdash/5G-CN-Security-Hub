@@ -219,7 +219,7 @@ class HubService:
             # The path has changed to something unknown, so the old one no longer counts
             device_id = body.get("device_id")
             if is_name(device_id) and device_id in self._slices:
-                self._access_paths.invalidate(device_id)
+                self._access_paths.invalidate(device_id, body.get("sequence"))
                 if device_id in self._devices.in_production():
                     self._devices.withdraw([device_id], "path_report_not_valid")
             raise
@@ -249,6 +249,7 @@ class HubService:
     def _block(self, name: str, body: dict) -> dict[str, object]:
         """Block a device. Do this together with revoking its certificate."""
         (device_id,) = _text(body, "device_id")
+        self._enrolled(device_id)
         self._devices.block(device_id, name)
         return {"state": self._devices.state(device_id).value}
 
@@ -452,10 +453,14 @@ class HubServer(ThreadingHTTPServer):
 
     def process_request(self, request, client_address) -> None:
         """Close the connection at once if too many clients are connected."""
-        if self._slots.acquire(blocking=False):
-            super().process_request(request, client_address)
-        else:
+        if not self._slots.acquire(blocking=False):
             self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except RuntimeError:  # No further thread could be started
+            self._slots.release()
+            raise
 
     def process_request_thread(self, request, client_address) -> None:
         """Serve one client, then free its place.
@@ -465,8 +470,8 @@ class HubServer(ThreadingHTTPServer):
         """
         deadline = threading.Timer(self.deadline_s, _disconnect, args=(request,))
         deadline.daemon = True
-        deadline.start()
         try:
+            deadline.start()
             super().process_request_thread(request, client_address)
         finally:
             deadline.cancel()

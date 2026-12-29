@@ -31,7 +31,9 @@ from security_hub.hub import (
     agent_subject,
     verify_audit_log,
 )
-from security_hub.hub.ntn import Area, Beam, KeySource, Payload, RatType, Transition
+from security_hub.hub.ntn import (
+    Area, Beam, KeySource, Payload, RatType, RepeatedReport, Transition,
+)
 from security_hub.hub.orbit import Place, RoundTrip, check_location, elevation_deg
 from security_hub.hub.service import HubService
 from security_hub.keys import SharedKey
@@ -158,7 +160,7 @@ class PathTests(TestCase):
             self.expect("user_plane_not_encrypted", replace(path, ciphering="NEA0"))
             self.expect("user_plane_without_integrity", replace(path, integrity="NIA0"))
             for source in (KeySource.UNCHANGED, KeySource.PREVIOUS_BASE_STATION):
-                self.expect("key_not_from_a_known_source", replace(path, key_source=source))
+                self.expect("key_needs_renewal_by_the_core", replace(path, key_source=source))
             self.expect(
                 "access_type_not_allowed", path, allowed_rat_types=frozenset({RatType.NR_GEO})
             )
@@ -308,7 +310,7 @@ class PathTests(TestCase):
         # Without any new key, and it does not help to report the same again
         other = replace(ground, base_station="gnb-3", key_source=unchanged)
         for _ in range(2):
-            self.assertEqual(self.report(other).reason, "key_not_from_a_known_source")
+            self.assertEqual(self.report(other).reason, "key_needs_renewal_by_the_core")
 
     def test_a_refused_key_stays_refused_until_the_core_renews_it(self) -> None:
         ground = lab.ground_path(NOW)
@@ -316,7 +318,7 @@ class PathTests(TestCase):
         # Nothing is known about the first key, and repeating the claim does not help
         for source in (unchanged, unchanged, handed_over, unchanged):
             decision = self.report(replace(ground, key_source=source))
-            self.assertEqual(decision.reason, "key_not_from_a_known_source")
+            self.assertEqual(decision.reason, "key_needs_renewal_by_the_core")
         # A key from orbit cannot be cleaned by passing it on
         links = frozenset({"N2", "N3", "Xn"})
         for first in (unchanged, handed_over):
@@ -339,6 +341,45 @@ class PathTests(TestCase):
             self.report(self.leo(**clear, satellite=state, key_source=unchanged)).accepted
         )
 
+    def test_a_key_sent_over_an_open_link_stays_refused(self) -> None:
+        ground, unchanged = lab.ground_path(NOW), {"key_source": KeySource.UNCHANGED}
+        handed_over = {"key_source": KeySource.PREVIOUS_BASE_STATION}
+        for first, reason in (
+            (self.leo(**handed_over, protected_links=frozenset({"N2", "N3"})),
+             "link_not_protected_Xn"),
+            (self.leo(protected_links=frozenset({"N3"})), "link_not_protected_N2"),
+        ):
+            self.assertTrue(self.report(ground).accepted)
+            self.assertEqual(self.report(first).reason, reason)
+            # Protecting the link afterwards does not make the key secret again
+            for later in (self.leo(**unchanged), replace(ground, **handed_over)):
+                self.assertEqual(self.report(later).reason, "key_needs_renewal_by_the_core")
+            self.assertTrue(self.report(self.leo()).accepted)
+            self.assertTrue(self.report(self.leo(**unchanged)).accepted)
+
+    def test_an_unusable_report_makes_the_key_unclear(self) -> None:
+        # The report that could not be read may have been about a satellite
+        ground = lab.ground_path(NOW)
+        self.report(ground)
+        self.monitor.invalidate("sensor-7", self.sequence + 2)
+        next_cell = replace(
+            ground, base_station="gnb-2", key_source=KeySource.PREVIOUS_BASE_STATION
+        )
+        with self.assertRaises(RepeatedReport):  # Older than the unusable one
+            self.report(ground)
+        self.sequence += 1
+        self.assertEqual(self.report(next_cell).reason, "key_needs_renewal_by_the_core")
+        self.assertTrue(self.report(ground).accepted)
+        self.monitor.invalidate("unknown")
+        self.assertEqual(self.monitor.problem("unknown"), "access_path_unknown")
+
+    def test_a_sender_that_lost_its_count_is_not_ignored(self) -> None:
+        self.report(lab.ground_path(NOW))
+        self.sequence -= 1
+        with self.assertRaisesRegex(ValueError, "out of order") as caught:
+            self.report(lab.ground_path(NOW + 1))
+        self.assertNotIsInstance(caught.exception, RepeatedReport)
+
     def test_a_false_height_does_not_hide_a_false_place(self) -> None:
         for bearing in range(0, 360, 15):
             for height in (2, 5, 10, 20):
@@ -360,10 +401,11 @@ class PathTests(TestCase):
         huge = (trips[0], RoundTrip(trips[1].measured_at, 1.0), *trips[2:])
         self.assertFalse(self.report(self.leo(round_trips=huge)).accepted)
         self.expect("location_not_measured", self.leo(round_trips=(*trips[:2], *trips[:2])))
+        self.expect("location_not_measured", self.leo(round_trips=trips * 5))
         # The order must not hide that two places fit
         self.expect(
             "location_has_two_solutions",
-            self.leo(beam=Beam(lab.HOME, 1_500.0), round_trips=(*trips[1:], trips[0], trips[1])),
+            self.leo(beam=Beam(lab.HOME, 1_500.0), round_trips=(*trips[1:], trips[0])),
         )
 
     def test_transitions(self) -> None:
@@ -402,7 +444,10 @@ class PathTests(TestCase):
         self.now += 900
         self.assertEqual(self.monitor.problem("sensor-7"), "")
         self.now += 1
-        self.assertEqual(self.monitor.problem("sensor-7"), "access_path_too_old")
+        self.assertEqual(self.monitor.problem("sensor-7"), "access_path_not_current")
+        self.report(lab.ground_path(self.now))
+        self.now -= 3  # The clock was set back
+        self.assertEqual(self.monitor.problem("sensor-7"), "access_path_not_current")
 
     def test_a_clock_slightly_ahead_is_accepted(self) -> None:
         for path in (lab.ground_path(NOW + 1), lab.leo_path(NOW + 1)):
@@ -578,7 +623,8 @@ class HandoverTests(TestCase):
         ):
             self.report(lab.ground_path(self.now))
             self.clear()
-            self.ask("amf", "network", "/v1/path", {**bad, "sequence": 10_000}, status=400)
+            self.ask("amf", "network", "/v1/path", {**bad, "sequence": self.sequence + 1}, status=400)
+            self.sequence += 1
             self.assertEqual(self.state(), "quarantined")
             self.assertIn("path_report_not_valid", self.clear(status=400)["error"])
         # A repeated report is only ignored
@@ -597,6 +643,12 @@ class HandoverTests(TestCase):
         self.assertNotIn("ps", self.core.allowed("sensor-7"))
         self.assertIn("operator:alice", self.log.read_text().splitlines()[-1])
         self.assertEqual(self.connect()["outcome"], "deny")
+
+    def test_a_device_can_be_blocked_before_it_arrives(self) -> None:
+        self.service._slices["later"] = ["ps"]
+        for name, status in (("later", 200), ("stranger", 400)):
+            self.ask("alice", "operator", "/v1/block", {"device_id": name}, status)
+        self.ask("later", "device", "/v1/admit", {}, status=400)
 
     def test_a_hub_without_path_checks_says_so(self) -> None:
         self.service._access_paths = None

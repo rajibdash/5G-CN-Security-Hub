@@ -74,7 +74,7 @@ people stay in control of every decision that AI supports.
 **Objectives:** what the project works toward
 
 1. Add a security layer to 5G Core networks that supports the 3GPP security controls and does not replace them.
-2. Stay outside the user-data path, so that a fault in the Hub does not stop calls or data that are already flowing.
+2. Stay outside the user-data path, so that a fault in the Hub does not stop the network's own calls and data. AI agents on a device are the exception: without the Hub they lose access within seconds ([Q5](docs/status.md#needs-more-design-information)).
 3. Give each device and AI agent only the access it needs, for a short time, and withdraw it when trust is lost.
 4. Keep AI advisory: it supplies evidence, and the responsible network function or operator decides.
 5. Prepare for post-quantum cryptography and 6G without a redesign.
@@ -209,7 +209,7 @@ This is a research prototype, not a production security product. See the [AI age
 | Is network behavior unusual? | `ml` | Learns a baseline and scores telemetry or simulation reports |
 | What happens when bits are flipped in transit? | `simulation` | Compares four kinds of protection on synthetic packets |
 
-`run_hub_service_demo.py` runs the Hub as a lab service: a device, a monitor, and an operator connect over mutual TLS, each with its own certificate. A second Hub on the same host can take over when the first one stops; several hosts are not supported yet (N1 in the [status tracker](docs/status.md#partially-done)).
+`run_hub_service_demo.py` runs the Hub as a lab service: a device and a monitor connect over mutual TLS, each with its own certificate. A second Hub on the same host can take over when the first one stops; several hosts are not supported yet (N1 in the [status tracker](docs/status.md#partially-done)).
 
 **Which languages?** The decisions are written in Python, where clarity matters more than speed. The on-device socket filter runs inside the Linux kernel, so it is written in [C as an eBPF program](bpf/ps_domain_filter.bpf.c). Nothing here needs C++.
 

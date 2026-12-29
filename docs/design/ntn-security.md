@@ -6,7 +6,7 @@ A device can reach the 5G core through a cell on the ground, a **terrestrial net
 
 ## 1. Short answer
 
-- **The rules for user data stay the same everywhere.** Encryption and integrity protection must both be on, on the ground and in orbit. A handover can never lower the protection.
+- **The rules for user data stay the same everywhere.** Encryption and integrity protection must both be on, on the ground and in orbit. A handover that switches either of them off ends the access.
 - **What the satellite does decides what else needs protection.** A satellite with a base station on board removes the radio encryption in orbit. The links from there to the ground then need IPsec.
 - **A device's own position is not proof.** The Hub compares it with radio delays that the network measured. A single geostationary satellite cannot provide this proof.
 - **Keys must not outlive a satellite.** After a device leaves a base station in orbit, it needs a key that this base station never knew.
@@ -48,7 +48,7 @@ flowchart LR
 | Transparent: repeats the signal | On the ground | None beyond a ground network |
 | Base station on board | In orbit | N2 and N3 |
 | Base station and UPF on board | In orbit, and user data leaves the 5G system there | N2, N4, and N9 |
-| Any handover over Xn to or from a base station in orbit | | Also Xn, because the new key travels over it |
+| Handover over Xn to a base station in orbit | | Also Xn, because the new key travels over it |
 
 TS 33.501 clauses 9.2 to 9.4 require IPsec to be implemented for N2, N3, and Xn. Using it is the operator's decision when the base station is in a physically secured environment. A radio link from orbit to the ground is not such an environment, so this design always requires it.
 
@@ -60,11 +60,11 @@ TS 33.501 clauses 9.2 to 9.4 require IPsec to be implemented for N2, N3, and Xn.
 | Someone listens on the feeder link | With a base station in orbit, N2 and N3 cross a radio link | Requires these links to be protected | Tested |
 | The device reports a false position | One satellite cell can cover several countries, so the cell does not prove the country | Compares the position with measured delays | Tested on simulated orbits |
 | False or old satellite data (ephemeris) | Devices calculate timing from data that the cell broadcasts | Checks that the orbit is possible, current, and fits the access type | Tested |
-| The device adds a false height to hide a false position | Height and position both change the delay | The claim must also fit a device on the ground | Tested: the best such attack got 36 km away before this check, and none did after it |
+| The device adds a false height to hide a false position | Height and position both change the delay | The claim must also fit a device on the ground | Tested: none of 2,000 random attempts succeeded |
 | A relay between device and satellite | A delay of milliseconds is normal here, so a relay is harder to notice | The added delay moves the measured position | Tested; small delays go unnoticed |
 | A satellite is taken over after the device has left it | Nobody can inspect a satellite, and handovers are frequent | Refuses a key that a previous base station in orbit knew | Tested |
 | An old path report is sent again | Paths change every few minutes | Requires increasing numbers and recent times | Tested |
-| A report is made unusable so that the old path stays valid | A report has many fields, some from the device | An unusable report ends the access | Tested |
+| A report is made unusable so that the old path stays valid | A report has many fields, some from the device | An unusable report that names the device ends the access. Otherwise the old path expires within 15 minutes. | Tested |
 | The satellite works without ground contact | Requests are stored and answered later | Refuses access | Tested |
 | Jamming of the satellite or of GNSS | Signals from space are weak | Nothing. Access ends when the evidence expires. | Not covered |
 | Attack on the satellite's own control link | A different system, outside 5G | Nothing | Out of scope |
@@ -100,6 +100,8 @@ A good handover does not interrupt the access. A bad one ends it at once, and a 
 | --- | --- | --- |
 | From the core: registration, N2 handover, or a refresh after an Xn handover | Nobody | Accepted |
 | From the previous base station (Xn handover, TS 33.501 clause 6.9.2.3.2) | The previous base station | Accepted, unless a previous base station was in orbit |
+| From the core or a previous base station, but over an unprotected link to or from orbit | Anyone who listened | Refused, also when the link is protected later |
+| Unclear, because a path report could not be used | Unknown | Refused |
 | No new key after a change of base station. With a base station in orbit, the next satellite is another base station. | The previous base station | Refused |
 | The first report says that the key came from a previous base station, which the Hub never saw | Unknown | Refused |
 
@@ -119,6 +121,7 @@ The check was attacked with 2,000 random satellite passes for each case:
 | Honest, 1 microsecond of measuring error | 84.2% | Two solutions in the same beam: 11.5% |
 | Honest, measured for 10 instead of 60 seconds | 77.3% | Too little movement to measure: 15.4% |
 | Honest, beam with a radius of 500 instead of 100 km | 53.4% | Two solutions in the same beam: 42.5% |
+| Claims a place 9 km away, within the tolerance | 84.4% | Two solutions in the same beam: 10.9% |
 | Claims a place 11 km away | 0.2% | Does not match: 94.8% |
 | Claims a place 20 or 50 km away | 0% | Does not match |
 | Claims a place 20 km away, with any height up to 20 km | 0% | Does not match |
@@ -142,18 +145,18 @@ To repeat it, run `python scripts/measure_ntn.py`. It takes about ten seconds.
 | 1 | Report is readable, complete, and at most 30 seconds old | `path_report_not_valid`. A repeated report is only ignored. |
 | 2 | Access type is allowed by the operator | `access_type_not_allowed` |
 | 3 | User data is encrypted and has integrity protection | `user_plane_not_encrypted`, `user_plane_without_integrity` |
-| 4 | Key comes from a known source, and no earlier satellite knows it | `key_not_from_a_known_source`, `key_known_to_a_previous_satellite` |
+| 4 | Nobody else can know the key | `key_needs_renewal_by_the_core`, `key_known_to_a_previous_satellite` |
 | 5 | Links from orbit are protected | `link_not_protected_N2`, and the same for N3, N4, N9, and Xn |
 | 6 | Satellite has ground contact | `satellite_without_ground_contact` |
 | 7 | Orbit data is current, possible, and fits the access type | `ephemeris_not_current`, `ephemeris_not_possible`, `ephemeris_does_not_fit_the_access_type` |
 | 8 | Satellite is at least 10 degrees above the horizon there | `satellite_not_visible_from_there` |
-| 9 | Place is in the serving area and in the beam | `outside_the_serving_area`, `location_outside_the_beam` |
+| 9 | Place is in the serving area, if the operator sets one, and in the beam | `outside_the_serving_area`, `location_outside_the_beam` |
 | 10 | Device did not move faster than 1,200 km/h since the last verified place | `location_changed_too_fast` |
 | 11 | Measured delays confirm the place | `location_not_measured`, `location_measurement_not_current`, `location_cannot_be_measured`, `location_measurements_contradict`, `location_does_not_match`, `location_has_two_solutions` |
 
-Steps 6 to 11 apply to satellites only. Every path has to be reported again within 15 minutes, on the ground too (`access_path_too_old`). A satellite path ends earlier if its orbit data expires (`satellite_evidence_expired`). Without a new report, the device then goes back to quarantine.
+Steps 6 to 11 apply to satellites only. Every path has to be reported again within 15 minutes, on the ground too (`access_path_not_current`). A satellite path ends earlier if its orbit data expires (`satellite_evidence_expired`). Without a new report, the device then goes back to quarantine. A device whose path was never reported gets no access (`access_path_unknown`).
 
-The limits are in `NtnPolicy`. Apart from the 5 to 10 km and the heights of LEO and MEO orbits, they are lab values that an operator has to replace.
+The limits are in `NtnPolicy`, except the heights of the orbits, which are fixed in `ntn.py`. Apart from the 5 to 10 km and the heights of LEO and MEO orbits, they are lab values that an operator has to replace.
 
 To see it work without any network, run:
 
@@ -165,14 +168,14 @@ python examples/run_ntn_demo.py
 
 The Hub itself may also be reached over the satellite. The longest one-way delays below come from TS 22.261 version 20.8.1, table 7.4.1-1. The other numbers were measured on one computer, with a TLS 1.3 connection to the Hub that was delayed artificially.
 
-| Path | Delay each way | One request to the Hub | Longest time from lost trust to a locked filter |
+| Path | Delay each way | One request to the Hub | Longest of the measured cut-offs |
 | --- | --- | --- | --- |
 | Ground | 0 ms | under 0.01 s | 1.0 s |
 | LEO | 26 ms | 0.18 s | 1.2 s |
 | MEO | 198 ms | 1.2 s | 2.2 s |
 | GEO | 272 ms | 1.7 s | 2.7 s |
 
-The device asked the Hub every second. If the Hub cannot be reached at all, the [socket filter](../../bpf/ps_domain_filter.bpf.c) in the device's kernel locks by itself when its lease ends, after five seconds by default. The lease must therefore stay longer than one request plus the interval. To repeat the measurement, run `python scripts/measure_hub.py`.
+The device asked the Hub every second. Each row shows the longest of five to ten attempts, with a stand-in for the kernel filter, so slightly longer times are possible. If the Hub cannot be reached at all, the [socket filter](../../bpf/ps_domain_filter.bpf.c) in the device's kernel locks by itself when its lease ends, after five seconds by default. The lease must therefore stay longer than one request plus the interval. To repeat the measurement, run `python scripts/measure_hub.py`.
 
 ## 8. What 3GPP says
 
@@ -228,4 +231,6 @@ These tasks together are item N15 in the [status tracker](../status.md#not-done)
 - **The report is a lab format.** No 5G interface delivers all of its fields together. The access type exists in the AMF, the protection of user data in the SMF, and the position in the LMF. Which function could tell the Hub where a key came from is open (Q12 in the [status tracker](../status.md#needs-more-design-information)).
 - **The network is trusted.** A false report from the core is believed. The Hub checks the certificate of the sender and whether the orbit and delays fit together.
 - **The orbit calculation is simple.** It includes the Earth's rotation and flattening, but not air drag or the Moon. That is enough for the 15 minutes it is used.
+- **A satellite between a ground cell and the core** (satellite backhaul) is not recognized. The Hub sees an ordinary ground path and does not ask for protected links.
+- **The history is in memory.** After a restart, the Hub accepts only a key from the core, and every path has to be reported again. The network must number its reports without starting again.
 - **Platforms on aircraft or balloons** are not supported, because the orbit check would refuse them.

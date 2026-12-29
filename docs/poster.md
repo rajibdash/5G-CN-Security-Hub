@@ -293,13 +293,13 @@ These priorities come from the published 5G vulnerability survey reviewed in the
 | Bit-flip packet simulation and its anomaly model | Run on synthetic data |
 | Hub integration with a 5G Core | Design only |
 | Access policy, quarantine flow, on-device agent access, and audit log | Lab version runs on example data |
-| Short-lived agent grants and revocation | Lab version runs with signed grants |
+| Short-lived agent grants, revocation, and discovery | Lab version runs with signed grants |
 | Repository verification agents | Run in CI |
 | Hub service, device certificates, and attestation results | Lab version runs over mutual TLS |
 | eBPF socket filter for on-device agents | Tested in a Linux kernel, not on a device |
 | Checks for handovers between ground and satellite networks ([TN-NTN](design/ntn-security.md)) | Lab version runs on simulated orbits |
 | Real slice change and hardware attestation | Design only |
-| Managed agent credentials and discovery | Design only |
+| Managed agent credentials | Design only |
 | 6G AI domain and other 6G extensions | Design only, based on studies that are still changing |
 
 The [status tracker](status.md) lists each item, its missing parts, and the open design questions.
