@@ -7,6 +7,7 @@ Description: Tests for the human-reviewed agents.
 
 from datetime import datetime, timezone
 from dataclasses import replace
+from typing import Any, cast
 from unittest import TestCase
 
 from security_hub.agents import (
@@ -80,7 +81,7 @@ class AgentTests(TestCase):
         fields = ("agent-1", "operator-issuer", principal.capabilities, principal.targets)
         verified = Principal.from_credential(*fields)
         for attempt in (
-            lambda: Principal(*fields, verified=True), lambda: replace(verified, verified=True)
+            lambda: cast(Any, Principal)(*fields, verified=True), lambda: replace(verified, verified=True)
         ):
             with self.assertRaises((TypeError, ValueError)):
                 attempt()
@@ -112,7 +113,7 @@ class AgentTests(TestCase):
         decision, plan = coordinator.plan(intent, principal)
 
         self.assertEqual(decision.outcome.value, "allow")
-        self.assertIsNotNone(plan)
+        assert plan is not None
         self.assertEqual(plan.placement.host, "nf_local")
         self.assertTrue(plan.human_approval_required)
         self.assertFalse(plan.executable)

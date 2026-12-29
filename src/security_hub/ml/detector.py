@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
 from statistics import median
-from typing import Mapping
+from typing import Mapping, Sequence
 
 from security_hub.files import read_json_object
 from security_hub.ml.features import (
@@ -71,7 +71,7 @@ class RobustBaselineDetector:
     @classmethod
     def fit(
         cls,
-        rows: list[Mapping[str, float]],
+        rows: Sequence[Mapping[str, float]],
         threshold: float = 3.5,
         model_version: str = "robust-baseline-v1",
     ) -> RobustBaselineDetector:

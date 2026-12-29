@@ -45,6 +45,8 @@ def check_public_key(public_key: bytes) -> None:
 
 def verify(public_key: bytes, message: bytes, signature_hex: object) -> bool:
     """Return whether a signature is valid. Malformed input counts as invalid."""
+    if not isinstance(signature_hex, str):
+        return False
     try:
         _library().MLDSA65PublicKey.from_public_bytes(public_key).verify(
             bytes.fromhex(signature_hex), message

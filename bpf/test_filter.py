@@ -80,6 +80,7 @@ class Agent:
 
     def ask(self, command: str, port: int = 0, family: str = "AF_INET") -> str:
         """Tell the process to use the network, and return what happened."""
+        assert self.process.stdin and self.process.stdout
         self.process.stdin.write(f"{command} {family} {port}\n")
         self.process.stdin.flush()
         return self.process.stdout.readline().strip()

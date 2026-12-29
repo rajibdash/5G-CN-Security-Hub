@@ -13,9 +13,10 @@ import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 
-def parse_json(text: str) -> object:
+def parse_json(text: str) -> Any:
     """Parse JSON, reporting any malformed input as ValueError.
 
     A repeated key is refused: programs differ in which value they keep, so a

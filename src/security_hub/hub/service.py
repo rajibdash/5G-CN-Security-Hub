@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from http.client import HTTPException, HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from security_hub.agents.revocations import MemoryRevocations, Revocations
 from security_hub.checks import is_name, is_number, require_name
@@ -366,7 +366,8 @@ def tls_context(
         context.verify_flags |= ssl.VERIFY_CRL_CHECK_LEAF
     if post_quantum:
         try:
-            context.set_groups(HYBRID_GROUP)
+            # Looked up by name, because older Python versions do not have it
+            getattr(context, "set_groups")(HYBRID_GROUP)
         except (AttributeError, ssl.SSLError, ValueError) as error:
             raise ValueError(
                 "a post-quantum key exchange needs Python 3.15 and OpenSSL 3.5"
@@ -494,6 +495,7 @@ def _disconnect(connection: socket.socket) -> None:
 class _Handler(BaseHTTPRequestHandler):
     """Read one request, limited in size and time, and answer in JSON."""
 
+    server: HubServer  # type: ignore[assignment]  # Only a HubServer uses this class
     timeout = _TIMEOUT_S
 
     def do_POST(self) -> None:
@@ -554,11 +556,11 @@ class HubClient:
         self._addresses = [(host, port), *standby]
         self._context = context
 
-    def post(self, path: str, body: dict[str, object]) -> dict[str, object]:
+    def post(self, path: str, body: Mapping[str, object]) -> dict[str, Any]:
         """Send one request and return the Hub's answer."""
         connection = self._connect()
         try:
-            connection.request("POST", path, json.dumps(body, allow_nan=False).encode())
+            connection.request("POST", path, json.dumps(dict(body), allow_nan=False).encode())
             response = connection.getresponse()
             answer = parse_json(response.read(MAXIMUM_BODY).decode())
         except HTTPException as error:
@@ -574,7 +576,7 @@ class HubClient:
 
     def _connect(self) -> HTTPSConnection:
         """Connect to the first address that answers and proves that it is a Hub."""
-        failure = None
+        failure = OSError("no address to connect to")
         for address in self._addresses:
             connection = HTTPSConnection(
                 *address, context=self._context, timeout=_TIMEOUT_S

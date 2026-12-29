@@ -20,6 +20,7 @@ class Key(Protocol):
 
     def seal(self, purpose: str, body: str) -> str:
         """Return a seal, or raise ValueError when this key can only check."""
+        ...
 
     def check(self, purpose: str, body: str, seal: str) -> bool: ...
 

@@ -42,3 +42,13 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "security_hub.ml" = ["pretrained/*.json"]
+
+[tool.pyright]
+# Also used by Pylance in VS Code
+include = ["src", "tests", "scripts", "examples", "bpf"]
+extraPaths = ["src", "examples", "scripts"]
+pythonVersion = "3.10"
+typeCheckingMode = "standard"
+
+[tool.ruff.lint]
+select = ["E9", "F", "W"]

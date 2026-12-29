@@ -2,9 +2,9 @@
 
 """
 Author: Rajib Dash
-Description: To run E2E simulation and continuous learning, 
-Run this script to test normal onboarding, continuous model 
-adaptation, spoofed RF/DDoS anomaly blocking, and 
+Description: To run E2E simulation and continuous learning,
+Run this script to test normal onboarding, continuous model
+adaptation, spoofed RF/DDoS anomaly blocking, and
 cryptographic signature tamper detection (Integrity Test).
 """
 

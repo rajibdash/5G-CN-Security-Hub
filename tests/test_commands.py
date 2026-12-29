@@ -11,6 +11,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
+from typing import Any
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -37,7 +38,7 @@ class CommandTests(TestCase):
         for name, content in BAD_FILES.items():
             Path(name).write_bytes(content)
 
-    def run_command(self, module, *arguments: str) -> tuple[int, str, str]:
+    def run_command(self, module, *arguments: str) -> tuple[Any, str, str]:
         output, errors, status = io.StringIO(), io.StringIO(), 0
         with (
             patch("sys.argv", ["command", *arguments]),
@@ -55,7 +56,7 @@ class CommandTests(TestCase):
         self.assertEqual((status, output), (2, ""), arguments)
         self.assertRegex(errors, r"error: \S")
 
-    def simulate(self, *arguments: str) -> tuple[int, str, str]:
+    def simulate(self, *arguments: str) -> tuple[Any, str, str]:
         return self.run_command(
             cli, SCENARIO, "--demo-context", "--no-pacing", "--output-dir", "out",
             *arguments,

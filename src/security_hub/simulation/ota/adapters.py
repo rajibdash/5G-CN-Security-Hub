@@ -9,7 +9,7 @@ import hashlib
 import hmac
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Protocol
+from typing import Protocol, TypeVar
 
 from .config import ScenarioConfig
 from .packets import (
@@ -23,6 +23,16 @@ from .packets import (
     verify_authenticated_record,
     xor_equal,
 )
+
+
+_Part = TypeVar("_Part")
+
+
+def _opened(part: _Part | None) -> _Part:
+    """Return a part of the open session, or fail if there is no session."""
+    if part is None:
+        raise RuntimeError("the adapter has no open session")
+    return part
 
 
 @dataclass(frozen=True)
@@ -235,10 +245,10 @@ class PacketModelAdapter:
         try:
             # 4. Transport and application checks
             validate_baseline_transport(plaintext, self._layout)
-            if self._scenario.protection.mode == "cipher_app_auth":
+            if _opened(self._scenario).protection.mode == "cipher_app_auth":
                 # Authenticate and check for replay before parsing any value
                 sequence = verify_authenticated_record(
-                    plaintext, self._context.application_key
+                    plaintext, _opened(_opened(self._context).application_key)
                 )
                 if sequence is None or sequence in self._received_sequences:
                     self._received_ids.add(pdu.packet_id)
@@ -280,7 +290,7 @@ class PacketModelAdapter:
     @property
     def _has_integrity(self) -> bool:
         """Whether packets carry an integrity tag."""
-        return self._scenario.protection.mode == "cipher_nia"
+        return _opened(self._scenario).protection.mode == "cipher_nia"
 
     def _seal(self, header: bytes, sdu: bytes) -> bytes:
         """Encrypt the data, then shuffle it or add a tag over the encrypted data."""
@@ -298,21 +308,21 @@ class PacketModelAdapter:
     def _encrypt(self, header: bytes, data: bytes) -> bytes:
         """Encrypt or decrypt with the stand-in key stream."""
         stream = _hmac_stream(
-            self._context.cipher_key, b"packet-model-cipher-v1", header, len(data)
+            _opened(self._context).cipher_key, b"packet-model-cipher-v1", header, len(data)
         )
         return xor_equal(data, stream)
 
     def _tag(self, wire: bytes) -> bytes:
         """Return the stand-in integrity tag, shortened to 32 bits as in 5G."""
         return hmac.new(
-            self._context.integrity_key, b"packet-model-nia-v1" + wire, hashlib.sha256
+            _opened(self._context).integrity_key, b"packet-model-nia-v1" + wire, hashlib.sha256
         ).digest()[: self.MAC_I_BYTES]
 
     def _shuffle(self, header: bytes, data: bytes, *, inverse: bool = False) -> bytes:
         """Shuffle the bits, or put them back, if the mode asks for it."""
-        if self._scenario.protection.mode != "cipher_shuffle":
+        if _opened(self._scenario).protection.mode != "cipher_shuffle":
             return data
-        table = _keyed_permutation(self._context.shuffle_key, header, len(data) * 8)
+        table = _keyed_permutation(_opened(self._context).shuffle_key, header, len(data) * 8)
         return permute_bits(data, table, inverse=inverse)
 
     def _ready(self) -> None:

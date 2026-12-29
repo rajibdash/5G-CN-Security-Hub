@@ -86,7 +86,7 @@ class OtaMlTests(TestCase):
                         self.assertIn("operator", result.recommendation)
 
     def test_one_accepted_packet_in_a_full_run_is_enough(self) -> None:
-        rates = dict.fromkeys(OTA_FEATURE_NAMES, 0.0)
+        rates: dict[str, float] = dict.fromkeys(OTA_FEATURE_NAMES, 0.0)
         self.assertFalse(self.model.score(rates).anomaly)
         rates["accepted_mutation_rate"] = 1 / 5_000
         self.assertTrue(self.model.score(rates).anomaly)
@@ -104,7 +104,7 @@ class OtaMlTests(TestCase):
     def test_training_refuses_too_few_runs_and_a_bad_resolution(self) -> None:
         with self.assertRaisesRegex(ValueError, "at least 20"):
             generate_dataset(training_rows=19)
-        rows = [dict.fromkeys(OTA_FEATURE_NAMES, 0.0)] * 20
+        rows: list[dict[str, float]] = [dict.fromkeys(OTA_FEATURE_NAMES, 0.0)] * 20
         for resolution in (0, 1, -1, math.nan):
             with self.subTest(resolution=resolution), self.assertRaises(ValueError):
                 OtaSimulationDetector.fit(rows, resolution=resolution)

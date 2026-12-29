@@ -9,6 +9,7 @@ import json
 import tempfile
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 from unittest import TestCase
 
 from security_hub.simulation.ota import (
@@ -220,7 +221,7 @@ class OtaSimulationTests(TestCase):
             PrivateContext(b"c" * 32, same, b"s" * 32, "ref", same)
 
     def test_oversized_paced_runs_are_refused(self) -> None:
-        value = scenario().to_mapping()
+        value: dict[str, Any] = dict(scenario().to_mapping())
         value["traffic"] = {**value["traffic"], "interval_ms": 1e300}
         with self.assertRaisesRegex(ScenarioConfigurationError, "one hour"):
             ScenarioConfig.from_mapping(value)

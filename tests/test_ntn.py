@@ -13,6 +13,7 @@ import sys
 import tempfile
 from dataclasses import asdict, replace
 from pathlib import Path
+from typing import Any
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -32,7 +33,8 @@ from security_hub.hub import (
     verify_audit_log,
 )
 from security_hub.hub.ntn import (
-    Area, Beam, KeySource, Payload, RatType, RepeatedReport, Transition,
+    Area, Beam, KeySource, Payload, RatType, RepeatedReport, SatelliteLink,
+    Transition,
 )
 from security_hub.hub.orbit import Place, RoundTrip, check_location, elevation_deg
 from security_hub.hub.service import HubService
@@ -60,7 +62,7 @@ class OrbitTests(TestCase):
         self.assertAlmostEqual(Place(0, 0).vector[0], 6378.137, 3)
         self.assertAlmostEqual(Place(90, 0).vector[2], 6356.752, 3)
         self.assertAlmostEqual(Place(0, 0).distance_km(Place(1, 0)), 110.57, 1)
-        for values in ((91, 0), (0, 181), (0, 0, 50), (math.nan, 0), ("1", 0), (True, 0)):
+        for values in list[Any]([(91, 0), (0, 181), (0, 0, 50), (math.nan, 0), ("1", 0), (True, 0)]):
             with self.subTest(values=values), self.assertRaises(ValueError):
                 Place(*values)
 
@@ -144,10 +146,17 @@ class PathTests(TestCase):
         self.sequence += 1
         return (monitor or self.monitor).report(replace(path, sequence=self.sequence))
 
+    def link(self) -> SatelliteLink:
+        """The satellite part of a good LEO path."""
+        link = self.leo().satellite_link
+        assert link
+        return link
+
     def leo(self, **changes) -> AccessPath:
         """A good LEO path. Names of the satellite link's fields change that link."""
         path = lab.leo_path(self.now)
         link = path.satellite_link
+        assert link
         inner = {k: changes.pop(k) for k in list(changes) if hasattr(link, k)}
         return replace(path, satellite_link=replace(link, **inner), **changes)
 
@@ -182,7 +191,7 @@ class PathTests(TestCase):
                 )
 
     def test_false_or_old_satellite_data(self) -> None:
-        good = self.leo().satellite_link.satellite
+        good = self.link().satellite
         self.expect("satellite_without_ground_contact", self.leo(ground_contact=False))
         self.expect("ephemeris_not_current", self.leo(satellite=replace(good, epoch=NOW - 500)))
         self.expect("ephemeris_not_current", self.leo(satellite=replace(good, epoch=NOW + 5)))
@@ -201,12 +210,12 @@ class PathTests(TestCase):
         self.expect("path_accepted", lab.leo_path(NOW, true_place=Place(48.02, 14)))
         self.expect("location_outside_the_beam", self.leo(claimed_place=Place(60, 14)))
         self.expect("location_not_measured", self.leo(round_trips=()))
-        trips = self.leo().satellite_link.round_trips
+        trips = self.link().round_trips
         self.expect(
             "location_measurement_not_current",
             self.leo(round_trips=(*trips, RoundTrip(NOW + 1, 0.01))),
         )
-        state = self.leo().satellite_link.satellite
+        state = self.link().satellite
         times = (NOW - 45, NOW - 30, NOW - 15, NOW)
         # A relay that adds 0.1 ms moves the measured place by many kilometres
         relayed = lab.round_trips(state, lab.HOME, times, relay_s=1e-4)
@@ -240,7 +249,7 @@ class PathTests(TestCase):
         self.assertFalse(pacific.contains(Place(0, 0)))
         self.assertTrue(self.report(self.leo()).accepted)
         there = Place(49.5, 14)
-        state = self.leo().satellite_link.satellite
+        state = self.link().satellite
         moved = self.leo(
             claimed_place=there, beam=Beam(there, 200.0),
             round_trips=lab.round_trips(state, there, (NOW - 45, NOW - 30, NOW - 15, NOW)),
@@ -271,15 +280,14 @@ class PathTests(TestCase):
         for change in ({"rat_type": "NR_LEO"}, {"key_source": "core"}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 replace(path, **change)
-        for trip in ((None, 0.01), (1.0, None), (1.0, -1.0), ("1", "1")):
+        for trip in list[Any]([(None, 0.01), (1.0, None), (1.0, -1.0), ("1", "1")]):
             with self.subTest(trip=trip), self.assertRaises(ValueError):
                 RoundTrip(*trip)
-        trips = path.satellite_link.round_trips
         with self.assertRaises(ValueError):
-            replace(path.satellite_link, round_trips=trips * 17)
+            replace(self.link(), round_trips=self.link().round_trips * 17)
 
     def test_ephemeris_must_be_valid_at_the_report_and_now(self) -> None:
-        state = self.leo().satellite_link.satellite
+        state = self.link().satellite
         path = self.leo(satellite=replace(state, valid_s=60.0))  # Ends at this moment
         self.expect("path_accepted", path)
         self.now += 1
@@ -331,7 +339,7 @@ class PathTests(TestCase):
         self.assertTrue(self.report(ground).accepted)
         # The same name on another satellite is another base station
         self.report(self.leo())
-        state = replace(self.leo().satellite_link.satellite, satellite_id="leo-2")
+        state = replace(self.link().satellite, satellite_id="leo-2")
         moved = self.leo(satellite=state, key_source=unchanged)
         self.assertFalse(self.report(moved).accepted)
         # A transparent satellite does not hold the key
@@ -388,13 +396,13 @@ class PathTests(TestCase):
                 decision = self.report(self.leo(claimed_place=claimed), self.start())
                 self.assertFalse(decision.accepted, (bearing, height))
         for height in (0.5, 1.5):
-            state = self.leo().satellite_link.satellite
+            state = self.link().satellite
             there = replace(lab.HOME, height_km=height)
             trips = lab.round_trips(state, there, (NOW - 45, NOW - 30, NOW - 15, NOW))
             self.expect("path_accepted", self.leo(claimed_place=there, round_trips=trips))
 
     def test_measurements_that_try_to_confuse_the_check(self) -> None:
-        trips = self.leo().satellite_link.round_trips
+        trips = self.link().round_trips
         for wrong in (1e308, 1.1):
             with self.assertRaises(ValueError):
                 RoundTrip(NOW, wrong)
@@ -410,7 +418,7 @@ class PathTests(TestCase):
 
     def test_transitions(self) -> None:
         now = self.now
-        state = self.leo().satellite_link.satellite
+        state = self.link().satellite
         for path, expected in (
             (lab.ground_path(now), Transition.FIRST_REPORT),
             (replace(lab.ground_path(now), base_station="b"), Transition.BASE_STATION_CHANGE),
@@ -483,13 +491,13 @@ class PathTests(TestCase):
         for name in good:
             with self.subTest(missing=name), self.assertRaises(ValueError):
                 AccessPath.from_mapping({k: v for k, v in good.items() if k != name})
-        for value in (None, [], "x"):
+        for value in list[Any]([None, [], "x"]):
             with self.assertRaises(ValueError):
                 AccessPath.from_mapping(value)
-        for limits in (
+        for limits in list[Any]([
             {"location_tolerance_km": 0}, {"timing_error_us": math.nan},
             {"minimum_elevation_deg": 90}, {"allowed_rat_types": frozenset({"NR"})},
-        ):
+        ]):
             with self.subTest(limits=limits), self.assertRaises(ValueError):
                 NtnPolicy(**limits)
 
@@ -645,7 +653,7 @@ class HandoverTests(TestCase):
         self.assertEqual(self.connect()["outcome"], "deny")
 
     def test_a_device_can_be_blocked_before_it_arrives(self) -> None:
-        self.service._slices["later"] = ["ps"]
+        self.service._slices["later"] = frozenset({"ps"})
         for name, status in (("later", 200), ("stranger", 400)):
             self.ask("alice", "operator", "/v1/block", {"device_id": name}, status)
         self.ask("later", "device", "/v1/admit", {}, status=400)

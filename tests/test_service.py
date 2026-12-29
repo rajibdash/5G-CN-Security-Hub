@@ -17,6 +17,7 @@ import time
 import unittest
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 try:
@@ -56,6 +57,7 @@ from security_hub.hub.service import (
     HubService,
     tls_context,
 )
+from security_hub.hub.socket_filter import SocketFilter
 from security_hub.keys import PrivateKey
 from security_hub.simulation.ota.cli import demo_context
 from security_hub.simulation.ota.config import ScenarioConfig
@@ -201,10 +203,10 @@ class ServiceTests(unittest.TestCase):
 
     def test_only_certificates_from_the_authority_connect(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()):
-            for options in (
+            for options in list[Any]([
                 {"authority": LabCertificateAuthority()},
                 {"lifetime": timedelta(seconds=-1)},
-            ):
+            ]):
                 with self.subTest(options=options), self.assertRaises(OSError):
                     self.client(**options).post("/v1/admit", {})
             # Without any certificate, and without TLS
@@ -310,10 +312,12 @@ class ServiceTests(unittest.TestCase):
         with patch("security_hub.hub.service.MAXIMUM_CONNECTIONS", 1):
             server = HubServer(self.service, self.context("hub", "hub", server=True))
         self.addCleanup(server.server_close)
+        request = socket.socket()
+        self.addCleanup(request.close)
         for _ in range(2):  # The second one would find no free place
             with patch("threading.Thread.start", side_effect=RuntimeError("no thread")):
                 with self.assertRaisesRegex(RuntimeError, "no thread"):
-                    server.process_request(None, None)
+                    server.process_request(request, ("127.0.0.1", 1))
 
     def test_a_revocation_with_a_huge_time_is_stored(self) -> None:
         self.service._revocations = SharedRevocations(self.folder / "revoked.db")
@@ -346,7 +350,7 @@ class ServiceTests(unittest.TestCase):
     def test_a_device_over_the_network_is_cut_off_soon(self) -> None:
         times: list[tuple[float, bool]] = []
 
-        class Filter:
+        class Filter(SocketFilter):
             def set_cleared(self, cleared):
                 times.append((time.monotonic(), cleared))
 
@@ -361,7 +365,7 @@ class ServiceTests(unittest.TestCase):
         gateway = HubGateway(self.client())
         self.assertFalse(gateway.device_cleared("d"))  # Not admitted yet
         self.client().post("/v1/admit", {})
-        agent = BootstrapAgent("d", {}, gateway, Filter())
+        agent = BootstrapAgent("d", {}, gateway, Filter("/maps"))
         stop = threading.Event()
         worker = threading.Thread(target=agent.run, args=(stop, 0.05), daemon=True)
         worker.start()
@@ -384,7 +388,7 @@ class ServiceTests(unittest.TestCase):
         calls, failures = threading.Semaphore(0), []
 
         class Broken:
-            def handle(self, *arguments):
+            def handle(self, *_):
                 return 200, {}
 
             def maintain(self):
@@ -431,10 +435,10 @@ class ServiceTests(unittest.TestCase):
         first = start()
         # Reserve the standby's address without listening on it
         with socket.create_server(("127.0.0.1", 0)) as reserved:
-            standby = reserved.getsockname()
-        ports = [first.server_address[:2], standby]
+            standby = "127.0.0.1", reserved.getsockname()[1]
+        port = first.server_address[1]
         device, bad, monitor = (
-            HubClient(*ports[0], self.context(name, role), standby=ports[1:])
+            HubClient("127.0.0.1", port, self.context(name, role), standby=[standby])
             for name, role in (("d", "device"), ("bad", "device"), ("m", "monitor"))
         )
         for name, client, trust in (("d", device, 0.95), ("bad", bad, 0.95), ("bad", bad, 0.1)):
@@ -463,7 +467,7 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(device.post("/v1/state", {})["state"], "quarantined")
         # The first instance, if it still ran, could not write to the log any more
         with self.assertRaisesRegex(OSError, "changed by something else"):
-            first.service._devices.release("bad", "alice")
+            getattr(first.service, "_devices").release("bad", "alice")
         verify_audit_log(folder / "audit.jsonl", b"a" * 32)
 
     def test_attestation_is_required(self) -> None:
@@ -526,11 +530,11 @@ class ServiceTests(unittest.TestCase):
         client = self.context("d", "device", post_quantum=True)
         with socket.create_connection(("127.0.0.1", port), 5) as plain:
             with client.wrap_socket(plain, server_hostname="127.0.0.1") as link:
-                self.assertEqual(link.group(), HYBRID_GROUP)
+                self.assertEqual(getattr(link, "group")(), HYBRID_GROUP)
                 self.assertEqual(link.version(), "TLSv1.3")
         self.assertIn("nonce", HubClient("127.0.0.1", port, client).post("/v1/admit", {}))
         classical = self.context("d", "device")
-        classical.set_groups("X25519")
+        getattr(classical, "set_groups")("X25519")
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(OSError):
             HubClient("127.0.0.1", port, classical).post("/v1/nonce", {})
 
@@ -540,7 +544,7 @@ class ServiceTests(unittest.TestCase):
         except ValueError as error:
             self.assertRegex(str(error), "ML-DSA")  # Refused, not silently weaker
             self.skipTest("this cryptography version cannot create ML-DSA certificates")
-        private, public = new_key(post_quantum=True)
+        _, public = new_key(post_quantum=True)
         certificate = self.authority.issue("d", "device", public)
         trusted = self.authority.certificate_pem
         self.assertEqual(read_device_certificate(certificate, trusted)[:2], ("d", public))

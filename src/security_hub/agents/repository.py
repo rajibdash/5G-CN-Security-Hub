@@ -115,7 +115,7 @@ class CodeSafetyAgent:
                 continue
             for node in ast.walk(tree):
                 for message in self._problems(node, name):
-                    yield Finding(self.name, name, node.lineno, message)
+                    yield Finding(self.name, name, getattr(node, "lineno", 0), message)
 
     def _problems(self, node: ast.AST, name: str) -> Iterator[str]:
         """Return what is unsafe about one element of the syntax tree."""

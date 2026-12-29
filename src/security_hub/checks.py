@@ -7,11 +7,12 @@ Description: Shared checks for numbers and names that come from outside.
 
 import math
 import unicodedata
+from typing import TypeGuard
 
 MAXIMUM_NAME_LENGTH = 256
 
 
-def is_number(value: object) -> bool:
+def is_number(value: object) -> TypeGuard[float]:
     """True for a finite int or float, but not for bool or an int beyond float range."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
@@ -21,7 +22,7 @@ def is_number(value: object) -> bool:
         return False
 
 
-def is_name(value: object) -> bool:
+def is_name(value: object) -> TypeGuard[str]:
     """True for text that identifies one thing without ambiguity.
 
     Control characters, surrounding spaces, and decomposed Unicode are refused,

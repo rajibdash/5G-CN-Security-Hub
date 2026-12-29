@@ -7,6 +7,7 @@ Description: Tests for the shared checks of numbers, names, and JSON.
 
 import math
 from datetime import datetime, timezone
+from typing import Any
 from unittest import TestCase
 
 from security_hub.checks import is_name, is_number
@@ -46,14 +47,15 @@ class CheckTests(TestCase):
     def test_models_refuse_wrong_types(self) -> None:
         now = datetime.now(timezone.utc)
         names = frozenset({"a"})
+        event, principal, intent = list[Any]([NetworkEvent, Principal, Intent])
         for build in (
-            lambda: NetworkEvent("e", now, "n", {"m": 10**400}),
-            lambda: NetworkEvent("e", now, "n", {5: 1.0}),
-            lambda: NetworkEvent("e", now.replace(tzinfo=None), "n", {"m": 1.0}),
-            lambda: NetworkEvent(None, now, "n", {"m": 1.0}),
-            lambda: Principal("p", "i", frozenset({5}), names),
-            lambda: Principal("p", "i", "read", names),
-            lambda: Intent(
+            lambda: event("e", now, "n", {"m": 10**400}),
+            lambda: event("e", now, "n", {5: 1.0}),
+            lambda: event("e", now.replace(tzinfo=None), "n", {"m": 1.0}),
+            lambda: event(None, now, "n", {"m": 1.0}),
+            lambda: principal("p", "i", frozenset({5}), names),
+            lambda: principal("p", "i", "read", names),
+            lambda: intent(
                 None, "c", IntentScope.LOCAL_NF, DeadlineClass.SHORT, True,
                 ComputeClass.SUFFICIENT, "t",
             ),

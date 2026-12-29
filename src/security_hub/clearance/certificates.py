@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ipaddress
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from cryptography import x509
 from cryptography.exceptions import InvalidSignature
@@ -53,7 +54,8 @@ class LabCertificateAuthority:
     def __init__(
         self, name: str = "Security Hub lab authority", *, post_quantum: bool = False
     ) -> None:
-        self._key = (
+        # Any: the type hints of older versions do not list ML-DSA keys
+        self._key: Any = (
             ml_dsa.new_key() if post_quantum else ec.generate_private_key(ec.SECP256R1())
         )
         # ML-DSA has its own hash built in

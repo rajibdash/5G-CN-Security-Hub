@@ -2,9 +2,9 @@
 
 """
 Author: Rajib Dash
-Description: This module simulates the 5G Core Security Anchor 
-or 'AI Domain Ingress Gateway'. It validates the cryptographic 
-signature, isolates devices with invalid signatures, prevents replay 
+Description: This module simulates the 5G Core Security Anchor
+or 'AI Domain Ingress Gateway'. It validates the cryptographic
+signature, isolates devices with invalid signatures, prevents replay
 attacks via nonces, checks token freshness, limits each device to its
 allowed slices, and enforces minimum AI trust scores.
 """
@@ -12,7 +12,7 @@ allowed slices, and enforces minimum AI trust scores.
 from datetime import datetime, timezone
 import json
 import threading
-from typing import Dict, FrozenSet, Iterable, Mapping, Optional, Tuple
+from typing import Dict, FrozenSet, Iterable, Mapping, Optional, Tuple, TypeGuard
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
@@ -194,7 +194,7 @@ class FiveGCoreAIDomainGateway:
                 payload, sort_keys=True, separators=(",", ":"), allow_nan=False
             ).encode("utf-8")
             public_key.verify(
-                bytes.fromhex(signature_hex),
+                bytes.fromhex(str(signature_hex)),
                 canonical_bytes,
                 ec.ECDSA(hashes.SHA256()),
             )
@@ -224,13 +224,14 @@ class FiveGCoreAIDomainGateway:
         # network's. The trust limit is fixed for the life of the gateway: a stricter
         # policy needs a new gateway. To replace a device key, revoke the device
         # and register it again.
-        scores = (payload.get("trust_score"), observed_trust)
-        if not all(_is_trust_score(score) for score in scores):
+        claimed = payload.get("trust_score")
+        if not _is_trust_score(claimed) or not _is_trust_score(observed_trust):
             return False, "REJECTED: Missing or invalid trust score."
-        if min(scores) < self.min_required_trust:
+        lower = min(claimed, observed_trust)
+        if lower < self.min_required_trust:
             return (
                 False,
-                f"REJECTED: Trust score {min(scores)} below Core policy.",
+                f"REJECTED: Trust score {lower} below Core policy.",
             )
 
         if self._used_tokens is not None:
@@ -256,6 +257,6 @@ class FiveGCoreAIDomainGateway:
         )
 
 
-def _is_trust_score(value: object) -> bool:
+def _is_trust_score(value: object) -> TypeGuard[float]:
     """Return whether a value is a number between 0 and 1."""
     return is_number(value) and 0.0 <= value <= 1.0

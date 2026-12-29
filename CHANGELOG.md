@@ -8,6 +8,8 @@
 
 ### Added
 
+- Type checking with Pyright and linting with Ruff in CI. All 222 type errors are fixed.
+- A TN-NTN section in the README with the checks and the open debt.
 - A citation with the article's details at the end of the README.
 - A [description of every security algorithm](docs/design/security-algorithms.md) that protects on-device AI agents with a 5G SA core, with an inventory, test results, and measured costs.
 - The real 5G algorithms 128-NEA2 and 128-NIA2 in the simulation (`--algorithms nr-aes`, clearance extra), checked against published 3GPP test vectors.

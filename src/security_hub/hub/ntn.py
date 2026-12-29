@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from enum import Enum
+from typing import Any, TypeVar
 
 from security_hub.checks import is_name, is_number, require_name
 
@@ -138,7 +139,8 @@ class Area:
     east: float
 
     def __post_init__(self) -> None:
-        Place(self.south, self.west), Place(self.north, self.east)
+        Place(self.south, self.west)
+        Place(self.north, self.east)
         if self.south > self.north:
             raise ValueError("the southern edge must not be north of the northern edge")
 
@@ -235,7 +237,7 @@ class AccessPath:
         })
 
 
-def _fields(value: object, kind: type) -> dict[str, object]:
+def _fields(value: object, kind: Any) -> dict[str, Any]:
     """Return the fields of a JSON object if they are exactly those of a class."""
     expected = set(kind.__dataclass_fields__)
     if not isinstance(value, Mapping) or set(value) != expected:
@@ -243,7 +245,10 @@ def _fields(value: object, kind: type) -> dict[str, object]:
     return dict(value)
 
 
-def _choice(kind: type[Enum], value: object) -> Enum:
+_Kind = TypeVar("_Kind", bound=Enum)
+
+
+def _choice(kind: type[_Kind], value: object) -> _Kind:
     """Return an enumeration value, or raise ValueError."""
     if not isinstance(value, str):
         raise ValueError(f"unknown {kind.__name__}")
@@ -393,13 +398,12 @@ class AccessPathMonitor:
             reason, location = self._satellite_problem(path, path.satellite_link, last, now)
         if _links_carrying_the_key(path, last) - path.protected_links:
             key_is_old = True  # Someone may have read it, also if the link is protected later
-        verified = path.satellite_link is not None and not reason
+        place, located_at = (last.verified_place, last.verified_at) if last else (None, 0.0)
+        if path.satellite_link and not reason:
+            place, located_at = path.satellite_link.claimed_place, path.reported_at
         decision = PathDecision(not reason, reason or "path_accepted", transition, location)
         self._known[path.device_id] = _Known(
-            path, path.sequence, decision, key_is_old, known_in_orbit,
-            path.satellite_link.claimed_place if verified
-            else last.verified_place if last else None,
-            path.reported_at if verified else last.verified_at if last else 0.0,
+            path, path.sequence, decision, key_is_old, known_in_orbit, place, located_at,
         )
         return decision
 
@@ -589,5 +593,6 @@ def _links_carrying_the_key(path: AccessPath, last: _Known | None) -> frozenset[
 
 def _base_station(path: AccessPath) -> tuple[str, str]:
     """Identify what holds the radio key: a base station, and the satellite it is on."""
-    in_orbit = path.satellite_link and path.payload.decrypts_in_orbit
-    return path.base_station, path.satellite_link.satellite.satellite_id if in_orbit else ""
+    if path.satellite_link and path.payload.decrypts_in_orbit:
+        return path.base_station, path.satellite_link.satellite.satellite_id
+    return path.base_station, ""

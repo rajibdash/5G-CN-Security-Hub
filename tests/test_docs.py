@@ -45,7 +45,7 @@ class DocumentationTests(TestCase):
     def test_the_pypi_page_has_only_full_links(self) -> None:
         """PyPI shows this page outside the repository, where relative links break."""
         project = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-        page = ROOT / re.search(r'^readme = "(.+)"$', project, re.MULTILINE)[1]
+        page = ROOT / re.findall(r'^readme = "(.+)"$', project, re.MULTILINE)[0]
         self.assertEqual(local_links(page), set())
         self.assertIn("pip install security-hub-ai", page.read_text(encoding="utf-8"))
 
@@ -95,11 +95,12 @@ class DocumentationTests(TestCase):
             self.skipTest("the source archive has no release files")
         path = ROOT / "scripts/release_notes.py"
         spec = importlib.util.spec_from_file_location("release_notes", path)
+        assert spec and spec.loader
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         project = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-        version = re.search(r'^version = "(.+)"$', project, re.MULTILINE)[1]
+        version = re.findall(r'^version = "(.+)"$', project, re.MULTILINE)[0]
         for name in ("README.md", "deploy/Dockerfile", "docs/guides/deployment.md"):
             text = (ROOT / name).read_text(encoding="utf-8")
             found = re.findall(r"security-hub:(\d+\.\d+\.\d+)|/v(\d+\.\d+\.\d+)/", text)
