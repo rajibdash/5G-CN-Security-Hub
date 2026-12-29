@@ -44,14 +44,14 @@ These demos download `cryptography`, `river`, and their dependencies from the co
 
 ## Option B: container
 
-To use the published image, replace `security-hub:0.2.2` below with `ghcr.io/rajibdash/security-hub:0.2.2` and skip the build. It supports Intel/AMD (`amd64`) and 64-bit ARM (`arm64`), and Docker picks the right one. Version 0.2.0 supports Intel/AMD only.
+To use the published image, replace `security-hub:0.2.3` below with `ghcr.io/rajibdash/security-hub:0.2.3` and skip the build. It supports Intel/AMD (`amd64`) and 64-bit ARM (`arm64`), and Docker picks the right one. Version 0.2.0 supports Intel/AMD only.
 
 To build it yourself, work from the root of the extracted package. The image needs the `packages/` folder, which a repository checkout does not have.
 
 ```sh
-docker build -f deploy/Dockerfile -t security-hub:0.2.2 .
+docker build -f deploy/Dockerfile -t security-hub:0.2.3 .
 docker run --rm --network none --read-only --cap-drop ALL \
-  -v security-hub-data:/data security-hub:0.2.2
+  -v security-hub-data:/data security-hub:0.2.3
 ```
 
 The container runs as an unprivileged user. Reports are kept in the `security-hub-data` volume. To run another tool, add its command after the image name. The image does not include the clearance demo's extra packages.
@@ -95,7 +95,7 @@ The simulation prints one JSON result. With the included scenario, expect:
 
 - **Upgrade:** extract the new package into a new folder and install it there. Keep the old folder until the checks pass.
 - **Roll back:** activate the environment in the old folder.
-- **Remove:** save any reports you need, then delete the extracted folder. For containers, run `docker image rm security-hub:0.2.2` and `docker volume rm security-hub-data`. Removing the volume deletes its reports.
+- **Remove:** save any reports you need, then delete the extracted folder. For containers, run `docker image rm security-hub:0.2.3` and `docker volume rm security-hub-data`. Removing the volume deletes its reports.
 
 ## Before any production use
 

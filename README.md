@@ -167,7 +167,7 @@ Each version is on the [releases page](https://github.com/rajibdash/5G-CN-Securi
 and a complete delivery ZIP. Python 3.10 or later is required.
 
 ```sh
-python -m pip install https://github.com/rajibdash/5G-CN-Security-Hub/releases/download/v0.2.2/security_hub_ai-0.2.2-py3-none-any.whl
+python -m pip install https://github.com/rajibdash/5G-CN-Security-Hub/releases/download/v0.2.3/security_hub_ai-0.2.3-py3-none-any.whl
 ```
 
 The package is not on PyPI yet.
@@ -175,7 +175,7 @@ The package is not on PyPI yet.
 To use a container instead:
 
 ```sh
-docker run --rm --network none ghcr.io/rajibdash/security-hub:0.2.2
+docker run --rm --network none ghcr.io/rajibdash/security-hub:0.2.3
 ```
 
 The [deployment guide](docs/guides/deployment.md) covers installation from the delivery ZIP, checks, upgrades, and removal.
@@ -641,7 +641,7 @@ If you use this work, please cite this article and its author, **Rajib Dash**.
 | --- | --- |
 | Title | Security Hub Framework Design for 5G Core Networks |
 | Author | Rajib Dash |
-| Published | 29 December 2026, version 0.2.2 |
+| Published | 29 December 2026, version 0.2.3 |
 | Type | Technical article with a research prototype |
 | Where | GitHub, <https://github.com/rajibdash/5G-CN-Security-Hub> |
 | Full text | [PDF edition](docs/security-hub-framework-design-for-5g-core-networks.pdf) |
@@ -649,7 +649,7 @@ If you use this work, please cite this article and its author, **Rajib Dash**.
 
 **Text:**
 
-> Dash, R. (2026, December 29). *Security Hub Framework Design for 5G Core Networks* (Version 0.2.2). GitHub.
+> Dash, R. (2026, December 29). *Security Hub Framework Design for 5G Core Networks* (Version 0.2.3). GitHub.
 > <https://github.com/rajibdash/5G-CN-Security-Hub>
 
 **BibTeX:**
@@ -661,7 +661,7 @@ If you use this work, please cite this article and its author, **Rajib Dash**.
   year         = {2026},
   month        = dec,
   howpublished = {GitHub},
-  note         = {Version 0.2.2},
+  note         = {Version 0.2.3},
   url          = {https://github.com/rajibdash/5G-CN-Security-Hub}
 }
 ```

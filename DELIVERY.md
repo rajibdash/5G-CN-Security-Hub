@@ -75,7 +75,7 @@ for every change.
    `docs/guides/deployment.md`.
 2. Give the version a dated section in `CHANGELOG.md`, and merge to `main`.
 3. Tag that commit and push the tag, for example
-   `git tag -a v0.2.2 -m "Version 0.2.2"` and `git push origin v0.2.2`.
+   `git tag -a v0.2.3 -m "Version 0.2.3"` and `git push origin v0.2.3`.
 
 The release workflow then tests and builds that commit. It stops if the tag, the
 package version, and the changelog do not agree. It publishes the packages on the
@@ -97,7 +97,7 @@ until the owner of the PyPI project has added this trusted publisher there:
 
 PyPI answers `invalid-publisher` if this entry is missing or a value differs. After
 adding it, open the Release workflow on the Actions page, choose
-**Run workflow**, and enter the version tag, for example `v0.2.2`. This uploads the
+**Run workflow**, and enter the version tag, for example `v0.2.3`. This uploads the
 published files without building them again. To upload every later release by itself,
 set the repository variable `PUBLISH_TO_PYPI` to `true` (Settings, Secrets and
 variables, Actions, Variables).

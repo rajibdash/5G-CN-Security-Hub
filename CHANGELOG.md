@@ -1,6 +1,14 @@
 <h1 align="center">Changelog</h1>
 
-## Unreleased
+## 0.2.3 (2026-12-29)
+
+**Before you upgrade from 0.2.2:**
+
+- Add `production_trust_with_agents` to your policy file, for example `0.95`. Without it, the file is refused.
+- Name the devices without AI agents by passing the others as `PsDomainGateway(agent_devices=[...])`. Without that list, every device needs the higher trust.
+- Upgrade the Hub and its devices together. A device with this version does not open its socket filter for an older Hub.
+- Give the Hub's certificate the role `hub`. Clients refuse any other server.
+- Renew grants before they end. One expired grant sends a cleared device back to quarantine.
 
 ### Changed
 
@@ -46,7 +54,7 @@
 ### Security
 
 - A grant without a deadline, with a past one, or with one too far away sends a cleared device back to quarantine, so all its agents must wait for a new clearance.
-- The slice watchdog expires leases in threads of its own and returns within about a second, however slowly the core answers. An authorization that could not start in time is dropped, so it cannot grant a slice after the Hub was told it failed. A withdrawal ends the lease at once, before the core is asked.
+- The slice watchdog expires leases in threads of its own and returns within about a second, however slowly the core answers. An authorization that could not start in time is dropped. One that had already started can still complete, and the Hub then withdraws it. A withdrawal ends the lease at once, before the core is asked.
 - A restart can no longer release a blocked device when the stored device states were replaced with older ones or lost. The audit log decides.
 - Slices of cleared devices no longer stay open while the Hub is down.
 - Another server of the same certificate authority can no longer pose as the Hub.
