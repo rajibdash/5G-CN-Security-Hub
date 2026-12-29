@@ -295,6 +295,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── conclusion.md                                           # Conclusions and next steps
 │   ├── poster.md                                               # One-page visual summary
 │   ├── poster.svg                                              # Poster image shown in poster.md
+│   ├── pypi.md                                                 # Project page shown on PyPI
 │   ├── reference-synthesis.md                                  # Summary of the reference material
 │   ├── results.md                                              # Measured simulation results
 │   ├── security-hub-framework-design-for-5g-core-networks.pdf  # PDF edition

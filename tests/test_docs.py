@@ -42,6 +42,13 @@ class DocumentationTests(TestCase):
         ]
         self.assertEqual(broken, [])
 
+    def test_the_pypi_page_has_only_full_links(self) -> None:
+        """PyPI shows this page outside the repository, where relative links break."""
+        project = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        page = ROOT / re.search(r'^readme = "(.+)"$', project, re.MULTILINE)[1]
+        self.assertEqual(local_links(page), set())
+        self.assertIn("pip install security-hub-ai", page.read_text(encoding="utf-8"))
+
     def test_indexes_list_every_document(self) -> None:
         for folder, pattern in (("docs", "**/*.md"), ("references", "**/*.pdf")):
             index = ROOT / folder / "README.md"

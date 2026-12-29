@@ -115,3 +115,21 @@ jobs:
           fi
           docker buildx imagetools inspect "$image" | tee platforms.txt
           grep -q linux/amd64 platforms.txt && grep -q linux/arm64 platforms.txt
+
+  # PyPI trusts this workflow directly, so no password or token is stored
+  pypi:
+    needs: release
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read # Download the published release
+      id-token: write # Prove to PyPI which workflow this is
+    steps:
+      - name: Download the published packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir assets
+          (cd assets && sha256sum -c SHA256SUMS)
+          mkdir dist && cp assets/*.whl assets/*.tar.gz dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

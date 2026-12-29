@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 name = "security-hub-ai"
 version = "0.2.1"
 description = "Defensive, human-reviewed AI agents and anomaly detection for the 5G Security Hub design"
-readme = "README.md"
+readme = "docs/pypi.md"
 authors = [{ name = "Rajib Dash" }]
 license = "GPL-3.0-only"
 license-files = ["LICENSE"]

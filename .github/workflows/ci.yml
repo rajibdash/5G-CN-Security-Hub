@@ -83,6 +83,8 @@ jobs:
           unzip -q dist/security-hub-delivery.zip -d "$RUNNER_TEMP/delivery"
           cd "$RUNNER_TEMP/delivery"
           sha256sum -c SHA256SUMS
+          python -m pip install twine
+          python -m twine check --strict packages/*
           python -m venv "$RUNNER_TEMP/customer-venv"
           "$RUNNER_TEMP/customer-venv/bin/python" -m pip install packages/*.whl
           "$RUNNER_TEMP/customer-venv/bin/security-hub-train-baseline" examples/normal_telemetry.jsonl baseline-model.json

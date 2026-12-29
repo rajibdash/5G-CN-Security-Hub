@@ -30,5 +30,6 @@ New here? Start with the [poster](poster.md), then check the [status tracker](st
 | --- | --- |
 | [AI agents and ML baseline](guides/ai-agents.md) | Use the Python package and know its safety boundaries |
 | [Deployment](guides/deployment.md) | Install, check, and remove the delivery package |
+| [PyPI page](pypi.md) | See the short introduction shown on PyPI |
 
 The source PDFs are listed in the [reference library](../references/README.md).

@@ -37,6 +37,7 @@ SOURCES = (
     "SECURITY.md",
     "pyproject.toml",
     "bpf",
+    "docs/pypi.md",
     "examples",
     "src",
     "tests",

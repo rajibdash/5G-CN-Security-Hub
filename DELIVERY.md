@@ -82,3 +82,16 @@ package version, and the changelog do not agree. It publishes the packages on th
 first. It then builds and tests the image on Intel/AMD and ARM machines, and publishes
 both under one name in the GitHub container registry. If only the image jobs
 fail, the release stays valid and those jobs can be run again alone.
+
+The same applies to the job that uploads the Python package to PyPI. It works only
+after the owner of the PyPI project has added this trusted publisher there:
+
+| Field | Value |
+| --- | --- |
+| PyPI project name | `security-hub-ai` |
+| Owner | `rajibdash` |
+| Repository name | `Security-Hub-framework-design-for-5G-CN` |
+| Workflow name | `release.yml` |
+| Environment name | `pypi` |
+
+A version on PyPI cannot be replaced. To correct one, release a new version.
