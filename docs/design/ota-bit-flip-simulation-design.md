@@ -996,6 +996,13 @@ explicit denominators, Wilson intervals, local JSON reports, and sanitized
 `lab.ota_simulation.completed.v1` export records. The adapter never opens a
 socket, addresses a radio, or implements NEA, NIA, OAI, or NR PHY coding.
 
+With `--algorithms nr-aes`, a second adapter replaces the fixtures with the real
+128-NEA2 and 128-NIA2 and follows the PDCP order: the MAC-I covers the plain data
+and is encrypted with it. It is checked against published 3GPP vectors and gives the
+same outcome for each packet as the fixtures. The printed summary names the
+algorithms; the saved report does not. See the
+[security algorithms](security-algorithms.md).
+
 `cipher_app_auth` is implemented with its own 64-byte layout, attack masks, and
 key, as Section 6.2 requires. It protects the application record only: random
 flips that cancel out inside the IPv4 or UDP header can still be accepted.

@@ -56,6 +56,23 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - run: python examples/run_clearance_demo.py
       - run: python examples/run_hub_service_demo.py
+      - name: Run the simulation with the real 5G algorithms
+        run: |
+          security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing --algorithms nr-aes > result.json
+          python -c 'import json; assert json.load(open("result.json"))["metrics"]["accepted_modified_packets"] == 49'
+
+  post-quantum:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test with a Python and OpenSSL that can require a post-quantum key exchange
+        run: |
+          docker run --rm -v "$PWD:/source:ro" python:3.15-slim sh -ec '
+            cp -r /source /work && cd /work
+            python -m pip install --quiet --root-user-action=ignore ".[clearance]"
+            python -m unittest tests.test_service tests.test_nr_aes tests.test_clearance tests.test_grants
+            python scripts/measure_crypto.py' | tee costs.md
+          grep -q "^| X25519MLKEM768 |" costs.md
 
   filter:
     runs-on: ubuntu-latest

@@ -137,6 +137,8 @@ This map covers the current components. The [status tracker](../status.md) lists
 | `AgentRegistry` | Find agents by the capabilities that their grant proves. |
 | `TrustMonitor` | Turn telemetry measured by the network into trust and risk scores. |
 | `AuditLog` | Record decisions so that later changes can be detected. |
+| `AuditWitness` | Keep the newest audit hash on another host, so that the Hub's host cannot rewrite its history. |
+| `SliceControl`, `LabCore` | Define how a decision changes the allowed slice, with a lab model of the core. |
 | `CapabilityTranslatorAgent` | Map approved read-only monitoring capabilities to fixed request schemas. |
 | `RobustBaselineDetector` | Train, persist, load, and score the ML baseline without unsafe pickle loading. |
 | `OtaSimulationAnalysisAgent` | Assess a completed simulation report with the validated model. |

@@ -59,6 +59,13 @@ def main() -> None:
         action="store_true",
         help="run immediately while reporting that timing is not load evidence",
     )
+    parser.add_argument(
+        "--algorithms",
+        choices=("model", "nr-aes"),
+        default="model",
+        help="stand-in algorithms (default), or the real 128-NEA2 and 128-NIA2, which "
+        "need the clearance extra",
+    )
     args = parser.parse_args()
     if bool(args.context_file) == args.demo_context:
         parser.error("provide exactly one of --context-file or --demo-context")
@@ -75,8 +82,17 @@ def main() -> None:
         if args.context_file
         else demo_context(scenario.protection.private_context_ref)
     )
+    adapter = None
+    if args.algorithms == "nr-aes":
+        try:
+            from security_hub.simulation.ota.nr_aes import NrAesAdapter
+        except ModuleNotFoundError as error:
+            if error.name != "cryptography":
+                raise
+            parser.error("--algorithms nr-aes needs the clearance extra")
+        adapter = NrAesAdapter()
     try:
-        report = ExperimentRunner().run(
+        report = ExperimentRunner(adapter).run(
             scenario,
             context,
             run_id=args.run_id,
@@ -116,6 +132,7 @@ def main() -> None:
                 "run_id": report.run_id,
                 "state": report.state,
                 "tier": report.tier,
+                "algorithms": args.algorithms,
                 "metrics": report.metrics,
                 "export": export,
                 "advisory_assessment": advisory,

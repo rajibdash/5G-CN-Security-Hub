@@ -2,8 +2,19 @@
 
 ## Unreleased
 
+### Added
+
+- A [description of every security algorithm](docs/design/security-algorithms.md) that protects on-device AI agents with a 5G SA core, with an inventory, test results, and measured costs.
+- The real 5G algorithms 128-NEA2 and 128-NIA2 in the simulation (`--algorithms nr-aes`, clearance extra), checked against published 3GPP test vectors.
+- `tls_context(post_quantum=True)` requires a key exchange that combines X25519 with ML-KEM-768. It needs Python 3.15 and OpenSSL 3.5.
+- `AuditWitness` keeps the newest hash of the audit log on another host.
+- `QuarantineController(slices=...)` allows and revokes the production slice. `LabCore` models the 3GPP rules for tests.
+- `scripts/measure_crypto.py` measures the size and time of the algorithms.
+
 ### Fixed
 
+- The design named the wrong 3GPP service for changing a device's slice. It now uses slice-specific authentication (TS 23.502 clause 4.2.9).
+- An audit log with a saved copy of its last hash no longer reports missing records after a crash during archiving.
 - Running all release jobs again no longer fails because the release exists, and an already published version can be uploaded to PyPI by hand.
 
 ## 0.2.2 (2026-12-29)

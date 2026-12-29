@@ -115,7 +115,10 @@ class AdapterCapabilityError(RuntimeError):
 
 # TODO: N12 - Model 6G radio protection when 3GPP has settled it.
 class PacketModelAdapter:
-    """Arithmetic-only PDCP fixture; it does not implement NEA, NIA, or PHY."""
+    """Arithmetic-only PDCP fixture; it does not implement NEA, NIA, or PHY.
+
+    ``NrAesAdapter`` replaces the two stand-in algorithms with 128-NEA2 and 128-NIA2.
+    """
 
     PDCP_HEADER_BYTES = 3
     MAC_I_BYTES = 4
@@ -178,25 +181,7 @@ class PacketModelAdapter:
             raise ValueError("COUNT reused for a newly protected PDU")
         decode_float3(sdu, self._layout)
         header = packet_id.to_bytes(self.PDCP_HEADER_BYTES, "big")
-        stream = _hmac_stream(
-            self._context.cipher_key,
-            b"packet-model-cipher-v1",
-            header,
-            len(sdu),
-        )
-        protected = xor_equal(sdu, stream)
-        if self._scenario.protection.mode == "cipher_shuffle":
-            protected = permute_bits(protected, _keyed_permutation(
-                self._context.shuffle_key, header, len(protected) * 8
-            ))
-        wire = header + protected
-        if self._scenario.protection.mode == "cipher_nia":
-            tag = hmac.new(
-                self._context.integrity_key,
-                b"packet-model-nia-v1" + wire,
-                hashlib.sha256,
-            ).digest()[: self.MAC_I_BYTES]
-            wire += tag
+        wire = header + self._seal(header, sdu)
         self._protected_ids.add(packet_id)
         assert self._context is not None
         return ProtectedPdu(
@@ -235,43 +220,18 @@ class PacketModelAdapter:
         ):
             return ReceiveResult(None, "pdcp_state_reject", "packet-model:state")
         expected_length = end
-        if self._scenario.protection.mode == "cipher_nia":
+        if self._has_integrity:
             expected_length += self.MAC_I_BYTES
         if len(pdu.wire) != expected_length:
             return ReceiveResult(None, "pdcp_state_reject", "packet-model:length")
 
-        # 2. Integrity: checked on the encrypted data, before anything is decrypted
-        protected = pdu.wire[begin:end]
-        if self._scenario.protection.mode == "cipher_nia":
-            expected = hmac.new(
-                self._context.integrity_key,
-                b"packet-model-nia-v1" + pdu.wire[:end],
-                hashlib.sha256,
-            ).digest()[: self.MAC_I_BYTES]
-            if not hmac.compare_digest(expected, pdu.wire[end:]):
-                return ReceiveResult(
-                    None, "pdcp_integrity_reject", f"packet-model:{pdu.packet_id}"
-                )
-        if self._scenario.protection.mode == "cipher_shuffle":
-            protected = permute_bits(
-                protected,
-                _keyed_permutation(
-                    self._context.shuffle_key,
-                    pdu.packet_id.to_bytes(begin, "big"),
-                    len(protected) * 8,
-                ),
-                inverse=True,
+        # 2. and 3. Check the integrity tag and decrypt. Without integrity protection
+        # this cannot fail: a flipped bit simply arrives as a flipped bit.
+        plaintext = self._open(pdu.wire[:begin], pdu.wire[begin:])
+        if plaintext is None:
+            return ReceiveResult(
+                None, "pdcp_integrity_reject", f"packet-model:{pdu.packet_id}"
             )
-
-        stream = _hmac_stream(
-            self._context.cipher_key,
-            b"packet-model-cipher-v1",
-            pdu.packet_id.to_bytes(begin, "big"),
-            len(protected),
-        )
-        # 3. Decrypt. This cannot fail: without integrity protection, a flipped bit
-        # simply arrives as a flipped bit.
-        plaintext = xor_equal(protected, stream)
         try:
             # 4. Transport and application checks
             validate_baseline_transport(plaintext, self._layout)
@@ -316,6 +276,44 @@ class PacketModelAdapter:
         """End the session and drop the keys."""
         self._closed = True
         self._context = None
+
+    @property
+    def _has_integrity(self) -> bool:
+        """Whether packets carry an integrity tag."""
+        return self._scenario.protection.mode == "cipher_nia"
+
+    def _seal(self, header: bytes, sdu: bytes) -> bytes:
+        """Encrypt the data, then shuffle it or add a tag over the encrypted data."""
+        sealed = self._shuffle(header, self._encrypt(header, sdu))
+        return sealed + self._tag(header + sealed) if self._has_integrity else sealed
+
+    def _open(self, header: bytes, body: bytes) -> bytes | None:
+        """Undo ``_seal``. Return None if the integrity tag is wrong."""
+        if self._has_integrity:
+            body, received = body[: -self.MAC_I_BYTES], body[-self.MAC_I_BYTES :]
+            if not hmac.compare_digest(self._tag(header + body), received):
+                return None
+        return self._encrypt(header, self._shuffle(header, body, inverse=True))
+
+    def _encrypt(self, header: bytes, data: bytes) -> bytes:
+        """Encrypt or decrypt with the stand-in key stream."""
+        stream = _hmac_stream(
+            self._context.cipher_key, b"packet-model-cipher-v1", header, len(data)
+        )
+        return xor_equal(data, stream)
+
+    def _tag(self, wire: bytes) -> bytes:
+        """Return the stand-in integrity tag, shortened to 32 bits as in 5G."""
+        return hmac.new(
+            self._context.integrity_key, b"packet-model-nia-v1" + wire, hashlib.sha256
+        ).digest()[: self.MAC_I_BYTES]
+
+    def _shuffle(self, header: bytes, data: bytes, *, inverse: bool = False) -> bytes:
+        """Shuffle the bits, or put them back, if the mode asks for it."""
+        if self._scenario.protection.mode != "cipher_shuffle":
+            return data
+        table = _keyed_permutation(self._context.shuffle_key, header, len(data) * 8)
+        return permute_bits(data, table, inverse=inverse)
 
     def _ready(self) -> None:
         """Refuse to work without an open session."""

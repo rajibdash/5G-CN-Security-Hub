@@ -175,7 +175,7 @@ The proposed approach has three stages:
 2. **5G core signaling:** the device first receives only a quarantine slice. After its attestation is verified, the core updates its allowed slice to the production PS domain, as shown below.
 3. **Continuous integrity:** an MLOps pipeline keeps checking device integrity after access is granted.
 
-The prototype models stages 1 and 2 in software: [`run_hub_demo.py`](../../examples/run_hub_demo.py) shows a device leaving quarantine and its on-device agents then reaching the PS domain. The eBPF filter, hardware attestation, and the 3GPP signaling below are not built. The [status tracker](../status.md#partially-done) follows them as N5 and N6.
+The prototype models stages 1 and 2 in software: [`run_hub_demo.py`](../../examples/run_hub_demo.py) shows a device leaving quarantine and its on-device agents then reaching the PS domain. The [eBPF filter](../../bpf/ps_domain_filter.bpf.c) is built, and a [lab model of the core](../../src/security_hub/hub/slices.py) follows the slice changes below. Hardware attestation and the signaling with a real core are not built. The [status tracker](../status.md#partially-done) follows them as N5 and N6.
 
 ```text
 
@@ -193,8 +193,8 @@ The prototype models stages 1 and 2 in software: [`run_hub_demo.py`](../../examp
        |                                       |       5. Evaluate OPA Security Policy |
        |                                       |          (Trust Score >= 0.90)        |
        |                                       |                                       |
-       |                                       |<---- 6. Npcf_PolicyAuthorization -----|
-       |                                       |       (Update UE Slice/DNN Profile)   |
+       |                                       |<---- 6. Slice authentication ---------|
+       |                                       |       succeeds (AAA, through NSSAAF)  |
        |<-- 7. UE Configuration Update --------|                                       |
        |    (Allowed S-NSSAI: Production PS)   |                                       |
        |                                       |                                       |
@@ -206,6 +206,8 @@ The prototype models stages 1 and 2 in software: [`run_hub_demo.py`](../../examp
        |========= 10. Other On-Device Agents Access PS Domain ========================>|
 
 ```
+
+Step 6 uses slice-specific authentication and authorization (TS 23.502 clause 4.2.9), with the Hub as the AAA server. If the device loses trust later, the Hub revokes the slice in the same way. An earlier version named `Npcf_PolicyAuthorization`, which does not change the allowed slices. See [how a Hub decision changes the slice](security-algorithms.md#6-how-a-hub-decision-changes-the-slice).
 
 ## Reference
 

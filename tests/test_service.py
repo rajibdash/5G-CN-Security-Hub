@@ -34,11 +34,14 @@ from security_hub.hub import (
     AttestationPolicy,
     AttestationService,
     AuditLog,
+    AuditWitness,
     PsDomainGateway,
     QuarantineController,
+    RemoteWitness,
     agent_subject,
 )
 from security_hub.hub.service import (
+    HYBRID_GROUP,
     MAXIMUM_BODY,
     HubClient,
     HubEventSink,
@@ -80,14 +83,19 @@ class ServiceTests(unittest.TestCase):
             self.devices, self.gateway, {"d": ["ps"]},
             LocalJsonlSink(self.folder / "events.jsonl"), clock=lambda: self.now,
         )
-        server = HubServer(self.service, self.context("hub", "hub", server=True))
+        self.port = self.serve(self.service, self.context("hub", "hub", server=True))
+
+    def serve(self, service, context) -> int:
+        server = HubServer(service, context)
         thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
         thread.start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        self.port = server.server_address[1]
+        return server.server_address[1]
 
-    def context(self, name, role, *, server=False, authority=None, **options):
+    def context(
+        self, name, role, *, server=False, authority=None, post_quantum=False, **options
+    ):
         issuer = authority or self.authority
         private, public = new_key()
         base = self.folder / f"{name}-{role}"
@@ -98,7 +106,8 @@ class ServiceTests(unittest.TestCase):
         trusted = self.folder / "authority.pem"
         trusted.write_bytes(self.authority.certificate_pem)
         return tls_context(
-            base.with_suffix(".pem"), base.with_suffix(".key"), trusted, server=server
+            base.with_suffix(".pem"), base.with_suffix(".key"), trusted, server=server,
+            post_quantum=post_quantum,
         )
 
     def client(self, name="d", role="device", **options) -> HubClient:
@@ -264,6 +273,43 @@ class ServiceTests(unittest.TestCase):
             GrantAuthority(
                 "lab", self.grant_key.public, revocations=unreachable
             ).verify(grant, "hub")
+
+    def test_a_post_quantum_key_exchange_can_be_required(self) -> None:
+        try:
+            context = self.context("pq", "hub", server=True, post_quantum=True)
+        except ValueError as error:
+            self.assertIn("Python 3.15", str(error))  # Refused, not silently weaker
+            return
+        port = self.serve(self.service, context)
+        client = self.context("d", "device", post_quantum=True)
+        with socket.create_connection(("127.0.0.1", port), 5) as plain:
+            with client.wrap_socket(plain, server_hostname="127.0.0.1") as link:
+                self.assertEqual(link.group(), HYBRID_GROUP)
+                self.assertEqual(link.version(), "TLSv1.3")
+        self.assertIn("nonce", HubClient("127.0.0.1", port, client).post("/v1/admit", {}))
+        classical = self.context("d", "device")
+        classical.set_groups("X25519")
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(OSError):
+            HubClient("127.0.0.1", port, classical).post("/v1/nonce", {})
+
+    def test_an_audit_witness_on_another_host(self) -> None:
+        port = self.serve(
+            AuditWitness(self.folder / "witness.jsonl"),
+            self.context("witness", "witness", server=True),
+        )
+        remote = RemoteWitness(HubClient("127.0.0.1", port, self.context("h", "hub")))
+        audit = AuditLog(self.folder / "own.jsonl", b"a" * 32, witness=remote)
+        fields = dict.fromkeys(
+            ("event", "subject", "target", "outcome", "reason", "policy_version"), "x"
+        )
+        audit.append(**fields)
+        self.assertEqual(remote.last(), (1, audit.head))
+        (self.folder / "own.jsonl").write_text("")
+        with self.assertRaisesRegex(ValueError, "missing"):
+            AuditLog(self.folder / "own.jsonl", b"a" * 32, witness=remote)
+        device = RemoteWitness(HubClient("127.0.0.1", port, self.context("d", "device")))
+        with self.assertRaises(PermissionError):
+            device.last()
 
     def test_device_certificates(self) -> None:
         _, public = new_key()

@@ -18,13 +18,14 @@ from pathlib import Path
 
 from security_hub.files import parse_json
 
+from .witness import RemoteWitness
+
 FIELDS = ("event", "subject", "target", "outcome", "reason", "policy_version")
 _START = "0" * 64
 _CONTINUED = "log_continued"
 
 
-# TODO: N3 - Write to storage that the Hub's own host cannot change, and agree on
-# the fields and the retention time (Q6).
+# TODO: N3 - Agree on the fields, the retention time, and who runs the witness (Q6).
 class AuditLog:
     """Append-only log with one writer. Changed or reordered records fail verification.
 
@@ -33,7 +34,8 @@ class AuditLog:
 
     Records removed from the end can only be noticed by comparing with a copy of
     the last hash. Give ``head_copy`` a path on other storage to keep that copy and
-    to check it at every start.
+    to check it at every start. A ``witness`` on another host does the same, and the
+    Hub's own host cannot change what it has already reported there.
     """
 
     def __init__(
@@ -42,6 +44,7 @@ class AuditLog:
         key: bytes,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         head_copy: str | Path | None = None,
+        witness: RemoteWitness | None = None,
     ) -> None:
         _check_key(key)
         self._path = Path(path)
@@ -59,14 +62,20 @@ class AuditLog:
         )
         self._size = self._path.stat().st_size if self._path.exists() else 0
         self._head_copy = Path(head_copy) if head_copy else None
+        self._witness = witness
         if self._head_copy and self._head_copy.exists():
-            self._compare_head()
+            saved_count, _, saved_head = self._head_copy.read_text().partition(" ")
+            self._compare_head(saved_count, saved_head)
+        if witness:
+            count, head = witness.last()
+            self._compare_head(str(count), head)
 
-    def _compare_head(self) -> None:
-        """Compare the log with the saved copy of its last hash."""
-        saved_count, _, saved_head = self._head_copy.read_text().partition(" ")
+    def _compare_head(self, saved_count: str, saved_head: str) -> None:
+        """Compare the log with a saved copy of its last hash."""
         if not saved_count.isdecimal() or int(saved_count) > self.count:
             raise ValueError("records are missing from the end of the audit log")
+        if not self.count:
+            return  # A new log
         # The log may be ahead if the Hub stopped before it updated the copy
         for record in _verified(self._path, self._key):
             if record["sequence"] == int(saved_count) and record["mac"] != saved_head:
@@ -89,7 +98,18 @@ class AuditLog:
         if size != self._size:
             raise OSError("the audit log was changed by something else")
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        return self._write(self._path, "a", fields)
+        record = self._write(self._path, "a", fields)
+        self._report_head()
+        return record
+
+    def _report_head(self) -> None:
+        """Keep the newest hash outside the log. A failure means no decision."""
+        if self._head_copy:
+            temporary = self._head_copy.with_name(self._head_copy.name + ".tmp")
+            temporary.write_text(f"{self.count} {self.head}")
+            temporary.replace(self._head_copy)
+        if self._witness:
+            self._witness.save(self.count, self.head)
 
     def _write(self, path: Path, mode: str, fields: dict[str, str]) -> dict[str, object]:
         """Write one record. Its hash covers the previous one, which forms the chain."""
@@ -103,10 +123,6 @@ class AuditLog:
             stream.write(json.dumps(record, sort_keys=True) + "\n")
         self._size = path.stat().st_size
         self.count, self.head = self.count + 1, str(record["mac"])
-        if self._head_copy:
-            temporary = self._head_copy.with_name(self._head_copy.name + ".tmp")
-            temporary.write_text(f"{self.count} {self.head}")
-            temporary.replace(self._head_copy)
         return record
 
     def archive(self, folder: str | Path) -> Path:
@@ -136,6 +152,8 @@ class AuditLog:
             self._path.rename(target)
             self._next.rename(self._path)
             target.chmod(0o400)
+            # Only now: a crash before the renames discards the new record
+            self._report_head()
             return target
 
 

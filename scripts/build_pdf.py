@@ -98,6 +98,14 @@ PARTS = (
     ),
     Part(
         "Part 5",
+        "Security Algorithms for On-Device AI Agents",
+        "docs/design/security-algorithms.md",
+        "Lists every security algorithm that protects an on-device AI agent with a 5G SA "
+        "core, the new post-quantum methods tested for it, what they cost, and what is "
+        "still open.",
+    ),
+    Part(
+        "Part 6",
         "Agentic AI Identity and Access Management",
         "docs/design/agentic-ai-identity-framework.md",
         "Shows how AI agents receive verifiable identities, narrow and short-lived "
@@ -105,7 +113,7 @@ PARTS = (
         "these controls around a 5G core.",
     ),
     Part(
-        "Part 6",
+        "Part 7",
         "6G Access-Stratum Security",
         "docs/design/6g-access-stratum-security.md",
         "Looks ahead to 6G radio security: 256-bit algorithms, authenticated "
@@ -113,7 +121,7 @@ PARTS = (
         "against false base stations, and key separation.",
     ),
     Part(
-        "Part 7",
+        "Part 8",
         "AI Infusion in the 6G Core",
         "docs/design/6g-core-ai-infusion.md",
         "Compares AI placed inside network functions with a separate AI subsystem, and "
@@ -121,7 +129,7 @@ PARTS = (
         "authority over network actions.",
     ),
     Part(
-        "Part 8",
+        "Part 9",
         "OTA Bit-Flip Simulation Design",
         "docs/design/ota-bit-flip-simulation-design.md",
         "Specifies a safe, isolated simulation of bit-flipping attacks on encrypted 5G "
@@ -129,28 +137,28 @@ PARTS = (
         "status of the current implementation.",
     ),
     Part(
-        "Part 9",
+        "Part 10",
         "AI Agents and ML Baseline Guide",
         "docs/guides/ai-agents.md",
         "A practical guide to the prototype code: safety boundaries, components, "
         "training the baseline model, and running the demonstrations.",
     ),
     Part(
-        "Part 10",
+        "Part 11",
         "Deployment Guide",
         "docs/guides/deployment.md",
         "Explains how to install the prototype directly or in a container, check that "
         "it works, operate it safely in a lab, and remove it.",
     ),
     Part(
-        "Part 11",
+        "Part 12",
         "Simulation Results",
         "docs/results.md",
         "Lists how many altered packets each protection mode let through, measured over "
         "five independent runs of 5,000 packets for each attack.",
     ),
     Part(
-        "Part 12",
+        "Part 13",
         "Conclusion",
         "docs/conclusion.md",
         "Summarizes what the design establishes, what the prototype shows, the limits "

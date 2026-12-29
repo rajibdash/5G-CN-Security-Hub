@@ -36,7 +36,7 @@ One person maintains this project, so there is no guaranteed response time. Plea
 These are known limits, not vulnerabilities:
 
 - `--demo-context` uses fixed, public keys.
-- The packet simulation uses stand-in cryptography.
+- The packet simulation uses stand-in cryptography by default. Its optional 5G algorithms are for tests only.
 - A gateway restart clears the list of used tokens, unless it is kept in a file.
 
 The [status tracker](docs/status.md#limitations) lists the other limits.

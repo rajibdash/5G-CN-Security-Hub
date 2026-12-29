@@ -21,6 +21,7 @@ from security_hub.storage import DeviceStore
 from .attestation import AttestationError, AttestationPolicy
 from .audit import AuditLog
 from .policy import AccessContext, AccessDecision, AccessOutcome, AccessPolicy
+from .slices import SliceControl
 
 
 class DeviceState(str, Enum):
@@ -40,7 +41,10 @@ def _locked(method):
             try:
                 return method(self, *args, **kwargs)
             finally:
-                self._save()
+                try:
+                    self._save()
+                finally:
+                    self._withdraw_slices()
 
     return wrapper
 
@@ -55,8 +59,8 @@ class _Device:
     failures: int = 0
 
 
-# TODO: N5 - Change the slice through the 3GPP procedure, and take attestation
-# from a device's hardware (Q3, Q4).
+# TODO: N5 - Connect ``slices`` to a real NSSAAF, and take attestation from a
+# device's hardware (Q3, Q4).
 class QuarantineController:
     """Hold each device in quarantine until fresh evidence satisfies the policy.
 
@@ -70,6 +74,10 @@ class QuarantineController:
 
     With a ``store``, blocked devices and failure counts survive a restart. A device
     that was in production goes back to quarantine and needs fresh evidence.
+
+    With ``slices``, the core allows the production slice only while a device is in
+    production. A withdrawal that the core did not confirm is repeated at every later
+    call, and the device cannot be cleared again before it succeeds.
     """
 
     def __init__(
@@ -82,6 +90,7 @@ class QuarantineController:
         maximum_devices: int = 10_000,
         attestation: AttestationPolicy | None = None,
         store: DeviceStore | None = None,
+        slices: SliceControl | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         if (
@@ -102,6 +111,8 @@ class QuarantineController:
         self._lock = threading.RLock()
         self._store = store
         self._unsaved: set[str] = set()
+        self._slices = slices
+        self._to_withdraw: set[str] = set()
         self._restore()
 
     @_locked
@@ -115,6 +126,7 @@ class QuarantineController:
                 self._clock(),
                 failures,
             )
+            self._to_withdraw.add(device_id)  # The last run may have been cut short
             if state == DeviceState.PRODUCTION.value:
                 reason = AccessDecision(
                     AccessOutcome.QUARANTINE, "hub_restarted", self._policy.version
@@ -135,7 +147,24 @@ class QuarantineController:
             # Not saved means not granted
             for name in changed:
                 self._devices[name].state = DeviceState.BLOCKED
+                self._to_withdraw.add(name)
             raise
+
+    def _withdraw_slices(self) -> None:
+        """Tell the core about every device that is no longer in production."""
+        if self._slices is None:
+            self._to_withdraw.clear()
+        for name in sorted(self._to_withdraw):
+            try:
+                self._slices.revoke(name)
+            except OSError:
+                continue  # Tried again at the next call
+            self._to_withdraw.discard(name)
+
+    @property
+    def unconfirmed_withdrawals(self) -> frozenset[str]:
+        """Devices whose slice the core may still allow. An operator should watch this."""
+        return frozenset(self._to_withdraw)
 
     @property
     def verifies_attestation(self) -> bool:
@@ -189,6 +218,7 @@ class QuarantineController:
             self._record(
                 "evidence_evaluated", device_id, decision, DeviceState.PRODUCTION
             )
+            self._authorize_slice(device_id, context.requested_slice)
             device.state, device.failures = DeviceState.PRODUCTION, 0
             return decision
         device.failures += 1
@@ -196,6 +226,19 @@ class QuarantineController:
             device.state = DeviceState.BLOCKED
         self._record("evidence_evaluated", device_id, decision)
         return decision
+
+    def _authorize_slice(self, device_id: str, s_nssai: str) -> None:
+        """Let the core allow the slice. If it cannot, the device is not cleared."""
+        if self._slices is None:
+            return
+        try:
+            if device_id in self._to_withdraw:
+                raise OSError("the core has not confirmed the last withdrawal")
+            self._slices.authorize(device_id, s_nssai)
+        except OSError:
+            self._to_withdraw.add(device_id)  # It is unclear what the core did
+            self._refuse(device_id, "slice_change_failed")
+            raise
 
     def _evaluate(
         self, context: AccessContext, nonce: str, attestation_result: str
@@ -227,6 +270,8 @@ class QuarantineController:
         if device.state is not DeviceState.PRODUCTION:
             return self._refuse(context.device_id, f"device_{device.state.value}")
         decision = self._policy.evaluate(context)
+        if decision.outcome is not AccessOutcome.ALLOW:
+            self._to_withdraw.add(context.device_id)
         if decision.outcome is AccessOutcome.QUARANTINE:
             self._quarantine(context.device_id, "returned", decision.reason)
         elif decision.outcome is AccessOutcome.DENY:

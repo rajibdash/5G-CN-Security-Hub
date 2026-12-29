@@ -29,6 +29,7 @@ from .quarantine import DeviceState, QuarantineController
 
 MAXIMUM_BODY = 64 * 1024
 MAXIMUM_CONNECTIONS = 32
+HYBRID_GROUP = "X25519MLKEM768"
 _TIMEOUT_S = 10
 
 
@@ -241,9 +242,20 @@ def _text(body: dict, *names: str) -> list[str]:
 
 
 def tls_context(
-    certificate: str | Path, key: str | Path, authority: str | Path, *, server: bool
+    certificate: str | Path,
+    key: str | Path,
+    authority: str | Path,
+    *,
+    server: bool,
+    post_quantum: bool = False,
 ) -> ssl.SSLContext:
-    """TLS 1.3 in which both sides must show a certificate from one authority."""
+    """TLS 1.3 in which both sides must show a certificate from one authority.
+
+    With ``post_quantum``, the key exchange must combine X25519 with ML-KEM-768. A
+    recording of the connection then stays secret unless both are broken. This needs
+    Python 3.15 and OpenSSL 3.5, and there is no fallback. The certificates themselves
+    still use classical signatures.
+    """
     context = ssl.SSLContext(
         ssl.PROTOCOL_TLS_SERVER if server else ssl.PROTOCOL_TLS_CLIENT
     )
@@ -251,7 +263,22 @@ def tls_context(
     context.verify_mode = ssl.CERT_REQUIRED
     context.load_verify_locations(authority)
     context.load_cert_chain(certificate, key)
+    if post_quantum:
+        try:
+            context.set_groups(HYBRID_GROUP)
+        except (AttributeError, ssl.SSLError, ValueError) as error:
+            raise ValueError(
+                "a post-quantum key exchange needs Python 3.15 and OpenSSL 3.5"
+            ) from error
     return context
+
+
+class RequestHandler(Protocol):
+    """Decides requests: a ``HubService``, or an ``AuditWitness`` on another host."""
+
+    def handle(
+        self, name: str, role: str, path: str, body: object
+    ) -> tuple[int, dict[str, object]]: ...
 
 
 class HubServer(ThreadingHTTPServer):
@@ -261,7 +288,7 @@ class HubServer(ThreadingHTTPServer):
 
     def __init__(
         self,
-        service: HubService,
+        service: RequestHandler,
         context: ssl.SSLContext,
         host: str = "127.0.0.1",
         port: int = 0,

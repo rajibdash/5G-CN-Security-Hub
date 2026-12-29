@@ -24,10 +24,13 @@ from security_hub.hub import (
     AttestationPolicy,
     AttestationService,
     AuditLog,
+    AuditWitness,
     BootstrapAgent,
     DeviceState,
+    LabCore,
     PsDomainGateway,
     QuarantineController,
+    RemoteWitness,
     agent_subject,
     delete_archives,
     export_siem,
@@ -123,7 +126,7 @@ class HubTestCase(TestCase):
 
 
 # TODO: N4 - Test the network-function adapters against a recorded exchange.
-# TODO: N5 - Test with evidence from device hardware and a slice change.
+# TODO: N5 - Test with evidence from device hardware and a real NSSAAF.
 class QuarantineTests(HubTestCase):
     def test_a_device_leaves_quarantine_only_with_good_evidence(self) -> None:
         nonce = self.hub.admit("d")
@@ -288,7 +291,174 @@ class QuarantineTests(HubTestCase):
                 call("nobody")
 
 
-# TODO: N3 - Test storage that the Hub's own host cannot change.
+class SliceTests(HubTestCase):
+    """The allowed slices in a lab model of the core follow the Hub's decisions."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.core = LabCore()
+        self.core.register("d")
+        self.hub = self.start()
+
+    def start(self, **options) -> QuarantineController:
+        return QuarantineController(
+            AccessPolicy(), self.audit, slices=self.core, clock=lambda: self.now, **options
+        )
+
+    def clear(self) -> None:
+        self.assertEqual(
+            self.hub.submit_evidence("d", self.hub.next_nonce("d"), GOOD).outcome.value,
+            "allow",
+        )
+
+    def test_the_core_allows_the_slice_only_in_production(self) -> None:
+        self.hub.admit("d")
+        self.assertEqual(self.core.allowed("d"), {"quarantine"})
+        self.assertFalse(self.core.open_session("d", "ps"))
+        self.clear()
+        self.assertTrue(self.core.open_session("d", "ps"))
+        self.core.log.clear()
+        self.hub.recheck(replace(GOOD, trust_score=0.8))
+        self.assertEqual(self.core.allowed("d"), {"quarantine"})
+        self.assertEqual(self.core.sessions("d"), frozenset())
+        self.assertEqual(self.core.log, [
+            "AAA Revoke Auth Request", "Nnssaaf_NSSAA_RevocationNotification",
+            "UE Configuration Update", "PDU Session Release",
+        ])
+        self.clear()
+        self.hub.recheck(replace(GOOD, trust_score=0.1))
+        self.assertIs(self.hub.state("d"), DeviceState.BLOCKED)
+        self.assertEqual(self.core.allowed("d"), {"quarantine"})
+
+    def test_a_core_that_does_not_answer(self) -> None:
+        self.hub.admit("d")
+        with patch.object(self.core, "authorize", side_effect=OSError("timeout")):
+            with self.assertRaises(OSError):
+                self.clear()
+        self.assertIs(self.hub.state("d"), DeviceState.QUARANTINED)
+        self.clear()
+        with patch.object(self.core, "revoke", side_effect=OSError("timeout")):
+            self.hub.recheck(replace(GOOD, trust_score=0.8))
+            self.assertIs(self.hub.state("d"), DeviceState.QUARANTINED)
+            self.assertEqual(self.hub.unconfirmed_withdrawals, {"d"})
+            with self.assertRaisesRegex(OSError, "last withdrawal"):
+                self.clear()
+        self.core.register("e")
+        self.hub.admit("e")  # Any later call repeats the withdrawal
+        self.assertEqual(self.hub.unconfirmed_withdrawals, frozenset())
+        self.assertEqual(self.core.allowed("d"), {"quarantine"})
+
+    def test_a_failing_audit_log_or_a_restart_never_leaves_the_slice_open(self) -> None:
+        store = DeviceStore(self.path.with_name("devices.db"))
+        self.hub = self.start(store=store)
+        self.hub.admit("d")
+        self.clear()
+        self.assertIn("ps", self.core.allowed("d"))
+        self.hub = self.start(store=store)
+        self.assertEqual(self.core.allowed("d"), {"quarantine"})
+        self.clear()
+        with patch.object(self.audit, "append", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.hub.recheck(replace(GOOD, trust_score=0.8))
+        self.assertEqual(self.core.allowed("d"), {"quarantine"})
+
+    def test_a_device_without_any_slice_is_deregistered(self) -> None:
+        core = LabCore(quarantine_slices=())
+        with self.assertRaisesRegex(OSError, "not registered"):
+            core.authorize("d", "ps")
+        core.register("d")
+        core.authorize("d", "ps")
+        core.revoke("d")
+        self.assertEqual(core.log[-1], "Network-initiated Deregistration")
+        with self.assertRaisesRegex(OSError, "not registered"):
+            core.authorize("d", "ps")
+        before = list(core.log)
+        core.revoke("d")
+        core.revoke("unknown")
+        self.assertEqual(core.log, before)
+
+
+class WitnessTests(HubTestCase):
+    """An audit witness, reached directly instead of over a network."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.kept = self.path.with_name("witness.jsonl")
+        self.witness = AuditWitness(self.kept)
+        self.remote = RemoteWitness(self)
+
+    def post(self, path: str, body: dict) -> dict:
+        status, answer = self.witness.handle("hub-1", "hub", path, body)
+        if status != 200:
+            raise {400: ValueError}.get(status, OSError)(answer["error"])
+        return answer
+
+    def test_a_shortened_or_rewritten_log_is_noticed(self) -> None:
+        audit = AuditLog(self.path, KEY, witness=self.remote)
+        for _ in range(3):
+            audit.append(**RECORD)
+        self.assertEqual(self.remote.last(), (3, audit.head))
+        text = self.path.read_text()
+        self.path.write_text("".join(text.splitlines(keepends=True)[:2]))
+        with self.assertRaisesRegex(ValueError, "missing"):
+            AuditLog(self.path, KEY, witness=self.remote)
+        # Someone with the audit key writes a new, valid log of the same length
+        self.path.unlink()
+        forged = AuditLog(self.path, KEY)
+        for _ in range(3):
+            forged.append(**{**RECORD, "outcome": "allow"})
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            AuditLog(self.path, KEY, witness=self.remote)
+        self.path.write_text(text)
+        self.witness = AuditWitness(self.kept)  # The witness restarts too
+        self.assertEqual(AuditLog(self.path, KEY, witness=self.remote).count, 3)
+
+    def test_the_witness_never_goes_back(self) -> None:
+        self.remote.save(5, "a" * 64)
+        self.remote.save(5, "a" * 64)  # Sent again after a lost answer
+        for count, head in ((5, "b" * 64), (4, "a" * 64)):
+            with self.assertRaisesRegex(OSError, "went back"):
+                self.remote.save(count, head)
+        for count, head in ((0, "a" * 64), (True, "a" * 64), (6, "A" * 64), (6, None)):
+            with self.subTest(count=count, head=head), self.assertRaises(OSError):
+                self.remote.save(count, head)
+        self.assertEqual(len(self.kept.read_text().splitlines()), 1)
+        for arguments, status in (
+            (("hub-1", "device", "/v1/last", {}), 403), (("", "hub", "/v1/last", {}), 403),
+            (("hub-1", "hub", "/v1/admit", {}), 404), (("hub-1", "hub", "/v1/last", []), 400),
+        ):
+            self.assertEqual(self.witness.handle(*arguments)[0], status)
+        self.assertEqual(
+            self.witness.handle("hub-2", "hub", "/v1/last", {})[1]["count"], 0
+        )
+
+    def test_no_decision_without_the_witness(self) -> None:
+        hub = QuarantineController(
+            AccessPolicy(), AuditLog(self.path, KEY, witness=self.remote)
+        )
+        nonce = hub.admit("d")
+        with patch.object(self.witness, "_store", side_effect=OSError("full")):
+            with self.assertRaises(OSError):
+                hub.submit_evidence("d", nonce, GOOD)
+        self.assertIs(hub.state("d"), DeviceState.QUARANTINED)
+        self.assertEqual(
+            hub.submit_evidence("d", hub.next_nonce("d"), GOOD).outcome.value, "allow"
+        )
+
+    def test_a_crash_while_archiving_is_not_reported_as_missing_records(self) -> None:
+        copy = self.path.with_name("head")
+        audit = AuditLog(self.path, KEY, head_copy=copy, witness=self.remote)
+        audit.append(**RECORD)
+        with patch.object(Path, "rename", side_effect=OSError("stopped")):
+            with self.assertRaises(OSError):
+                audit.archive(self.path.with_name("archive"))
+        restarted = AuditLog(self.path, KEY, head_copy=copy, witness=self.remote)
+        self.assertEqual(restarted.count, 1)
+        restarted.archive(self.path.with_name("archive"))
+        self.assertEqual(self.remote.last(), (2, restarted.head))
+
+
+# TODO: N3 - Test the retention time and fields that an operator chooses.
 class AuditTests(HubTestCase):
     def test_changes_are_detected(self) -> None:
         for number in range(3):

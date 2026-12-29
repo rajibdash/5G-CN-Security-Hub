@@ -254,6 +254,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 | Document | Contents |
 | --- | --- |
 | [Implementation design notes](docs/design/design-notes.md) | Hub placement, runtime components, NF integration, and the quarantine-slice flow |
+| [Security algorithms](docs/design/security-algorithms.md) | Algorithms that protect on-device AI agents with a 5G SA core, and new methods being tested |
 | [Agentic AI identity framework](docs/design/agentic-ai-identity-framework.md) | Design and implementation guide for agent identity and access management |
 | [AI infusion in the 6G Core](docs/design/6g-core-ai-infusion.md) | Detailed, diagrammed design based on the supplied 6G Core AI Infusion presentation |
 | [6G access-stratum security](docs/design/6g-access-stratum-security.md) | Detailed notes and diagrams |
@@ -293,6 +294,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── agentic-ai-identity-framework.md                    # Agent IAM design and implementation
 │   │   ├── design-notes.md                                     # Hub implementation notes
 │   │   ├── ota-bit-flip-simulation-design.md                   # Simulation contracts and examples
+│   │   ├── security-algorithms.md                              # Security algorithms for on-device agents and 5G SA
 │   │   └── security-hub-design.md                              # Main design document and diagrams
 │   ├── guides/
 │   │   ├── ai-agents.md                                        # AI agent and ML implementation guide
@@ -323,6 +325,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── build_delivery.py                                       # Builds the customer delivery ZIP
 │   ├── build_pdf.py                                            # Builds the PDF edition
 │   ├── generate_telemetry.py                                   # Recreates the example telemetry
+│   ├── measure_crypto.py                                       # Measures the cost of the algorithms
 │   ├── release_notes.py                                        # Checks a version tag and prints its notes
 │   └── run_evidence.py                                         # Recreates docs/results.md
 ├── src/
@@ -355,7 +358,9 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   ├── policy.py                                       # Access policy
 │       │   ├── quarantine.py                                   # Quarantine flow
 │       │   ├── service.py                                      # Hub service and client over mutual TLS
-│       │   └── socket_filter.py                                # Controls the eBPF filter
+│       │   ├── slices.py                                       # Allowed slices, with a lab model of the core
+│       │   ├── socket_filter.py                                # Controls the eBPF filter
+│       │   └── witness.py                                      # Keeps audit hashes on another host
 │       ├── ml/                                                 # Detectors, training, and the packaged model
 │       │   ├── pretrained/
 │       │   │   └── ota-simulation-anomaly-v2.json              # Validated OTA simulation model
@@ -374,6 +379,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   │   ├── attacks.py                                  # Bit-flip attack planning
 │       │   │   ├── cli.py                                      # Simulation CLI
 │       │   │   ├── config.py                                   # Scenario validation
+│       │   │   ├── nr_aes.py                                   # Real 128-NEA2 and 128-NIA2 (clearance extra)
 │       │   │   ├── outcomes.py                                 # Outcome ledger and metrics
 │       │   │   ├── packets.py                                  # Packet fixtures and bit operations
 │       │   │   ├── reporting.py                                # Reports and event export
@@ -396,6 +402,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── test_grants.py                                          # Agent grants
 │   ├── test_hub.py                                             # Policy, quarantine, audit, and PS access
 │   ├── test_ml.py                                              # Telemetry detector
+│   ├── test_nr_aes.py                                          # Real 5G algorithms (clearance extra)
 │   ├── test_ota_cli.py                                         # OTA CLI, end to end
 │   ├── test_ota_ml.py                                          # OTA model and agent
 │   ├── test_ota_packets.py                                     # Packets and bit operations

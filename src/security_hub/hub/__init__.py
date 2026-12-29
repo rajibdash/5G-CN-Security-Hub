@@ -6,7 +6,7 @@ Description: Lab versions of the Hub's policy engine, audit log, quarantine, and
 """
 
 # The service is not imported here, so that nothing else pulls in network code.
-# TODO: N4 - Add adapters for AMF, SMF, PCF, NRF, and NEF once Q1 is answered.
+# TODO: N4 - Add adapters for the NSSAAF, SMF, PCF, NRF, and NEF once Q1 is answered.
 from .attestation import AttestationError, AttestationPolicy, AttestationService
 from .audit import (
     AuditLog,
@@ -18,6 +18,8 @@ from .audit import (
 from .on_device import BootstrapAgent, PsDomainGateway, agent_subject
 from .policy import AccessContext, AccessDecision, AccessOutcome, AccessPolicy
 from .quarantine import DeviceState, QuarantineController
+from .slices import LabCore, SliceControl
+from .witness import AuditWitness, RemoteWitness
 
 __all__ = [
     "AccessContext",
@@ -28,10 +30,14 @@ __all__ = [
     "AttestationPolicy",
     "AttestationService",
     "AuditLog",
+    "AuditWitness",
     "BootstrapAgent",
     "DeviceState",
+    "LabCore",
     "PsDomainGateway",
     "QuarantineController",
+    "RemoteWitness",
+    "SliceControl",
     "agent_subject",
     "delete_archives",
     "export_siem",
