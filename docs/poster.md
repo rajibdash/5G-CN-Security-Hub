@@ -296,6 +296,8 @@ These priorities come from the published 5G vulnerability survey reviewed in the
 | Agent credentials, discovery, and revocation | Design only |
 | 6G AI domain and other 6G extensions | Design only, based on studies that are still changing |
 
+The [status tracker](status.md) lists each item, its missing parts, and the open design questions.
+
 **Limits:** the design has not been tested in an operator network, and the models are not calibrated for real traffic. Alignment with 3GPP, NIST, GSMA, ETSI, and ISO/IEC standards is a design aim, not a claim of compliance.
 
 ## 10. Next steps

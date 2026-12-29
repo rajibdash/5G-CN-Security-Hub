@@ -14,9 +14,11 @@ This package is a runnable, defensive reference implementation of the AI-infusio
 
 ```text
 src/security_hub/
-  agents/       governance, intent planning, placement, local inference, analysis, translation
+  agents/       governance, intent planning, placement, local inference, analysis, translation,
+                simulation report assessment, device clearance (legacy extra)
   gateway/      core ingress gateway simulation (legacy extra)
-  ml/           fixed telemetry features, robust baseline detector, JSONL training CLI
+  ml/           fixed telemetry features, robust baseline detectors, training CLIs
+  simulation/   isolated OTA packet-model simulation and its CLI
 tests/          unit and safety-boundary tests
 examples/       synthetic inputs and the device clearance demo
 ```
@@ -52,7 +54,7 @@ The first 20 training samples set a fixed reference, and later samples far from 
 
 ## Component map
 
-This map covers the current components and will be expanded as agents are added.
+This map covers the current components. The [status tracker](../status.md) lists what is partly built or missing.
 
 | Agent Component | Purpose |
 | --- | --- |
@@ -63,6 +65,10 @@ This map covers the current components and will be expanded as agents are added.
 | `GovernanceAgent` | Enforce a deterministic allowlist over verified identity, issuer, capability, and target inputs. |
 | `CapabilityTranslatorAgent` | Map approved read-only monitoring capabilities to fixed request schemas. |
 | `RobustBaselineDetector` | Train, persist, load, and score the ML baseline without unsafe pickle loading. |
+| `OtaSimulationAnalysisAgent` | Assess a completed simulation report with the validated model. |
+| `BehavioralBaseline` (legacy extra) | Learn normal device telemetry, refuse corrupt or drifting samples, and score trust. |
+| `RANSecurityAIAgent` (legacy extra) | Sign a clearance token only when the device's own trust score is high enough. |
+| `FiveGCoreAIDomainGateway` (legacy extra) | Check clearance tokens, allowed slices, and both trust scores. |
 
 Use the model lifecycle and NF authority rules in the design note: an inference result is only an input for the responsible NF/operator, which retains decision and execution authority.
 

@@ -27,6 +27,7 @@
   - [Core Standardization Frameworks](#core-standardization-frameworks)
   - [Security Needs by Layer](#security-needs-by-layer)
 - [Getting Started](#getting-started)
+- [Project Status](#project-status)
 - [Documentation](#documentation)
   - [Main Documents](#main-documents)
   - [Design Documents](#design-documents)
@@ -136,6 +137,18 @@ python -m unittest discover -s tests
 
 This is a research prototype, not a production security product. See the [AI agents guide](docs/guides/ai-agents.md) for its safety boundaries.
 
+## Project Status
+
+The [status tracker](docs/status.md) lists every item with an ID, so progress can be followed over time:
+
+| Section | What it lists |
+| --- | --- |
+| [Done](docs/status.md#done) | Working parts of the prototype |
+| [Partially done](docs/status.md#partially-done) | What works and what is still missing |
+| [Not done](docs/status.md#not-done) | Designed parts that have no code |
+| [Needs more design information](docs/status.md#needs-more-design-information) | Open questions, and who can answer them |
+| [Limitations](docs/status.md#limitations) | Limits that apply to the current work |
+
 ## Documentation
 
 ### Main Documents
@@ -192,7 +205,8 @@ This is a research prototype, not a production security product. See the [AI age
 │   ├── poster.md                                               # One-page visual summary
 │   ├── poster.svg                                              # Poster image shown in poster.md
 │   ├── reference-synthesis.md                                  # Summary of the reference material
-│   └── security-hub-framework-design-for-5g-core-networks.pdf  # PDF edition
+│   ├── security-hub-framework-design-for-5g-core-networks.pdf  # PDF edition
+│   └── status.md                                               # Status tracker
 ├── examples/
 │   ├── normal_telemetry.jsonl                                  # Synthetic benign telemetry
 │   ├── ota_packet_scenario.json                                # OTA simulation scenario

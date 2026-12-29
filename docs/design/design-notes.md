@@ -176,7 +176,7 @@ The proposed approach has three stages:
 2. **5G core signaling:** the device first receives only a quarantine slice. After its attestation is verified, the core updates its allowed slice to the production PS domain, as shown below.
 3. **Continuous integrity:** an MLOps pipeline keeps checking device integrity after access is granted.
 
-Simulated behaviour for this flow will be added to this repository. The existing [`run_simulation.py`](../../examples/run_simulation.py) example covers only signed device clearance and telemetry-based blocking.
+This flow is not implemented yet; the [status tracker](../status.md#not-done) follows it as N5 and N6. The existing [`run_simulation.py`](../../examples/run_simulation.py) example covers only signed device clearance, telemetry-based blocking, and rejection based on the network's own trust score.
 
 ```text
 

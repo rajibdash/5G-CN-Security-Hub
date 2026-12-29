@@ -72,6 +72,7 @@ def main() -> None:
             "docs/design/design-notes.md",
             "docs/design/ota-bit-flip-simulation-design.md",
             "docs/reference-synthesis.md",
+            "docs/status.md",
             "docs/security-hub-framework-design-for-5g-core-networks.pdf",
             "examples/normal_telemetry.jsonl",
             "examples/ota_packet_scenario.json",
