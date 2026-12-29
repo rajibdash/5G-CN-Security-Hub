@@ -16,6 +16,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 
 from security_hub.checks import is_number, require_name
+from security_hub.storage import DeviceStore
 
 from .attestation import AttestationError, AttestationPolicy
 from .audit import AuditLog
@@ -34,7 +35,10 @@ def _locked(method):
     @functools.wraps(method)
     def wrapper(self, *args, **kwargs):
         with self._lock:
-            return method(self, *args, **kwargs)
+            try:
+                return method(self, *args, **kwargs)
+            finally:
+                self._save()
 
     return wrapper
 
@@ -59,6 +63,9 @@ class QuarantineController:
 
     With an ``attestation`` policy, a signed result decides whether the device is
     attested and how old its evidence is. Without one, the caller's values count.
+
+    With a ``store``, blocked devices and failure counts survive a restart. A device
+    that was in production goes back to quarantine and needs fresh evidence.
     """
 
     def __init__(
@@ -70,6 +77,7 @@ class QuarantineController:
         maximum_quarantine_s: float = 300.0,
         maximum_devices: int = 10_000,
         attestation: AttestationPolicy | None = None,
+        store: DeviceStore | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         if (
@@ -88,6 +96,40 @@ class QuarantineController:
         self._clock = clock
         self._devices: dict[str, _Device] = {}
         self._lock = threading.RLock()
+        self._store = store
+        self._unsaved: set[str] = set()
+        self._restore()
+
+    @_locked
+    def _restore(self) -> None:
+        for device_id, state, failures in self._store.load() if self._store else ():
+            blocked = state == DeviceState.BLOCKED.value
+            self._devices[device_id] = _Device(
+                DeviceState.BLOCKED if blocked else DeviceState.QUARANTINED,
+                secrets.token_hex(16),
+                self._clock(),
+                failures,
+            )
+            if state == DeviceState.PRODUCTION.value:
+                reason = AccessDecision(
+                    AccessOutcome.QUARANTINE, "hub_restarted", self._policy.version
+                )
+                self._record("returned", device_id, reason)
+
+    def _save(self) -> None:
+        if self._store is None or not self._unsaved:
+            return
+        changed, self._unsaved = self._unsaved, set()
+        try:
+            self._store.save(
+                (name, self._devices[name].state.value, self._devices[name].failures)
+                for name in changed
+            )
+        except OSError:
+            # Not saved means not granted
+            for name in changed:
+                self._devices[name].state = DeviceState.BLOCKED
+            raise
 
     @property
     def verifies_attestation(self) -> bool:
@@ -214,6 +256,7 @@ class QuarantineController:
         decision: AccessDecision,
         state: DeviceState | None = None,
     ) -> None:
+        self._unsaved.add(device_id)
         self._audit.append(
             event=event,
             subject=device_id,

@@ -28,7 +28,7 @@ except ModuleNotFoundError as error:
         raise
     raise unittest.SkipTest("requires the optional clearance extra") from error
 
-from security_hub.agents import GovernanceAgent, GrantAuthority
+from security_hub.agents import GovernanceAgent, GrantAuthority, GrantError
 from security_hub.hub import (
     AccessPolicy,
     AttestationPolicy,
@@ -42,6 +42,7 @@ from security_hub.hub.service import (
     MAXIMUM_BODY,
     HubClient,
     HubEventSink,
+    HubRevocations,
     HubServer,
     HubService,
     tls_context,
@@ -55,7 +56,7 @@ from security_hub.simulation.ota.runner import ExperimentRunner
 ROOT = Path(__file__).resolve().parents[1]
 
 
-# TODO: N1 - Test a restart and a second instance of the service.
+# TODO: N1 - Test a second instance of the service and an outage.
 class ServiceTests(unittest.TestCase):
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
@@ -241,6 +242,29 @@ class ServiceTests(unittest.TestCase):
                 self.assertEqual(result["state"], "export_failed")
         self.assertEqual(len((self.folder / "events.jsonl").read_text().splitlines()), 1)
 
+    def test_a_revocation_reaches_another_host(self) -> None:
+        issuer = GrantAuthority(
+            "lab", self.grant_key, revocations=HubRevocations(self.client("i", "issuer"))
+        )
+        service = GrantAuthority(
+            "lab", self.grant_key.public,
+            revocations=HubRevocations(self.client("s", "service")),
+        )
+        grant = GrantAuthority("lab", self.grant_key).issue(
+            subject="a", audience="hub", capabilities=["read"], targets=["amf"]
+        )
+        self.assertEqual(service.verify(grant, "hub").identity, "a")
+        with self.assertRaises(PermissionError):  # A service cannot revoke
+            service.revoke(grant)
+        issuer.revoke(grant)
+        with self.assertRaisesRegex(GrantError, "revoked"):
+            service.verify(grant, "hub")
+        unreachable = HubRevocations(HubClient("127.0.0.1", 1, self.context("s", "service")))
+        with self.assertRaises(OSError):
+            GrantAuthority(
+                "lab", self.grant_key.public, revocations=unreachable
+            ).verify(grant, "hub")
+
     def test_device_certificates(self) -> None:
         _, public = new_key()
         trusted = self.authority.certificate_pem
@@ -266,6 +290,6 @@ class ServiceTests(unittest.TestCase):
         for line in (
             "Agent before clearance: deny", "Agent after clearance: allow",
             "Device rates itself: refused", "revoked: deny (grant_not_valid)",
-            "trust 0.4: device is blocked", "exported for a SIEM",
+            "device is blocked", "exported for a SIEM",
         ):
             self.assertIn(line, output.getvalue())

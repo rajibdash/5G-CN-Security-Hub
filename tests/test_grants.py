@@ -16,13 +16,14 @@ from unittest import TestCase
 
 from security_hub.agents import GovernanceAgent, GrantAuthority, GrantError
 from security_hub.agents.revocations import SharedRevocations
-from security_hub.keys import PrivateKey, SharedKey
+from security_hub.agents.registry import AgentRegistry
+from security_hub.keys import HybridPrivateKey, KeyRing, PrivateKey, SharedKey
 
 KEY = b"k" * 32
 
 
-# TODO: N7 - Test key rotation and a managed issuer.
-# TODO: N8 - Test that a revocation reaches another host in time.
+# TODO: N7 - Test keys from a managed issuer.
+# TODO: N8 - Test one session across two agent protocols.
 class GrantTests(TestCase):
     def setUp(self) -> None:
         self.now = 1_000.0
@@ -107,6 +108,76 @@ class GrantTests(TestCase):
         fake = GrantAuthority("lab", private.raw, clock=lambda: self.now).issue(**request)
         with self.assertRaises(GrantError):
             service.verify(fake, "hub")
+
+    def test_a_key_can_be_replaced_without_an_interruption(self) -> None:
+        old, new = SharedKey(b"o" * 32), SharedKey(b"n" * 32)
+        request = {
+            "subject": "a", "audience": "hub", "capabilities": ["read"], "targets": ["amf"],
+        }
+
+        def authority(keys, current):
+            return GrantAuthority("lab", KeyRing(keys, current), clock=lambda: self.now)
+
+        before = authority({"1": old}, "1").issue(**request)
+        both = authority({"1": old, "2": new}, "2")
+        after = both.issue(**request)
+        for grant in (before, after):
+            both.verify(grant, "hub")
+        last = authority({"2": new}, "2")
+        last.verify(after, "hub")
+        renamed = after.replace(".2~", ".1~")
+        for grant in (before, renamed, after.replace("2~", "")):
+            with self.assertRaises(GrantError):
+                last.verify(grant, "hub")
+        for keys, current in (({"1": old}, "2"), ({"a.b": old}, "a.b"), ({"~": old}, "~")):
+            with self.assertRaises(ValueError):
+                KeyRing(keys, current)
+
+    def test_a_hybrid_grant_needs_both_signatures(self) -> None:
+        try:
+            private, other = HybridPrivateKey(), HybridPrivateKey()
+        except (ImportError, ValueError) as error:
+            self.skipTest(str(error))
+        issuer = GrantAuthority("lab", private, clock=lambda: self.now)
+        service = GrantAuthority("lab", private.public, clock=lambda: self.now)
+        request = {
+            "subject": "a", "audience": "hub", "capabilities": ["read"], "targets": ["amf"],
+        }
+        grant = issuer.issue(**request)
+        service.verify(grant, "hub")
+        body = grant.split(".")[0]
+        first, second = private.seal("security-hub-grant-v1", body).split("+")
+        third, fourth = other.seal("security-hub-grant-v1", body).split("+")
+        service.verify(f"{body}.{first}+{second}", "hub")
+        for seal in (first, f"{first}+", f"{first}+{fourth}", f"{third}+{second}", f"+{second}"):
+            with self.subTest(seal=seal[-9:]), self.assertRaises(GrantError):
+                service.verify(f"{body}.{seal}", "hub")
+        with self.assertRaisesRegex(ValueError, "only check"):
+            service.issue(**request)
+
+    def test_the_registry_lists_what_a_grant_proves(self) -> None:
+        registry = AgentRegistry(self.authority)
+
+        def grant(subject, capabilities, audience="agent-registry", lifetime_s=60):
+            return self.authority.issue(
+                subject=subject, audience=audience, capabilities=capabilities,
+                targets=["amf"], lifetime_s=lifetime_s,
+            )
+
+        first = grant("a", ["read", "score"])
+        registry.register(first, "https://a.example")
+        registry.register(grant("b", ["read"], lifetime_s=10), "https://b.example")
+        names = lambda capability: [e.identity for e in registry.find(capability, "amf")]
+        self.assertEqual((names("read"), names("score"), names("admin")), (["a", "b"], ["a"], []))
+        self.assertEqual(registry.find("read", "smf"), [])
+        with self.assertRaises(GrantError):
+            registry.register(grant("c", ["read"], "hub"), "https://c.example")
+        with self.assertRaises(ValueError):
+            registry.register(grant("c", ["read"]), "")
+        self.now += 11
+        self.assertEqual(names("read"), ["a"])
+        self.authority.revoke(first)
+        self.assertEqual(names("read"), [])
 
     def test_a_seal_works_for_one_purpose(self) -> None:
         key = SharedKey(KEY)

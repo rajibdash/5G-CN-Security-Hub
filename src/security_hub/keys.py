@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+from collections.abc import Mapping
 from typing import Protocol
+
+from security_hub.checks import is_name
 
 
 class Key(Protocol):
@@ -76,6 +79,73 @@ class PrivateKey(PublicKey):
 
     def seal(self, purpose: str, body: str) -> str:
         return self._private.sign(_message(purpose, body)).hex()
+
+
+class HybridPublicKey:
+    """Ed25519 and ML-DSA-65 together. A seal counts only if both signatures do."""
+
+    def __init__(self, classical: PublicKey, post_quantum: bytes) -> None:
+        from security_hub.clearance.post_quantum import check_public_key
+
+        check_public_key(post_quantum)
+        self._classical = classical
+        self._post_quantum = post_quantum
+
+    def seal(self, purpose: str, body: str) -> str:
+        raise ValueError("a public key can only check")
+
+    def check(self, purpose: str, body: str, seal: str) -> bool:
+        from security_hub.clearance.post_quantum import verify
+
+        first, _, second = seal.partition("+")
+        return (
+            second == second.lower()
+            and self._classical.check(purpose, body, first)
+            and verify(self._post_quantum, _message(purpose, body), second)
+        )
+
+
+class HybridPrivateKey(HybridPublicKey):
+    def __init__(self) -> None:
+        from security_hub.clearance.post_quantum import new_key
+
+        self._first, self._second = PrivateKey(), new_key()
+        super().__init__(
+            self._first.public, self._second.public_key().public_bytes_raw()
+        )
+
+    @property
+    def public(self) -> HybridPublicKey:
+        return HybridPublicKey(self._first.public, self._post_quantum)
+
+    def seal(self, purpose: str, body: str) -> str:
+        from security_hub.clearance.post_quantum import sign
+
+        second = sign(self._second, _message(purpose, body))
+        return f"{self._first.seal(purpose, body)}+{second}"
+
+
+class KeyRing:
+    """Several named keys, so that a key can be replaced without an interruption.
+
+    First add the new public key at every service, then make it ``current`` at the
+    issuer. Remove the old one when the last grant that it sealed has expired.
+    """
+
+    def __init__(self, keys: Mapping[str, Key], current: str) -> None:
+        if current not in keys:
+            raise ValueError("the current key is not in the ring")
+        if not all(is_name(name) and "~" not in name and "." not in name for name in keys):
+            raise ValueError("a key name must not contain '~' or '.'")
+        self._keys = dict(keys)
+        self._current = current
+
+    def seal(self, purpose: str, body: str) -> str:
+        return f"{self._current}~{self._keys[self._current].seal(purpose, body)}"
+
+    def check(self, purpose: str, body: str, seal: str) -> bool:
+        name, _, rest = seal.partition("~")
+        return name in self._keys and self._keys[name].check(purpose, body, rest)
 
 
 def _message(purpose: str, body: str) -> bytes:

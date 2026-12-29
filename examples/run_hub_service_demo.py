@@ -26,6 +26,9 @@ from security_hub.hub import (
 )
 from security_hub.hub.service import HubClient, HubServer, HubService, tls_context
 from security_hub.keys import PrivateKey
+from security_hub.ml.detector import RobustBaselineDetector
+from security_hub.ml.monitor import TrustMonitor
+from security_hub.ml.train import load_jsonl
 from security_hub.simulation.ota.reporting import LocalJsonlSink
 
 SOFTWARE = hashlib.sha256(b"device software, version 1").hexdigest()
@@ -87,17 +90,25 @@ def run(folder: Path) -> None:
         )
         request = {"agent": "telemetry", "grant": grant, "network": "enterprise-ps"}
 
-        def assess(trust: float) -> None:
-            answer = monitor.post(
-                "/v1/assessment",
-                {"device_id": "sensor-7", "trust_score": trust, "risk_score": 0.1},
+        # The monitor learns normal telemetry and measures the scores itself
+        examples = Path(__file__).parent
+        scores = TrustMonitor(
+            RobustBaselineDetector.fit(load_jsonl(examples / "normal_telemetry.jsonl"))
+        )
+        normal, *_, attack = load_jsonl(examples / "mixed_telemetry.jsonl")
+
+        def assess(metrics: dict) -> None:
+            report = scores.assess("sensor-7", metrics)
+            answer = monitor.post("/v1/assessment", report)
+            print(
+                f"Monitor measures trust {report['trust_score']}: "
+                f"device is {answer['state']}"
             )
-            print(f"Monitor reports trust {trust}: device is {answer['state']}")
 
         def show(label: str, answer: dict) -> None:
             print(f"{label}: {answer['outcome']} ({answer['reason']})")
 
-        assess(0.95)
+        assess(normal)
         nonce = device.post("/v1/admit", {})["nonce"]
         show("Agent before clearance", device.post("/v1/connect", request))
         evidence = {
@@ -116,7 +127,7 @@ def run(folder: Path) -> None:
             print(f"Device rates itself: refused ({error})")
         issuer.revoke(grant)
         show("Agent after its grant is revoked", device.post("/v1/connect", request))
-        assess(0.4)
+        assess(attack)
         show("Agent after trust drops", device.post("/v1/connect", request))
     finally:
         server.shutdown()

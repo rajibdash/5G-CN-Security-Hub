@@ -9,10 +9,14 @@ import copy
 import json
 import math
 import random
+import tempfile
 import threading
 import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest.mock import patch
+
+from security_hub.storage import UsedTokens
 
 try:
     from cryptography.hazmat.primitives import hashes, serialization
@@ -47,9 +51,9 @@ def normal(rng: random.Random) -> dict[str, float]:
 
 
 # TODO: P1 - Test a key held in device hardware.
-# TODO: P2 - Test a trust score from a real network monitor.
+# TODO: P2 - Test a trust score measured in a real network.
 # TODO: N11 - Test admission through the 6G AI gateway.
-# TODO: N13 - Test certificates, grants, and TLS with post-quantum algorithms.
+# TODO: N13 - Test certificates and TLS with post-quantum algorithms.
 class ClearanceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.rng = random.Random(7)
@@ -131,6 +135,26 @@ class ClearanceTests(unittest.TestCase):
         self.agent._post_quantum_key = other._post_quantum_key
         self.assertIn("Post-quantum", self.verify(self.token())[1])
         self.assertTrue(self.verify(token)[0])
+
+    def test_a_restart_or_a_second_gateway_does_not_allow_a_replay(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "used.db"
+            first, second = (
+                FiveGCoreAIDomainGateway(used_tokens=UsedTokens(path)) for _ in range(2)
+            )
+            for gateway in (first, second):
+                gateway.register_device_public_key(
+                    "gNB-test", self.agent.public_key_pem, ["eMBB-AI-01"]
+                )
+            token = self.signed()
+            self.assertTrue(first.verify_and_grant_clearance(token, 1.0)[0])
+            granted, message = second.verify_and_grant_clearance(token, 1.0)
+            self.assertFalse(granted)
+            self.assertIn("Replay", message)
+            path.unlink()
+            granted, message = second.verify_and_grant_clearance(self.signed(), 1.0)
+            self.assertFalse(granted)
+            self.assertIn("not available", message)
 
     def test_untrained_agent_fails_closed(self) -> None:
         self.assertFalse(self.agent.generate_signed_clearance_token(ATTACK)[0])

@@ -67,7 +67,7 @@ Run `python examples/run_hub_demo.py`. It needs no extra packages and shows how 
 4. The gateway in front of the PS domain checks the device state and the grant again, because a compromised device could skip its own checks.
 5. When the device loses trust, its agents lose access at the next connection attempt.
 
-This demo models the decisions only and opens no sockets. The kernel side is a separate [eBPF filter](../../bpf/ps_domain_filter.bpf.c), which blocks agents until the device is cleared and stops connections that are already open. The bootstrap agent does not control it yet (N6 in the [status tracker](../status.md#partially-done)).
+This demo models the decisions only and opens no sockets. The kernel side is a separate [eBPF filter](../../bpf/ps_domain_filter.bpf.c), which blocks agents until the device is cleared and stops connections that are already open. `BootstrapAgent` controls it through `bpftool`. Call its `sync` method regularly, because the filter changes only then.
 
 To test the filter, use a Linux computer with cgroup v2, `clang`, `bpftool`, and the `libbpf` headers. The test needs root and removes everything it adds:
 
@@ -85,6 +85,8 @@ With the `clearance` extra installed, run `python examples/run_hub_service_demo.
 | `monitor` | Report the trust and risk scores of a device |
 | `operator` | Release a blocked device back to quarantine |
 | `simulation` | Send simulation events |
+| `issuer` | Revoke a grant |
+| `service` | Ask whether a grant is revoked |
 
 The Hub reads its limits from [`access_policy.json`](../../examples/access_policy.json). It checks signed attestation results and Ed25519 grants with public keys, so it cannot create either. If the audit log cannot be written, it refuses every request that needs a decision.
 
@@ -132,6 +134,8 @@ This map covers the current components. The [status tracker](../status.md) lists
 | `AccessPolicy`, `QuarantineController` | Decide whether a device is allowed, held, or refused, and track its state. |
 | `AttestationPolicy` | Verify that a signed attestation result is for this device, request, and software. |
 | `HubService` | Run these decisions as a lab service over mutual TLS. |
+| `AgentRegistry` | Find agents by the capabilities that their grant proves. |
+| `TrustMonitor` | Turn telemetry measured by the network into trust and risk scores. |
 | `AuditLog` | Record decisions so that later changes can be detected. |
 | `CapabilityTranslatorAgent` | Map approved read-only monitoring capabilities to fixed request schemas. |
 | `RobustBaselineDetector` | Train, persist, load, and score the ML baseline without unsafe pickle loading. |

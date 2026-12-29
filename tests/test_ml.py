@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 from security_hub.ml.detector import RobustBaselineDetector
+from security_hub.ml.monitor import TrustMonitor
 from security_hub.ml.train import load_jsonl
 
 
@@ -50,3 +51,23 @@ class MlTests(unittest.TestCase):
                 ValueError, r"bad.jsonl:1: missing required metrics"
             ):
                 load_jsonl(path)
+
+    def test_the_monitor_separates_normal_from_attacks(self) -> None:
+        examples = Path(__file__).resolve().parents[1] / "examples"
+        monitor = TrustMonitor(
+            RobustBaselineDetector.fit(load_jsonl(examples / "normal_telemetry.jsonl"))
+        )
+        events = [
+            json.loads(line)
+            for line in (examples / "mixed_telemetry.jsonl").read_text().splitlines()
+        ]
+        for event in events:
+            result = monitor.assess("d", event["metrics"])
+            with self.subTest(event=event["event_id"]):
+                if "normal" in event["event_id"]:
+                    self.assertGreaterEqual(result["trust_score"], 0.9)
+                else:
+                    self.assertLess(result["trust_score"], 0.72)
+        for metrics in ({}, {**events[0]["metrics"], "latency_ms": None}):
+            with self.assertRaises(ValueError):
+                monitor.assess("d", metrics)

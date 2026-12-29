@@ -20,17 +20,20 @@ from security_hub.files import parse_json
 
 FIELDS = ("event", "subject", "target", "outcome", "reason", "policy_version")
 _START = "0" * 64
+_CONTINUED = "log_continued"
 
 
-# TODO: N3 - Add protected storage and retention (Q6).
+# TODO: N3 - Write to storage that the Hub's own host cannot change, and agree on
+# the fields and the retention time (Q6).
 class AuditLog:
     """Append-only log with one writer. Changed or reordered records fail verification.
 
     A second writer would break the chain, so ``append`` refuses to continue when
     the file has changed since the last record.
 
-    Records removed from the end can only be noticed by comparing ``count`` and
-    ``head`` with a copy that is stored somewhere else.
+    Records removed from the end can only be noticed by comparing with a copy of
+    the last hash. Give ``head_copy`` a path on other storage to keep that copy and
+    to check it at every start.
     """
 
     def __init__(
@@ -38,16 +41,35 @@ class AuditLog:
         path: str | Path,
         key: bytes,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+        head_copy: str | Path | None = None,
     ) -> None:
         _check_key(key)
         self._path = Path(path)
         self._key = key
         self._clock = clock
         self._lock = threading.Lock()
+        self._next = self._path.with_name(self._path.name + ".next")
+        if self._next.exists():  # Stopped while archiving
+            if self._path.exists():
+                self._next.unlink()
+            else:
+                self._next.rename(self._path)
         self.count, self.head = (
             verify_audit_log(self._path, key) if self._path.exists() else (0, _START)
         )
         self._size = self._path.stat().st_size if self._path.exists() else 0
+        self._head_copy = Path(head_copy) if head_copy else None
+        if self._head_copy and self._head_copy.exists():
+            self._compare_head()
+
+    def _compare_head(self) -> None:
+        saved_count, _, saved_head = self._head_copy.read_text().partition(" ")
+        if not saved_count.isdecimal() or int(saved_count) > self.count:
+            raise ValueError("records are missing from the end of the audit log")
+        # The log may be ahead if the Hub stopped before it updated the copy
+        for record in _verified(self._path, self._key):
+            if record["sequence"] == int(saved_count) and record["mac"] != saved_head:
+                raise ValueError("the audit log does not match the saved hash")
 
     def append(self, **fields: str) -> dict[str, object]:
         """Record one decision. Only the listed text fields are accepted."""
@@ -55,6 +77,8 @@ class AuditLog:
             isinstance(value, str) for value in fields.values()
         ):
             raise ValueError(f"an audit record needs text for: {', '.join(FIELDS)}")
+        if fields["event"] == _CONTINUED:
+            raise ValueError(f"the event name {_CONTINUED!r} is reserved")
         with self._lock:
             return self._append(fields)
 
@@ -62,26 +86,101 @@ class AuditLog:
         size = self._path.stat().st_size if self._path.exists() else 0
         if size != self._size:
             raise OSError("the audit log was changed by something else")
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        return self._write(self._path, "a", fields)
+
+    def _write(self, path: Path, mode: str, fields: dict[str, str]) -> dict[str, object]:
         record: dict[str, object] = {
             "sequence": self.count + 1,
             "recorded_at": self._clock().isoformat(),
             **fields,
         }
         record["mac"] = _mac(self._key, self.head, record)
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        with self._path.open("a", encoding="utf-8") as stream:
+        with path.open(mode, encoding="utf-8") as stream:
             stream.write(json.dumps(record, sort_keys=True) + "\n")
-        self._size = self._path.stat().st_size
+        self._size = path.stat().st_size
         self.count, self.head = self.count + 1, str(record["mac"])
+        if self._head_copy:
+            temporary = self._head_copy.with_name(self._head_copy.name + ".tmp")
+            temporary.write_text(f"{self.count} {self.head}")
+            temporary.replace(self._head_copy)
         return record
+
+    def archive(self, folder: str | Path) -> Path:
+        """Move the records so far to a read-only file, and continue the same chain."""
+        with self._lock:
+            size = self._path.stat().st_size if self._path.exists() else 0
+            if not size or size != self._size:
+                raise OSError("the audit log is empty or was changed by something else")
+            target = Path(folder) / f"audit-{self.count:012d}.jsonl"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target.exists():
+                raise FileExistsError(f"{target} already exists")
+            # The next file is complete before the current one moves, so a crash
+            # in between loses nothing
+            self._write(
+                self._next,
+                "w",
+                {
+                    "event": _CONTINUED,
+                    "subject": "audit-log",
+                    "target": target.name,
+                    "outcome": "recorded",
+                    "reason": self.head,
+                    "policy_version": "audit-v1",
+                },
+            )
+            self._path.rename(target)
+            self._next.rename(self._path)
+            target.chmod(0o400)
+            return target
 
 
 def verify_audit_log(path: str | Path, key: bytes) -> tuple[int, str]:
     """Return the record count and last hash, or raise ValueError at the first fault."""
     count, head = 0, _START
     for record in _verified(path, key):
-        count, head = count + 1, str(record["mac"])
+        # After archiving, a log does not start at record 1
+        count, head = int(record["sequence"]), str(record["mac"])
     return count, head
+
+
+def verify_archives(folder: str | Path, current: str | Path, key: bytes) -> int:
+    """Check every archive and the current log as one chain; return the record count."""
+    total, head = 0, None
+    for path in [*_archives(folder), Path(current)]:
+        first = next(_verified(path, key), None)
+        if first is None:
+            raise ValueError(f"{path}: holds no records")
+        start = first["reason"] if first["event"] == _CONTINUED else _START
+        if head is not None and start != head:
+            raise ValueError(f"{path}: records before this file are missing")
+        count, head = verify_audit_log(path, key)
+        total += count - int(first["sequence"]) + 1
+    return total
+
+
+def delete_archives(
+    folder: str | Path, current: str | Path, key: bytes, before: datetime
+) -> list[str]:
+    """Delete archives whose last record is older than ``before``, oldest first.
+
+    Nothing is deleted unless the whole chain is intact. The operator has to choose
+    the retention time, so there is no default (Q6).
+    """
+    verify_archives(folder, current, key)
+    deleted = []
+    for path in _archives(folder):
+        *_, last = _verified(path, key)
+        if datetime.fromisoformat(str(last["recorded_at"])) >= before:
+            break
+        path.unlink()
+        deleted.append(path.name)
+    return deleted
+
+
+def _archives(folder: str | Path) -> list[Path]:
+    return sorted(Path(folder).glob("audit-*.jsonl"))
 
 
 def export_siem(path: str | Path, key: bytes, destination: str | Path) -> int:
@@ -126,6 +225,8 @@ def _verified(path: str | Path, key: bytes) -> Iterator[dict[str, object]]:
             try:
                 record = parse_json(line)
                 mac = record.pop("mac")
+                if line_number == 1 and record["event"] == _CONTINUED:
+                    count, head = record["sequence"] - 1, record["reason"]
                 valid = record["sequence"] == count + 1 and hmac.compare_digest(
                     mac, _mac(key, head, record)
                 )

@@ -7,7 +7,7 @@ Description: Shared data models for events, intents, plans, and decisions.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from typing import Mapping
@@ -35,21 +35,35 @@ class ComputeClass(str, Enum):
     CONSTRAINED = "constrained"
 
 
-# TODO: P3 - Accept only identities built from a verified credential. Today a
-# caller can set ``verified`` itself (Q7).
+# TODO: P3 - Take identities from a managed identity provider (Q7).
 @dataclass(frozen=True)
 class Principal:
+    """An identity. It is unverified unless ``from_credential`` created it.
+
+    ``GrantAuthority.verify`` is the only caller of ``from_credential``.
+    """
+
     identity: str
     issuer: str
-    verified: bool
     capabilities: frozenset[str]
     targets: frozenset[str]
+    verified: bool = field(default=False, init=False)
+
+    @classmethod
+    def from_credential(
+        cls,
+        identity: str,
+        issuer: str,
+        capabilities: frozenset[str],
+        targets: frozenset[str],
+    ) -> Principal:
+        principal = cls(identity, issuer, capabilities, targets)
+        object.__setattr__(principal, "verified", True)
+        return principal
 
     def __post_init__(self) -> None:
         require_name(self.identity, "principal identity")
         require_name(self.issuer, "principal issuer")
-        if not isinstance(self.verified, bool):
-            raise ValueError("principal verification status must be boolean")
         if not all(
             isinstance(items, (set, frozenset))
             for items in (self.capabilities, self.targets)

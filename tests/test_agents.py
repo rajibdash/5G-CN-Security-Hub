@@ -43,7 +43,7 @@ def baseline_rows() -> list[dict[str, float]]:
     ]
 
 
-# TODO: P3 - Test that an identity without a verified credential is refused.
+# TODO: P3 - Test an identity from a managed identity provider.
 class AgentTests(TestCase):
     def test_local_inference_reports_anomaly_without_enforcing_action(self) -> None:
         detector = RobustBaselineDetector.fit(baseline_rows())
@@ -68,7 +68,6 @@ class AgentTests(TestCase):
         principal = Principal(
             identity="agent-1",
             issuer="operator-issuer",
-            verified=False,
             capabilities=frozenset({"anomaly.detect"}),
             targets=frozenset({"amf-a"}),
         )
@@ -77,7 +76,15 @@ class AgentTests(TestCase):
             agent.authorize(principal, "anomaly.detect", "amf-a").reason,
             "identity_not_verified",
         )
-        verified = replace(principal, verified=True)
+        # A caller cannot declare an identity verified, not even by copying one
+        fields = ("agent-1", "operator-issuer", principal.capabilities, principal.targets)
+        verified = Principal.from_credential(*fields)
+        for attempt in (
+            lambda: Principal(*fields, verified=True), lambda: replace(verified, verified=True)
+        ):
+            with self.assertRaises((TypeError, ValueError)):
+                attempt()
+        self.assertFalse(replace(verified, identity="agent-2").verified)
         self.assertEqual(
             agent.authorize(verified, "anomaly.detect", "smf-b").reason,
             "target_outside_principal_scope",
@@ -95,10 +102,9 @@ class AgentTests(TestCase):
             ComputeClass.SUFFICIENT,
             "amf-a",
         )
-        principal = Principal(
+        principal = Principal.from_credential(
             "agent-1",
             "operator-issuer",
-            True,
             frozenset({"anomaly.detect"}),
             frozenset({"amf-a"}),
         )
@@ -153,10 +159,9 @@ class AgentTests(TestCase):
     def test_translator_only_emits_authorized_read_only_request(self) -> None:
         governance = GovernanceAgent({"operator-issuer"}, {"telemetry.read"})
         agent = CapabilityTranslatorAgent(governance)
-        principal = Principal(
+        principal = Principal.from_credential(
             "agent-1",
             "operator-issuer",
-            True,
             frozenset({"telemetry.read"}),
             frozenset({"amf-a"}),
         )

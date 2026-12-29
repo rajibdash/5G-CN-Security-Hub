@@ -153,7 +153,7 @@ This is a research prototype, not a production security product. See the [AI age
 | Is network behavior unusual? | `ml` | Learns a baseline and scores telemetry or simulation reports |
 | What happens when bits are flipped in transit? | `simulation` | Compares four kinds of protection on synthetic packets |
 
-`run_hub_service_demo.py` runs the Hub as a lab service: a device, a monitor, and an operator connect over mutual TLS, each with its own certificate. The service still loses its state when it stops (N1 in the [status tracker](docs/status.md#partially-done)).
+`run_hub_service_demo.py` runs the Hub as a lab service: a device, a monitor, and an operator connect over mutual TLS, each with its own certificate. Only one instance can run at a time (N1 in the [status tracker](docs/status.md#partially-done)).
 
 **Which languages?** The decisions are written in Python, where clarity matters more than speed. The on-device socket filter runs inside the Linux kernel, so it is written in [C as an eBPF program](bpf/ps_domain_filter.bpf.c). Nothing here needs C++.
 
@@ -167,6 +167,7 @@ The [status tracker](docs/status.md) lists every item with an ID, so progress ca
 | [Partially done](docs/status.md#partially-done) | What works and what is still missing |
 | [Not done](docs/status.md#not-done) | Designed parts that have no code |
 | [Needs more design information](docs/status.md#needs-more-design-information) | Open questions, and who can answer them |
+| [Needs investigation](docs/status.md#needs-investigation) | Technical questions that a test or a study can answer |
 | [Limitations](docs/status.md#limitations) | Limits that apply to the current work |
 
 ## Security
@@ -219,7 +220,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       └── security-reviewer.md                                # AI reviewer for security flaws
 ├── .github/
 │   ├── workflows/
-│   │   ├── ci.yml                                              # Tests, clearance demo, and delivery build
+│   │   ├── ci.yml                                              # Tests, repository checks, eBPF filter, and delivery build
 │   │   └── codeql.yml                                          # Code scanning
 │   └── dependabot.yml                                          # Weekly dependency updates
 ├── bpf/
@@ -276,6 +277,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   ├── network_analysis.py                             # Cross-NF analysis
 │       │   ├── ota_simulation.py                               # OTA report assessment
 │       │   ├── placement.py                                    # Inference placement policy
+│       │   ├── registry.py                                     # Finds agents by granted capability
 │       │   ├── repository.py                                   # Repository verification agents
 │       │   ├── revocations.py                                  # Revoked grants, in memory or shared
 │       │   └── translator.py                                   # Read-only telemetry requests
@@ -286,20 +288,22 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   ├── core_gateway.py                                 # Core ingress gateway
 │       │   ├── device_agent.py                                 # Edge clearance agent
 │       │   └── post_quantum.py                                 # ML-DSA-65 signatures
-│       ├── hub/                                                # Lab version of the Hub's decisions
+│       ├── hub/                                                # Lab version of the Hub and its service
 │       │   ├── __init__.py
 │       │   ├── attestation.py                                  # Signed attestation results
 │       │   ├── audit.py                                        # Tamper-evident audit log
 │       │   ├── on_device.py                                    # On-device agents and the PS domain
 │       │   ├── policy.py                                       # Access policy
 │       │   ├── quarantine.py                                   # Quarantine flow
-│       │   └── service.py                                      # Hub service and client over mutual TLS
+│       │   ├── service.py                                      # Hub service and client over mutual TLS
+│       │   └── socket_filter.py                                # Controls the eBPF filter
 │       ├── ml/                                                 # Detectors, training, and the packaged model
 │       │   ├── pretrained/
 │       │   │   └── ota-simulation-anomaly-v2.json              # Validated OTA simulation model
 │       │   ├── __init__.py
 │       │   ├── detector.py                                     # Telemetry baseline detector
 │       │   ├── features.py                                     # Telemetry features
+│       │   ├── monitor.py                                      # Trust and risk scores for the Hub
 │       │   ├── ota_detector.py                                 # OTA anomaly detector
 │       │   ├── ota_train.py                                    # OTA model training CLI
 │       │   ├── score.py                                        # Telemetry scoring CLI
@@ -321,7 +325,8 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       ├── checks.py                                           # Checks for numbers and names
 │       ├── files.py                                            # JSON loading and command errors
 │       ├── keys.py                                             # Shared and public-key seals
-│       └── models.py                                           # Shared data models
+│       ├── models.py                                           # Shared data models
+│       └── storage.py                                          # State that survives a restart
 ├── tests/
 │   ├── __init__.py
 │   ├── test_agents.py                                          # Agents
