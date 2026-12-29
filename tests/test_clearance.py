@@ -19,6 +19,7 @@ try:
     from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
     from security_hub.clearance.behavior import BehavioralBaseline
+    from security_hub.clearance.certificates import LabCertificateAuthority
     from security_hub.clearance.device_agent import RANSecurityAIAgent
     from security_hub.clearance.core_gateway import FiveGCoreAIDomainGateway
 except ModuleNotFoundError as error:
@@ -45,10 +46,10 @@ def normal(rng: random.Random) -> dict[str, float]:
     }
 
 
-# TODO: P1 - Test a hardware-held key and an expired device certificate.
-# TODO: P2 - Test a trust score that a separate monitor measured.
+# TODO: P1 - Test a key held in device hardware.
+# TODO: P2 - Test a trust score from a real network monitor.
 # TODO: N11 - Test admission through the 6G AI gateway.
-# TODO: N13 - Test a post-quantum device signature.
+# TODO: N13 - Test certificates, grants, and TLS with post-quantum algorithms.
 class ClearanceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.rng = random.Random(7)
@@ -83,6 +84,53 @@ class ClearanceTests(unittest.TestCase):
         data = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
         signature = self.agent._private_key.sign(data, ec.ECDSA(hashes.SHA256()))
         return {"payload": payload, "signature_hex": signature.hex()}
+
+    def test_a_certificate_enrolls_a_device_until_it_expires(self) -> None:
+        self.train()
+        authority = LabCertificateAuthority()
+        certificate = authority.issue("gNB-test", "device", self.agent.public_key_pem)
+        gateway = FiveGCoreAIDomainGateway()
+        trusted, slices = authority.certificate_pem, ["eMBB-AI-01"]
+        with self.assertRaisesRegex(ValueError, "another issuer"):
+            gateway.register_device_certificate(
+                certificate, LabCertificateAuthority().certificate_pem, slices
+            )
+        gateway.register_device_certificate(certificate, trusted, slices)
+        self.assertTrue(gateway.verify_and_grant_clearance(self.token(), 1.0)[0])
+        gateway.certificate_expiry["gNB-test"] = datetime.now(timezone.utc)
+        granted, message = gateway.verify_and_grant_clearance(self.token(), 1.0)
+        self.assertFalse(granted)
+        self.assertIn("expired", message)
+        # A device that is registered again by key is not bound to the old expiry
+        gateway.revoke_device("gNB-test")
+        self.assertEqual(gateway.certificate_expiry, {})
+
+    def test_both_signatures_are_required_after_enrollment(self) -> None:
+        try:
+            self.agent = RANSecurityAIAgent("gNB-test", use_post_quantum=True)
+            other = RANSecurityAIAgent("other", use_post_quantum=True)
+        except ValueError as error:
+            self.skipTest(str(error))
+        self.train()
+        with self.assertRaises(ValueError):
+            self.gateway.register_device_public_key(
+                "x", self.agent.public_key_pem, ["eMBB-AI-01"], b"short"
+            )
+        self.gateway.revoke_device("gNB-test")
+        self.gateway.register_device_public_key(
+            "gNB-test", self.agent.public_key_pem, ["eMBB-AI-01"],
+            self.agent.post_quantum_public_key,
+        )
+        name = "post_quantum_signature_hex"
+        token = self.token()
+        for wrong in (None, "", "zz", 5, "00" * 3309):
+            with self.subTest(wrong=wrong):
+                self.assertIn("Post-quantum", self.verify({**token, name: wrong})[1])
+        stripped = {key: value for key, value in token.items() if key != name}
+        self.assertIn("Post-quantum", self.verify(stripped)[1])
+        self.agent._post_quantum_key = other._post_quantum_key
+        self.assertIn("Post-quantum", self.verify(self.token())[1])
+        self.assertTrue(self.verify(token)[0])
 
     def test_untrained_agent_fails_closed(self) -> None:
         self.assertFalse(self.agent.generate_signed_clearance_token(ATTACK)[0])

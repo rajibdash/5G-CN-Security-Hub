@@ -6,7 +6,7 @@ This package is a runnable, defensive reference implementation of the AI-infusio
 
 - Agents produce anomaly assessments, placement decisions, and plans for operator review. `AgentPlan.executable` is always false; no module connects to a live 5G Core or applies a network change.
 - The translator accepts only registered read-only telemetry query shapes. Integrations must enforce authorization again at the resource-owning gateway/NF.
-- Governance consumes an already verified identity assertion. It does not implement credential signature, revocation, key custody, or workload attestation; supply those through a trusted identity adapter.
+- Governance consumes an already verified identity assertion. It does not check credentials itself. `GrantAuthority` signs, checks, and revokes lab grants; for key custody and workload identity, supply those through a trusted identity adapter.
 - Do not use this package to process subscriber secrets, authentication vectors, private keys, raw prompts, or unrestricted subscriber identifiers.
 - The included telemetry is synthetic. Train against authorized, representative, labeled-as-benign baseline windows, validate false-positive/negative behavior, and use operator-approved thresholds before operational evaluation.
 
@@ -67,7 +67,26 @@ Run `python examples/run_hub_demo.py`. It needs no extra packages and shows how 
 4. The gateway in front of the PS domain checks the device state and the grant again, because a compromised device could skip its own checks.
 5. When the device loses trust, its agents lose access at the next connection attempt.
 
-This models the decisions only. It opens no sockets, and it does not cut connections that already exist. On a real device the bootstrap agent would need an eBPF filter, which is not built yet (N6 in the [status tracker](../status.md#partially-done)).
+This demo models the decisions only and opens no sockets. The kernel side is a separate [eBPF filter](../../bpf/ps_domain_filter.bpf.c), which blocks agents until the device is cleared and stops connections that are already open. The bootstrap agent does not control it yet (N6 in the [status tracker](../status.md#partially-done)).
+
+To test the filter, use a Linux computer with cgroup v2, `clang`, `bpftool`, and the `libbpf` headers. The test needs root and removes everything it adds:
+
+```sh
+sudo python3 bpf/test_filter.py
+```
+
+## Hub service demo
+
+With the `clearance` extra installed, run `python examples/run_hub_service_demo.py`. It starts the Hub on your computer and uses mutual TLS, so each client proves its name and role with a certificate:
+
+| Role | May do |
+| --- | --- |
+| `device` | Ask for admission, send evidence, and request a connection, for itself only |
+| `monitor` | Report the trust and risk scores of a device |
+| `operator` | Release a blocked device back to quarantine |
+| `simulation` | Send simulation events |
+
+The Hub reads its limits from [`access_policy.json`](../../examples/access_policy.json). It checks signed attestation results and Ed25519 grants with public keys, so it cannot create either. If the audit log cannot be written, it refuses every request that needs a decision.
 
 ## Repository verification agents
 
@@ -82,7 +101,7 @@ Six read-only agents inspect the repository, print a JSON report, and exit with 
 | Agent | What it checks |
 | --- | --- |
 | `secret-scan` | Private keys and access tokens in tracked files |
-| `code-safety` | Code that runs input as code, uses a shell, or reaches a network |
+| `code-safety` | Code that runs input as code, uses a shell, or reaches a network outside the Hub service |
 | `purpose` | Agent output stays advisory, unverified devices are denied, and each protection mode behaves as documented |
 | `model-integrity` | The packaged model loads and gives the right result on new simulator runs |
 | `supply-chain` | Workflow permissions, pinned actions, container user, and runtime dependencies |
@@ -111,6 +130,8 @@ This map covers the current components. The [status tracker](../status.md) lists
 | `BootstrapAgent` | Keep other on-device agents locked until the device is cleared. |
 | `PsDomainGateway` | Decide again, on the network side, whether an on-device agent may reach the PS domain. |
 | `AccessPolicy`, `QuarantineController` | Decide whether a device is allowed, held, or refused, and track its state. |
+| `AttestationPolicy` | Verify that a signed attestation result is for this device, request, and software. |
+| `HubService` | Run these decisions as a lab service over mutual TLS. |
 | `AuditLog` | Record decisions so that later changes can be detected. |
 | `CapabilityTranslatorAgent` | Map approved read-only monitoring capabilities to fixed request schemas. |
 | `RobustBaselineDetector` | Train, persist, load, and score the ML baseline without unsafe pickle loading. |

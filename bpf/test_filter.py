@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+
+"""
+Author: Rajib Dash
+Description: Load the socket filter into a Linux kernel and test it. Needs root.
+"""
+
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+SOURCE = Path(__file__).with_name("ps_domain_filter.bpf.c")
+PINS = Path("/sys/fs/bpf/security_hub_test")
+CGROUP = Path("/sys/fs/cgroup/security_hub_test")
+HOOKS = {
+    "agent_connect4": "connect4",
+    "agent_connect6": "connect6",
+    "agent_egress": "egress",
+    "agent_ingress": "ingress",
+}
+# An agent that waits until it is in its cgroup, then follows commands
+AGENT = """
+import socket, sys
+link = None
+for line in sys.stdin:
+    command, family, port = line.split()
+    try:
+        if command == "connect":
+            link = socket.socket(getattr(socket, family))
+            link.settimeout(2)
+            link.connect(("::1" if family == "AF_INET6" else "127.0.0.1", int(port)))
+        elif command == "udp":
+            target = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            target.sendto(b"x", ("127.0.0.1", int(port)))
+        else:
+            link.sendall(b"x")
+            assert link.recv(1) == b"x"
+        print("ok", flush=True)
+    except OSError as error:
+        print(type(error).__name__, flush=True)
+"""
+
+
+def run(*command: object) -> None:
+    subprocess.run([str(part) for part in command], check=True)
+
+
+class Agent:
+    def __init__(self, cgroup: Path) -> None:
+        cgroup.mkdir()
+        self.cgroup = cgroup
+        self.process = subprocess.Popen(
+            [sys.executable, "-c", AGENT],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        )
+        (cgroup / "cgroup.procs").write_text(str(self.process.pid))
+
+    def ask(self, command: str, port: int = 0, family: str = "AF_INET") -> str:
+        self.process.stdin.write(f"{command} {family} {port}\n")
+        self.process.stdin.flush()
+        return self.process.stdout.readline().strip()
+
+    def approve(self) -> None:
+        key = self.cgroup.stat().st_ino.to_bytes(8, sys.byteorder)
+        update("approved_agents", key)
+
+
+def update(name: str, key: bytes, value: int = 1) -> None:
+    run(
+        "bpftool", "map", "update", "pinned", PINS / "maps" / name,
+        "key", "hex", *(f"{byte:02x}" for byte in key),
+        "value", "hex", *(f"{byte:02x}" for byte in value.to_bytes(4, sys.byteorder)),
+    )
+
+
+def set_cleared(value: int) -> None:
+    update("device_cleared", bytes(4), value)
+
+
+def echo_server(family: socket.AddressFamily, address: str) -> int:
+    server = socket.create_server((address, 0), family=family)
+
+    def answer(link: socket.socket) -> None:
+        while data := link.recv(16):
+            link.sendall(data)
+
+    def accept() -> None:
+        while True:
+            threading.Thread(target=answer, args=server.accept()[:1], daemon=True).start()
+
+    threading.Thread(target=accept, daemon=True).start()
+    return server.getsockname()[1]
+
+
+def expect(label: str, actual: str, wanted: str) -> None:
+    print(f"{'ok  ' if actual == wanted else 'FAIL'} {label}: {actual}", flush=True)
+    if actual != wanted:
+        raise SystemExit(1)
+
+
+def check() -> None:
+    port = echo_server(socket.AF_INET, "127.0.0.1")
+    port6 = echo_server(socket.AF_INET6, "::1")
+    approved, unknown = Agent(CGROUP / "telemetry"), Agent(CGROUP / "miner")
+    refused = "PermissionError"
+
+    expect("nothing is set up yet", approved.ask("connect", port), refused)
+    approved.approve()
+    expect("approved agent, device not cleared", approved.ask("connect", port), refused)
+    expect("the same over IPv6", approved.ask("connect", port6, "AF_INET6"), refused)
+    expect("the same over UDP", approved.ask("udp", port), refused)
+    set_cleared(1)
+    expect("unknown agent, device cleared", unknown.ask("connect", port), refused)
+    expect("unknown agent over UDP", unknown.ask("udp", port), refused)
+    expect("approved agent over IPv6", approved.ask("connect", port6, "AF_INET6"), "ok")
+    expect("approved agent over UDP", approved.ask("udp", port), "ok")
+    expect("approved agent, device cleared", approved.ask("connect", port), "ok")
+    expect("data on the open connection", approved.ask("send"), "ok")
+    set_cleared(0)
+    expect("open connection after clearance is lost", approved.ask("send"), "TimeoutError")
+    expect("new connection after that", approved.ask("connect", port), refused)
+    child = Agent(approved.cgroup / "child")
+    set_cleared(1)
+    expect("a new cgroup below an approved agent", child.ask("connect", port), refused)
+    for agent in (child, approved, unknown):
+        agent.process.kill()
+        agent.process.wait()
+        agent.cgroup.rmdir()
+
+
+def main() -> None:
+    machine = subprocess.run(
+        ["uname", "-m"], check=True, capture_output=True, text=True
+    ).stdout.strip()
+    with tempfile.TemporaryDirectory() as directory:
+        program = Path(directory) / "filter.o"
+        run(
+            "clang", "-O2", "-g", "-Wall", "-Werror", "-target", "bpf",
+            f"-I/usr/include/{machine}-linux-gnu", "-c", SOURCE, "-o", program,
+        )
+        CGROUP.mkdir()
+        try:
+            PINS.mkdir()
+            run(
+                "bpftool", "prog", "loadall", program, PINS / "programs",
+                "pinmaps", PINS / "maps",
+            )
+            for name, hook in HOOKS.items():
+                run(
+                    "bpftool", "cgroup", "attach", CGROUP, hook,
+                    "pinned", PINS / "programs" / name,
+                )
+            check()
+        finally:
+            # Removing the pins and the cgroup also unloads the programs
+            shutil.rmtree(PINS, ignore_errors=True)
+            for path in sorted(CGROUP.glob("**/"), reverse=True):
+                for pid in (path / "cgroup.procs").read_text().split():
+                    subprocess.run(["kill", "-9", pid], check=False)
+            subprocess.run(["sleep", "0.5"], check=True)
+            for path in sorted(CGROUP.glob("**/"), reverse=True):
+                path.rmdir()
+
+
+if __name__ == "__main__":
+    main()

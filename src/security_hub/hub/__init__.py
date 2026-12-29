@@ -5,9 +5,10 @@ Author: Rajib Dash
 Description: Lab versions of the Hub's policy engine, audit log, quarantine, and PS access.
 """
 
-# TODO: N1 - Join clearance and hub into one running service with redundancy.
+# The service is not imported here, so that nothing else pulls in network code.
 # TODO: N4 - Add adapters for AMF, SMF, PCF, NRF, and NEF once Q1 is answered.
-from .audit import AuditLog, verify_audit_log
+from .attestation import AttestationError, AttestationPolicy, AttestationService
+from .audit import AuditLog, export_siem, verify_audit_log
 from .on_device import BootstrapAgent, PsDomainGateway, agent_subject
 from .policy import AccessContext, AccessDecision, AccessOutcome, AccessPolicy
 from .quarantine import DeviceState, QuarantineController
@@ -17,11 +18,15 @@ __all__ = [
     "AccessDecision",
     "AccessOutcome",
     "AccessPolicy",
+    "AttestationError",
+    "AttestationPolicy",
+    "AttestationService",
     "AuditLog",
     "BootstrapAgent",
     "DeviceState",
     "PsDomainGateway",
     "QuarantineController",
     "agent_subject",
+    "export_siem",
     "verify_audit_log",
 ]

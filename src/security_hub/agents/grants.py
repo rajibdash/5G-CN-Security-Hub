@@ -7,8 +7,6 @@ Description: Short-lived, narrowing, revocable agent grants for lab use.
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import secrets
 import threading
@@ -16,50 +14,53 @@ import time
 from collections.abc import Callable, Iterable
 
 from security_hub.checks import is_name, is_number, require_name
+from security_hub.keys import Key, SharedKey
 from security_hub.models import Principal
+
+from .revocations import MemoryRevocations, SharedRevocations
 
 _CLAIMS = {
     "id", "issuer", "subject", "audience", "capabilities", "targets",
     "issued_at", "expires_at", "ancestors",
 }
 MAXIMUM_DEPTH = 5
+_PURPOSE = "security-hub-grant-v1"
 
 
 class GrantError(ValueError):
     """The grant is malformed, forged, expired, revoked, or not for this service."""
 
 
-# TODO: N7 - Sign with asymmetric keys from a managed issuer (Q7).
-# TODO: N8 - Share revocations between processes, and add agent discovery and
-# sessions across protocols (Q7).
+# TODO: N7 - Take the keys from a managed issuer, and rotate them (Q7).
+# TODO: N8 - Add agent discovery, sessions across protocols, and revocations that
+# reach other hosts (Q7).
 class GrantAuthority:
-    """Issue and verify grants with one shared key.
+    """Issue and verify grants.
 
-    Anyone who can verify can also issue, because the key is symmetric. A real
-    deployment needs asymmetric keys, managed identities, and shared revocation.
+    With a ``PrivateKey`` at the issuer and a ``PublicKey`` at each service, a
+    service can verify a grant but not create one. With shared key bytes, anyone
+    who can verify can also issue.
     """
 
     def __init__(
         self,
         issuer: str,
-        key: bytes,
+        key: bytes | Key,
         *,
         maximum_lifetime_s: int = 300,
         clock: Callable[[], float] = time.time,
+        revocations: MemoryRevocations | SharedRevocations | None = None,
     ) -> None:
         require_name(issuer, "issuer")
-        if not isinstance(key, bytes) or len(key) < 32:
-            raise ValueError("the grant key must contain at least 32 bytes")
         if maximum_lifetime_s <= 0:
             raise ValueError("maximum_lifetime_s must be positive")
         self._issuer = issuer
-        self._key = key
+        self._key = SharedKey(key) if isinstance(key, bytes) else key
         self._maximum_lifetime_s = maximum_lifetime_s
         self._clock = clock
         self._latest = 0.0
         self._clock_lock = threading.Lock()
-        self._revoked: dict[str, float] = {}
-        self._lock = threading.Lock()
+        self._revocations = revocations or MemoryRevocations()
 
     def _now(self) -> float:
         """The time, which never runs backwards.
@@ -133,11 +134,7 @@ class GrantAuthority:
     def revoke(self, grant: str) -> None:
         """Revoke a grant and everything delegated from it."""
         claims = self._authentic(grant)
-        now = self._now()
-        # An expired grant is refused anyway, so its entry is no longer needed
-        with self._lock:
-            current = {k: end for k, end in self._revoked.items() if end > now}
-            self._revoked = {**current, claims["id"]: claims["expires_at"]}
+        self._revocations.add(claims["id"], claims["expires_at"], self._now())
 
     def _claims(self, grant: str, audience: str) -> dict:
         claims = self._authentic(grant)
@@ -147,14 +144,14 @@ class GrantAuthority:
             raise GrantError("the grant is for another service")
         if not claims["issued_at"] <= self._now() < claims["expires_at"]:
             raise GrantError("the grant is not valid at this time")
-        if self._revoked.keys() & {claims["id"], *claims["ancestors"]}:
+        if self._revocations.contains_any({claims["id"], *claims["ancestors"]}):
             raise GrantError("the grant is revoked")
         return claims
 
     def _authentic(self, grant: str) -> dict:
         try:
-            body, mac = grant.rsplit(".", 1)
-            valid = hmac.compare_digest(mac.encode(), self._mac(body).encode())
+            body, seal = grant.rsplit(".", 1)
+            valid = self._key.check(_PURPOSE, body, seal)
             claims = json.loads(bytes.fromhex(body)) if valid else None
         except (AttributeError, ValueError):
             claims = None
@@ -185,12 +182,7 @@ class GrantAuthority:
             "ancestors": ancestors,
         }
         body = json.dumps(claims, sort_keys=True, separators=(",", ":")).encode().hex()
-        return f"{body}.{self._mac(body)}"
-
-    def _mac(self, body: str) -> str:
-        return hmac.new(
-            self._key, b"security-hub-grant-v1" + body.encode(), hashlib.sha256
-        ).hexdigest()
+        return f"{body}.{self._key.seal(_PURPOSE, body)}"
 
 
 def _texts(values: Iterable[str]) -> list[str]:

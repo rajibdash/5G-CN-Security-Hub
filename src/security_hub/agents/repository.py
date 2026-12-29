@@ -95,6 +95,9 @@ class CodeSafetyAgent:
         "smtplib", "socket", "socketserver", "telnetlib", "urllib", "urllib3",
     }
 
+    # The one deliberate exception. It needs client certificates and stays local by default.
+    _NETWORK_MODULE = "src/security_hub/hub/service.py"
+
     def inspect(self, repository: Repository) -> Iterator[Finding]:
         for name in repository.matching(r"\.py$"):
             try:
@@ -130,9 +133,9 @@ class CodeSafetyAgent:
                 imported = set()
         for module in sorted(imported & self._UNSAFE_IMPORTS):
             yield f"imports {module}, which can run code from a data file"
-        if name.startswith("src/"):
+        if name.startswith("src/") and name != self._NETWORK_MODULE:
             for module in sorted(imported & self._NETWORK_IMPORTS):
-                yield f"imports {module}, but the package must stay off the network"
+                yield f"imports {module}, but only the Hub service may use the network"
 
 
 class PurposeAgent:
@@ -239,7 +242,7 @@ class DocumentationAgent:
 
     name = "documentation"
     _LINK = re.compile(r"\]\(([^()\s]+)\)|(?:href|src)=\"([^\"]+)\"")
-    _CODE = r"\.(py|sh|yml|yaml)$|(^|/)Dockerfile$|^pyproject\.toml$"
+    _CODE = r"\.(py|c|sh|yml|yaml)$|(^|/)Dockerfile$|^pyproject\.toml$"
 
     def inspect(self, repository: Repository) -> Iterator[Finding]:
         for name in repository.matching(self._CODE):
