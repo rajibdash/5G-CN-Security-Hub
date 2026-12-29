@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+
+"""
+Author: Rajib Dash
+Description: Tests for the access policy, quarantine, audit log, and PS access.
+"""
+
+import hashlib
+import math
+import tempfile
+import threading
+from dataclasses import replace
+from pathlib import Path
+from unittest import TestCase
+
+from security_hub.agents import GovernanceAgent, GrantAuthority
+from security_hub.hub import (
+    AccessContext,
+    AccessPolicy,
+    AuditLog,
+    BootstrapAgent,
+    DeviceState,
+    PsDomainGateway,
+    QuarantineController,
+    agent_subject,
+    verify_audit_log,
+)
+
+KEY = b"k" * 32
+GOOD = AccessContext("d", "ps", frozenset({"ps"}), True, True, 0.95, 0.1, 1.0)
+RECORD = {
+    "event": "e", "subject": "s", "target": "t",
+    "outcome": "o", "reason": "r", "policy_version": "v",
+}
+
+
+class PolicyTests(TestCase):
+    def test_only_complete_evidence_is_allowed(self) -> None:
+        policy = AccessPolicy()
+        self.assertEqual(policy.evaluate(GOOD).outcome.value, "allow")
+        for change, outcome, reason in (
+            ({"identity_verified": False}, "deny", "identity_not_verified"),
+            ({"identity_verified": "yes"}, "deny", "identity_not_verified"),
+            ({"requested_slice": "other"}, "deny", "slice_not_allowed"),
+            ({"requested_slice": "p", "allowed_slices": "ps"}, "deny", "slice_not_allowed"),
+            ({"requested_slice": "", "allowed_slices": frozenset({""})},
+             "deny", "slice_not_allowed"),
+            ({"trust_score": 0.71}, "deny", "trust_too_low"),
+            ({"trust_score": math.nan}, "deny", "invalid_score"),
+            ({"trust_score": 10**400}, "deny", "invalid_score"),
+            ({"risk_score": None}, "deny", "invalid_score"),
+            ({"attestation_verified": 1}, "quarantine", "attestation_not_verified"),
+            ({"evidence_age_s": 31}, "quarantine", "evidence_not_fresh"),
+            ({"evidence_age_s": -1}, "quarantine", "evidence_not_fresh"),
+            ({"evidence_age_s": math.nan}, "quarantine", "evidence_not_fresh"),
+            ({"risk_score": 0.31}, "quarantine", "risk_too_high"),
+            ({"trust_score": 0.89}, "quarantine", "trust_below_production"),
+        ):
+            with self.subTest(change=change):
+                decision = policy.evaluate(replace(GOOD, **change))
+                self.assertEqual(
+                    (decision.outcome.value, decision.reason), (outcome, reason)
+                )
+        self.assertEqual(
+            policy.evaluate(replace(GOOD, trust_score=0.90)).outcome.value, "allow"
+        )
+
+    def test_unusable_settings_are_refused(self) -> None:
+        for settings in (
+            {"production_trust": math.nan}, {"deny_below_trust": 0},
+            {"deny_below_trust": 0.95}, {"maximum_risk": "x"},
+            {"deny_below_trust": True, "production_trust": True},
+            {"maximum_evidence_age_s": math.inf}, {"version": " "},
+        ):
+            with self.subTest(settings=settings), self.assertRaises(ValueError):
+                AccessPolicy(**settings)
+
+
+class HubTestCase(TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "audit.jsonl"
+        self.now = 0.0
+        self.audit = AuditLog(self.path, KEY)
+        self.hub = QuarantineController(
+            AccessPolicy(), self.audit, clock=lambda: self.now
+        )
+
+    def clear(self, device_id: str = "d") -> None:
+        nonce = self.hub.admit(device_id)
+        self.hub.submit_evidence(device_id, nonce, replace(GOOD, device_id=device_id))
+
+
+class QuarantineTests(HubTestCase):
+    def test_a_device_leaves_quarantine_only_with_good_evidence(self) -> None:
+        nonce = self.hub.admit("d")
+        self.assertIs(self.hub.state("d"), DeviceState.QUARANTINED)
+        self.hub.submit_evidence("d", nonce, replace(GOOD, attestation_verified=False))
+        self.assertIs(self.hub.state("d"), DeviceState.QUARANTINED)
+        # The first nonce is spent, even with good evidence
+        self.assertEqual(
+            self.hub.submit_evidence("d", nonce, GOOD).reason, "nonce_not_valid"
+        )
+        self.hub.submit_evidence("d", self.hub.next_nonce("d"), GOOD)
+        self.assertIs(self.hub.state("d"), DeviceState.PRODUCTION)
+        self.assertEqual(verify_audit_log(self.path, KEY)[0], 4)
+
+    def test_failures_and_time_block_until_an_operator_releases(self) -> None:
+        self.hub.admit("d")
+        for nonce in ("x", None, ""):
+            self.hub.submit_evidence("d", nonce, GOOD)
+        self.assertIs(self.hub.state("d"), DeviceState.BLOCKED)
+        self.assertEqual(self.hub.submit_evidence("d", "x", GOOD).reason, "device_blocked")
+        with self.assertRaisesRegex(ValueError, "operator"):
+            self.hub.release("d", " ")
+        nonce = self.hub.release("d", "alice")
+        self.assertIs(self.hub.state("d"), DeviceState.QUARANTINED)
+        self.now = 300.1
+        self.assertEqual(
+            self.hub.submit_evidence("d", nonce, GOOD).reason, "quarantine_time_exceeded"
+        )
+        self.assertIs(self.hub.state("d"), DeviceState.BLOCKED)
+
+    def test_production_access_is_withdrawn_when_evidence_worsens(self) -> None:
+        for name, change, state in (
+            ("a", {"evidence_age_s": 99}, DeviceState.QUARANTINED),
+            ("b", {"trust_score": 0.1}, DeviceState.BLOCKED),
+            ("c", {}, DeviceState.PRODUCTION),
+        ):
+            with self.subTest(change=change):
+                self.clear(name)
+                self.hub.recheck(replace(GOOD, device_id=name, **change))
+                self.assertIs(self.hub.state(name), state)
+
+    def test_no_access_is_granted_when_the_audit_log_fails(self) -> None:
+        self.clear("inside")
+        nonce = self.hub.admit("d")
+        self.path.write_text("damaged", encoding="utf-8")
+        with self.assertRaises(OSError):
+            self.hub.submit_evidence("d", nonce, GOOD)
+        self.assertIs(self.hub.state("d"), DeviceState.QUARANTINED)
+        with self.assertRaises(OSError):
+            self.hub.recheck(replace(GOOD, device_id="inside", trust_score=0.1))
+        self.assertIs(self.hub.state("inside"), DeviceState.BLOCKED)
+
+    def test_wrong_devices_are_refused(self) -> None:
+        nonce = self.hub.admit("d")
+        with self.assertRaisesRegex(ValueError, "already known"):
+            self.hub.admit("d")
+        with self.assertRaisesRegex(ValueError, "another device"):
+            self.hub.submit_evidence("d", nonce, replace(GOOD, device_id="e"))
+        for call in (self.hub.state, self.hub.next_nonce):
+            with self.assertRaisesRegex(ValueError, "unknown device"):
+                call("nobody")
+
+
+class AuditTests(HubTestCase):
+    def test_changes_are_detected(self) -> None:
+        for number in range(3):
+            self.audit.append(**{**RECORD, "subject": f"line\n{number}\u2028"})
+        text = self.path.read_text(encoding="utf-8")
+        lines = text.splitlines(keepends=True)
+        for damaged in (
+            text.replace('"o"', '"x"', 1), "".join(lines[1:]), lines[0] + lines[2],
+            "".join(reversed(lines)), text[:-20], text + "{}\n", "[" * 100_000,
+        ):
+            self.path.write_text(damaged, encoding="utf-8")
+            with self.subTest(damaged=damaged[:30]):
+                with self.assertRaisesRegex(ValueError, "fails verification"):
+                    AuditLog(self.path, KEY)
+        self.path.write_text(text, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "line 1"):
+            verify_audit_log(self.path, b"z" * 32)
+
+    def test_it_continues_after_a_restart_with_one_writer_only(self) -> None:
+        self.audit.append(**RECORD)
+        restarted = AuditLog(self.path, KEY)
+        restarted.append(**RECORD)
+        self.assertEqual(verify_audit_log(self.path, KEY), (2, restarted.head))
+        with self.assertRaisesRegex(OSError, "changed by something else"):
+            self.audit.append(**RECORD)
+
+    def test_parallel_threads_keep_the_chain_valid(self) -> None:
+        threads = [
+            threading.Thread(
+                target=lambda: [self.audit.append(**RECORD) for _ in range(50)]
+            )
+            for _ in range(8)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(verify_audit_log(self.path, KEY)[0], 400)
+
+    def test_only_the_listed_fields_are_stored(self) -> None:
+        for fields in ({**RECORD, "imsi": "1"}, {"event": "e"}, {**RECORD, "event": 1}):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                self.audit.append(**fields)
+        with self.assertRaisesRegex(ValueError, "16 bytes"):
+            AuditLog(self.path, b"short")
+
+
+class PsDomainTests(HubTestCase):
+    CODE = b"agent v1"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.grants = GrantAuthority("lab", KEY, clock=lambda: self.now)
+        self.gateway = PsDomainGateway(
+            self.hub, self.grants,
+            GovernanceAgent({"lab"}, {"ps_domain.connect"}), self.audit,
+        )
+        self.bootstrap = BootstrapAgent(
+            "d", {"telemetry": hashlib.sha256(self.CODE).hexdigest()}, self.gateway
+        )
+
+    def grant(self, agent: str = "telemetry", device: str = "d", **changes) -> str:
+        return self.grants.issue(**{
+            "subject": agent_subject(device, agent),
+            "audience": "ps-domain-gateway",
+            "capabilities": ["ps_domain.connect"],
+            "targets": ["enterprise-ps"],
+            **changes,
+        })
+
+    def reason(self, grant: str, agent: str = "telemetry", code: bytes = CODE,
+               network: str = "enterprise-ps") -> str:
+        return self.bootstrap.connect(agent, code, grant, network).reason
+
+    def test_agents_are_locked_until_the_device_is_cleared(self) -> None:
+        grant = self.grant()
+        self.assertEqual(self.reason(grant), "sockets_locked")
+        self.clear()
+        self.assertEqual(self.reason(grant), "policy_allow")
+        self.hub.recheck(replace(GOOD, trust_score=0.8))
+        self.assertEqual(self.reason(grant), "sockets_locked")
+
+    def test_each_agent_needs_its_own_valid_grant(self) -> None:
+        self.clear()
+        expired = self.grant(lifetime_s=1)
+        revoked = self.grant()
+        self.grants.revoke(revoked)
+        self.now = 2.0
+        good = self.grant()
+        for expected, arguments in (
+            ("policy_allow", {"grant": good}),
+            ("agent_not_approved", {"grant": good, "agent": "miner"}),
+            ("agent_code_changed", {"grant": good, "code": b"agent v2"}),
+            ("target_outside_principal_scope", {"grant": good, "network": "internet"}),
+            ("grant_belongs_to_another_agent", {"grant": self.grant("other")}),
+            ("grant_belongs_to_another_agent", {"grant": self.grant(device="e")}),
+            ("grant_not_valid", {"grant": expired}),
+            ("grant_not_valid", {"grant": revoked}),
+            ("grant_not_valid", {"grant": self.grant(audience="hub")}),
+            ("grant_not_valid", {"grant": None}),
+            ("capability_not_granted_to_principal",
+             {"grant": self.grant(capabilities=["telemetry.read"])}),
+        ):
+            with self.subTest(expected=expected):
+                self.assertEqual(self.reason(**arguments), expected)
+
+    def test_the_network_decides_even_if_the_device_skips_its_check(self) -> None:
+        self.hub.admit("d")
+        grant = self.grant()
+        for device in ("d", "unknown"):
+            decision = self.gateway.connect(device, "telemetry", grant, "enterprise-ps")
+            self.assertEqual(decision.reason, "device_not_cleared")
+        self.assertEqual(verify_audit_log(self.path, KEY)[0], 3)
+
+    def test_no_connection_without_an_audit_record(self) -> None:
+        self.clear()
+        self.path.write_text("damaged", encoding="utf-8")
+        with self.assertRaises(OSError):
+            self.reason(self.grant())
+
+    def test_ambiguous_names_and_digests_are_refused(self) -> None:
+        for device, agent in (("a/b", "c"), ("a", "b/c"), ("", "c"), ("a", None)):
+            with self.subTest(agent=agent), self.assertRaises(ValueError):
+                agent_subject(device, agent)
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            BootstrapAgent("d", {"telemetry": "abc"}, self.gateway)

@@ -5,6 +5,7 @@
 ### Changed
 
 - The device clearance code is now one package, `security_hub.clearance`. Its optional extra is called `clearance` instead of `legacy`.
+- The simulation model is new. Version 1 was trained on hand-written random numbers and flagged every attacked run. Version 2 learns from simulator runs and tells blocked attacks from successful ones.
 - The simulation model ships inside the Python package, so `security-hub-run-ota` works from any folder.
 - `security-hub-train-ota-baseline` writes to `artifacts/` unless you name another file.
 - `docs/README.md` is now an index. The main design document moved to `docs/design/`.
@@ -14,8 +15,20 @@
 - The source archive includes the examples, so its tests can run. Package metadata now states the license and project links.
 - Packages are built from a clean copy of the tracked files, so local leftovers cannot end up in them.
 
+### Fixed
+
+- A device that left out a metric received full trust.
+- The gateway accepted settings that switched off its trust check, keys of the wrong type, and a second registration that replaced a device's key.
+- Two copies of one token, sent at the same moment, could both pass the replay check.
+- Training on a metric that never changed made any later change an alert.
+- Bad input files and arguments crashed the commands with a traceback. They now print one line and exit with status 2.
+- Reusing a run name replaced the earlier report.
+
 ### Added
 
+- Lab versions of the access policy, quarantine flow, on-device agent access to the PS domain, audit log, and agent grants, with a demo.
+- Six agents that verify the repository, and three AI reviewer definitions.
+- `security-hub-score-telemetry`, the `cipher_app_auth` protection mode, records of failed and cancelled runs, and measured [results](docs/results.md).
 - A [security policy](SECURITY.md), weekly dependency updates, and CodeQL code scanning.
 - Tests that check documentation links, indexes, and reference file names.
 
@@ -38,7 +51,7 @@
 | --- | --- |
 | `docs/README.md` | `docs/design/security-hub-design.md` |
 | `examples/run_simulation.py` | `examples/run_clearance_demo.py` |
-| `models/ota-simulation-anomaly-v1.json` | `src/security_hub/ml/pretrained/ota-simulation-anomaly-v1.json` |
+| `models/ota-simulation-anomaly-v1.json` | `src/security_hub/ml/pretrained/ota-simulation-anomaly-v2.json` |
 | `src/security_hub/agents/behavior.py` | `src/security_hub/clearance/behavior.py` |
 | `src/security_hub/agents/device_agent.py` | `src/security_hub/clearance/device_agent.py` |
 | `src/security_hub/gateway/core_gateway.py` | `src/security_hub/clearance/core_gateway.py` |

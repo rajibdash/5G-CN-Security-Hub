@@ -32,14 +32,14 @@ from security_hub.models import (
 def baseline_rows() -> list[dict[str, float]]:
     return [
         {
-            "request_rate_per_s": 100 + offset,
+            "request_rate_per_s": 100 + offset % 5,
             "error_rate": 0.01,
-            "latency_ms": 30 + offset,
+            "latency_ms": 30 + offset % 5,
             "auth_failures_per_min": 0,
             "resource_utilization": 0.4,
             "unique_peers_per_min": 8,
         }
-        for offset in range(5)
+        for offset in range(20)
     ]
 
 
@@ -181,4 +181,4 @@ class AgentTests(TestCase):
     def test_feature_set_remains_fixed_and_complete(self) -> None:
         self.assertEqual(len(FEATURE_NAMES), 6)
         with self.assertRaisesRegex(ValueError, "missing required metrics"):
-            RobustBaselineDetector.fit([{"latency_ms": 10}, {"latency_ms": 11}])
+            RobustBaselineDetector.fit([{"latency_ms": 10}, {"latency_ms": 11}] * 20)

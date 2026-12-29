@@ -27,7 +27,7 @@ def row(offset: float) -> dict[str, float]:
 
 class MlTests(unittest.TestCase):
     def test_model_round_trip_and_spike_detection(self) -> None:
-        model = RobustBaselineDetector.fit([row(0), row(1), row(2), row(3), row(4)])
+        model = RobustBaselineDetector.fit([row(index % 5) for index in range(20)])
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "model.json"
             model.save(path)
@@ -37,7 +37,7 @@ class MlTests(unittest.TestCase):
         self.assertTrue(
             loaded.score({**row(2), "auth_failures_per_min": 100}).anomaly
         )
-        self.assertEqual(loaded.training_rows, 5)
+        self.assertEqual(loaded.training_rows, 20)
 
     def test_loader_reports_invalid_line_number(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

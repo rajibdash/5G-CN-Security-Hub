@@ -8,6 +8,7 @@ New here? Start with the [poster](poster.md), then check the [status tracker](st
 | --- | --- |
 | [Poster](poster.md) | See the problem, architecture, flows, and results in one place |
 | [Status tracker](status.md) | See what is done, partly done, missing, or waiting for a decision |
+| [Simulation results](results.md) | See the measured numbers and how to reproduce them |
 | [Conclusion](conclusion.md) | Get the main conclusions and next steps |
 | [Reference synthesis](reference-synthesis.md) | See what the source material means for the Hub |
 | [PDF edition](security-hub-framework-design-for-5g-core-networks.pdf) | Read or print the documents as one file |

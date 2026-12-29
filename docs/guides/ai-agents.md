@@ -14,14 +14,15 @@ This package is a runnable, defensive reference implementation of the AI-infusio
 
 ```text
 src/security_hub/
-  agents/       governance, intent planning, placement, local inference, analysis, translation,
-                simulation report assessment
+  agents/       governance, grants, intent planning, placement, local inference, analysis,
+                translation, simulation report assessment, repository verification
   clearance/    device agent, behavioral baseline, and core gateway (clearance extra)
-  ml/           fixed telemetry features, robust baseline detectors, training CLIs,
-                and the pretrained simulation model
+  hub/          access policy, quarantine, on-device agent access, audit log
+  ml/           fixed telemetry features, robust baseline detectors, training and
+                scoring CLIs, and the pretrained simulation model
   simulation/   isolated OTA packet-model simulation and its CLI
 tests/          unit and safety-boundary tests
-examples/       synthetic inputs and the device clearance demo
+examples/       synthetic inputs, the Hub demo, and the device clearance demo
 ```
 
 ## Train and use a baseline
@@ -32,16 +33,19 @@ Requires Python 3.10 or later. The baseline and OTA tools require no runtime thi
 python -m venv .venv
 . .venv/bin/activate
 python -m pip install -e .
-python -m security_hub.ml.train examples/normal_telemetry.jsonl /tmp/security-hub-model.json
+security-hub-train-baseline examples/normal_telemetry.jsonl baseline-model.json
+security-hub-score-telemetry baseline-model.json examples/mixed_telemetry.jsonl
 ```
 
-Training JSONL contains one object per event, with all six finite, non-negative metrics:
+The second command prints one result per event. `mixed_telemetry.jsonl` holds four normal events and four simulated attacks that were not used for training. `scripts/generate_telemetry.py` recreates both files.
+
+Training needs at least 20 events. Each line holds one event with all six finite, non-negative metrics:
 
 ```json
 {"event_id":"event-1","metrics":{"request_rate_per_s":110,"error_rate":0.008,"latency_ms":34,"auth_failures_per_min":0,"resource_utilization":0.42,"unique_peers_per_min":8}}
 ```
 
-The detector uses per-feature medians and median absolute deviations (with an IQR/constant-feature fallback). Its score is the largest robust z-score; the default alert threshold is 3.5. This is a transparent baseline, not a calibrated threat classifier. Evaluate it against representative benign and labeled anomalous data before relying on alerts. Model files are JSON rather than executable pickle artifacts.
+The detector uses per-feature medians and median absolute deviations, with a minimum spread for each metric, so that one failed login does not raise an alert. Its score is the largest robust z-score; the default alert threshold is 3.5. This is a transparent baseline, not a calibrated threat classifier. Evaluate it against representative benign and labeled anomalous data before relying on alerts. Model files are JSON rather than executable pickle artifacts.
 
 Run tests with `python -m unittest discover -s tests`. Tests that need the `clearance` extra are skipped when it is not installed.
 
@@ -52,6 +56,45 @@ With the `clearance` extra installed, run `python examples/run_clearance_demo.py
 The gateway limits each device to the slices it was registered for. It also requires the network's own trust score, because a compromised device can sign any score about itself; the lower of the two scores decides. In the demo, both scores use the same synthetic samples. A real deployment must measure the network score independently.
 
 The first 20 training samples set a fixed reference, and later samples far from it are refused. Collect those first samples under controlled conditions.
+
+## Hub demo: on-device agents and the PS domain
+
+Run `python examples/run_hub_demo.py`. It needs no extra packages and shows how an agent on a device reaches the packet-switched (PS) domain:
+
+1. The device starts in quarantine. The bootstrap agent keeps every other on-device agent locked.
+2. The device presents good evidence and moves to production.
+3. An approved agent with unchanged code and its own grant reaches the network named in that grant.
+4. The gateway in front of the PS domain checks the device state and the grant again, because a compromised device could skip its own checks.
+5. When the device loses trust, its agents lose access at the next connection attempt.
+
+This models the decisions only. It opens no sockets, and it does not cut connections that already exist. On a real device the bootstrap agent would need an eBPF filter, which is not built yet (N6 in the [status tracker](../status.md#partially-done)).
+
+## Repository verification agents
+
+From a repository checkout, run:
+
+```sh
+security-hub-verify-repo
+```
+
+Six read-only agents inspect the repository, print a JSON report, and exit with status 1 if they find a problem. CI runs them on every push.
+
+| Agent | What it checks |
+| --- | --- |
+| `secret-scan` | Private keys and access tokens in tracked files |
+| `code-safety` | Code that runs input as code, uses a shell, or reaches a network |
+| `purpose` | Agent output stays advisory, unverified devices are denied, and each protection mode behaves as documented |
+| `model-integrity` | The packaged model loads and gives the right result on new simulator runs |
+| `supply-chain` | Workflow permissions, pinned actions, container user, and runtime dependencies |
+| `documentation` | Broken links and missing author lines |
+
+These agents follow fixed rules, so the same input always gives the same result. For reviews that need judgment, `.claude/agents/` defines three AI reviewers for Claude Code: `security-reviewer`, `purpose-verifier`, and `model-reviewer`. They can only read files. A person starts them and decides what to do with their findings; CI does not run them.
+
+## Are these AI agents?
+
+- **Statistical models:** `RobustBaselineDetector`, `OtaSimulationDetector`, and `BehavioralBaseline` learn from data.
+- **Fixed rules:** authorization, grants, placement, quarantine, and the verification agents. These decisions must be predictable, so they do not use a model.
+- **Language models:** only the three reviewers in `.claude/agents/`. The Python package never calls one.
 
 ## Component map
 
@@ -64,10 +107,15 @@ This map covers the current components. The [status tracker](../status.md) lists
 | `LocalInferenceAgent` | Score one NF telemetry event using the trained baseline. |
 | `NetworkAnalysisAgent` | Correlate local assessments across distinct NFs as advisory signals. |
 | `GovernanceAgent` | Enforce a deterministic allowlist over verified identity, issuer, capability, and target inputs. |
+| `GrantAuthority` | Issue, narrow, verify, and revoke short-lived agent grants. |
+| `BootstrapAgent` | Keep other on-device agents locked until the device is cleared. |
+| `PsDomainGateway` | Decide again, on the network side, whether an on-device agent may reach the PS domain. |
+| `AccessPolicy`, `QuarantineController` | Decide whether a device is allowed, held, or refused, and track its state. |
+| `AuditLog` | Record decisions so that later changes can be detected. |
 | `CapabilityTranslatorAgent` | Map approved read-only monitoring capabilities to fixed request schemas. |
 | `RobustBaselineDetector` | Train, persist, load, and score the ML baseline without unsafe pickle loading. |
 | `OtaSimulationAnalysisAgent` | Assess a completed simulation report with the validated model. |
-| `BehavioralBaseline` (clearance extra) | Learn normal device telemetry, refuse corrupt or drifting samples, and score trust. |
+| `BehavioralBaseline` (clearance extra) | Learn normal device telemetry, refuse corrupt, incomplete, or drifting samples, and score trust. |
 | `RANSecurityAIAgent` (clearance extra) | Sign a clearance token only when the device's own trust score is high enough. |
 | `FiveGCoreAIDomainGateway` (clearance extra) | Check clearance tokens, allowed slices, and both trust scores. |
 
@@ -93,13 +141,26 @@ folder. Pass `--model` to use another one. To reproduce the committed model from
 a repository checkout, run:
 
 ```sh
-python -m security_hub.ml.ota_train src/security_hub/ml/pretrained/ota-simulation-anomaly-v1.json
+python -m security_hub.ml.ota_train src/security_hub/ml/pretrained/ota-simulation-anomaly-v2.json
 ```
 
-The committed model is trained from 320 deterministic nominal rows and has a
-240-row held-out validation gate. `OtaSimulationAnalysisAgent` requires a
-passed artifact, rejects no-injection reports, always requires human review,
-and sets `executable` to false. The command-line tool still completes runs without
-injected packets and reports them as not assessed. Expect every attacked
-`packet_model` run to be flagged, because all of its packets carry a mutation. Model output is not evidence for production
+This takes a few minutes of processor time, spread over several cores, and
+recreates the file exactly.
+
+The model learns from 320 simulator runs in which authentication blocked the
+attack. It is then tested on runs of 5,000 packets with other seeds and keys:
+
+| Validation runs | Flagged | Used as a pass limit |
+| --- | --- | --- |
+| 60 with working authentication | 0 | Yes |
+| 30 with encryption only | 30 | Yes |
+| 30 with bit shuffling | 21 | No, reported only |
+
+In the nine shuffling runs that were not flagged, no altered packet was
+accepted, so nothing in the report set them apart from protected runs.
+
+`OtaSimulationAnalysisAgent` requires a passed artifact, rejects no-injection
+reports, always requires human review, and sets `executable` to false. The
+command-line tool still completes runs without injected packets and reports them
+as not assessed. Model output is not evidence for production
 admission, quarantine, or protection-policy changes.

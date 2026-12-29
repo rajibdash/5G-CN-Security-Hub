@@ -25,6 +25,8 @@ class RANSecurityAIAgent:
     """
 
     def __init__(self, device_id: str, trust_threshold: float = 0.70):
+        if not 0 < trust_threshold <= 1:
+            raise ValueError("trust_threshold must be above 0 and at most 1")
         self.device_id = device_id
         self.trust_threshold = trust_threshold
 

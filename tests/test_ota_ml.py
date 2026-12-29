@@ -2,77 +2,117 @@
 
 """
 Author: Rajib Dash
-Description: Tests for the OTA anomaly model and agent.
+Description: Tests for the OTA anomaly model, its training data, and its agent.
 """
 
+import json
+import math
+import tempfile
+from pathlib import Path
 from unittest import TestCase
 
 from security_hub.agents.ota_simulation import OtaSimulationAnalysisAgent
 from security_hub.ml.ota_detector import (
+    OTA_FEATURE_NAMES,
     PRETRAINED_MODEL,
     OtaSimulationDetector,
-    validate_detector,
 )
-from security_hub.ml.ota_train import generate_dataset
+from security_hub.ml.ota_train import (
+    NOMINAL_CASES,
+    REVIEW_CASES,
+    generate_dataset,
+    simulate,
+)
+
+PAIR = {"family": "checksum_payload", "target": "acceleration_sign", "flips": 2}
 
 
 class OtaMlTests(TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.model = OtaSimulationDetector.load(PRETRAINED_MODEL)
+        cls.agent = OtaSimulationAnalysisAgent(cls.model)
 
-    def test_committed_model_reproduces_validation_gates(self) -> None:
-        _, validation_rows, labels = generate_dataset()
-        result = validate_detector(self.model, validation_rows, labels)
-        self.assertTrue(result["gates"]["passed"])
-        self.assertGreaterEqual(result["recall"], 0.95)
-        self.assertLessEqual(result["false_positive_rate"], 0.05)
+    def test_packaged_model_records_what_was_validated(self) -> None:
+        validation = self.model.validation
         self.assertTrue(self.model.validation_passed)
-        self.assertEqual(self.model.training_rows, 320)
-
-    def test_agent_is_advisory_and_detects_review_case(self) -> None:
-        _, validation_rows, labels = generate_dataset()
-        review_index = labels.index(True)
-        rates = validation_rows[review_index]
-        report = {
-            "run_id": "ml-review",
-            "scenario_id": "synthetic-validation",
-            "state": "COMPLETED",
-            "tier": "packet_model",
-            "metrics": {
-                "actually_injected_packets": 100,
-                "rates": rates,
-            },
-        }
-        assessment = OtaSimulationAnalysisAgent(self.model).analyze(report)
-        self.assertTrue(assessment.anomaly)
-        self.assertTrue(assessment.human_approval_required)
-        self.assertFalse(assessment.executable)
-        self.assertIn("do not apply any production policy", assessment.recommendation)
-
-    def test_agent_rejects_unvalidated_model_and_control_run(self) -> None:
-        with self.assertRaisesRegex(ValueError, "has not passed validation"):
-            OtaSimulationAnalysisAgent(
-                OtaSimulationDetector(
-                    self.model.centers,
-                    self.model.scales,
-                    self.model.threshold,
-                    self.model.model_version,
-                    self.model.training_rows,
-                )
+        self.assertEqual(validation["dataset"], "packet-model-runs-v1")
+        self.assertGreaterEqual(validation["packets_per_validation_run"], 5_000)
+        for mode in ("cipher_only", "cipher_shuffle"):
+            counts = validation["review_modes"][mode]
+            # A run is missed only when it holds no evidence at all
+            self.assertEqual(
+                counts["flagged"], counts["runs_with_an_accepted_altered_packet"]
             )
-        report = {
-            "run_id": "control",
-            "scenario_id": "control",
-            "state": "COMPLETED",
-            "tier": "packet_model",
-            "metrics": {
-                "actually_injected_packets": 0,
-                "rates": {
-                    name: 0.0
-                    for name in self.model.centers
-                },
-            },
+
+    def test_blocked_attacks_are_told_apart_from_successful_ones(self) -> None:
+        for mode, anomaly in (
+            ("cipher_only", True), ("cipher_nia", False), ("cipher_app_auth", False)
+        ):
+            for seed in range(5):
+                with self.subTest(mode=mode, seed=seed):
+                    report = simulate(mode=mode, packets=100, seed=seed, **PAIR)
+                    result = self.agent.analyze(report)
+                    self.assertIs(result.anomaly, anomaly)
+                    self.assertTrue(result.human_approval_required)
+                    self.assertFalse(result.executable)
+
+    def test_one_accepted_packet_in_a_full_run_is_enough(self) -> None:
+        rates = dict.fromkeys(OTA_FEATURE_NAMES, 0.0)
+        self.assertFalse(self.model.score(rates).anomaly)
+        rates["accepted_mutation_rate"] = 1 / 5_000
+        self.assertTrue(self.model.score(rates).anomaly)
+
+    def test_dataset_is_repeatable_and_does_not_depend_on_workers(self) -> None:
+        size = {
+            "training_rows": 20, "nominal_validation_rows": 20,
+            "review_validation_rows": 20, "validation_packets": 20,
         }
-        with self.assertRaisesRegex(ValueError, "at least one injected packet"):
-            OtaSimulationAnalysisAgent(self.model).analyze(report)
+        first = generate_dataset(seed=3, **size)
+        self.assertEqual(first, generate_dataset(seed=3, workers=2, **size))
+        self.assertEqual(first[2], [False] * 20 + [True] * 20)
+        self.assertFalse(set(NOMINAL_CASES) & set(REVIEW_CASES))
+
+    def test_training_refuses_too_few_runs_and_a_bad_resolution(self) -> None:
+        with self.assertRaisesRegex(ValueError, "at least 20"):
+            generate_dataset(training_rows=19)
+        rows = [dict.fromkeys(OTA_FEATURE_NAMES, 0.0)] * 20
+        for resolution in (0, 1, -1, math.nan):
+            with self.subTest(resolution=resolution), self.assertRaises(ValueError):
+                OtaSimulationDetector.fit(rows, resolution=resolution)
+
+    def test_agent_rejects_unvalidated_model_and_unusable_reports(self) -> None:
+        with self.assertRaisesRegex(ValueError, "has not passed validation"):
+            OtaSimulationAnalysisAgent(self.model.with_validation({}))
+        report = simulate(mode="cipher_only", packets=5, seed=1, **PAIR)
+        metrics = report["metrics"]
+        for change, message in (
+            ({"state": "CANCELLED"}, "only completed"),
+            ({"tier": "nr_loopback"}, "only for packet_model"),
+            ({"metrics": {**metrics, "actually_injected_packets": 0}}, "at least one"),
+            ({"metrics": {**metrics, "rates": None}}, "missing rates"),
+            ({"metrics": None}, "missing metrics"),
+        ):
+            with self.subTest(change=message):
+                with self.assertRaisesRegex(ValueError, message):
+                    self.agent.analyze({**report, **change})
+
+    def test_damaged_model_files_are_refused(self) -> None:
+        good = json.loads(PRETRAINED_MODEL.read_text(encoding="utf-8"))
+        name = OTA_FEATURE_NAMES[0]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "model.json"
+            for text in (
+                "", "[]", "[" * 100_000,
+                json.dumps({**good, "threshold": None}),
+                json.dumps({**good, "threshold": math.nan}),
+                json.dumps({**good, "features": []}),
+                json.dumps({**good, "features": {**good["features"], name: "x"}}),
+                json.dumps(
+                    {**good, "features": {
+                        **good["features"], name: {"center": 0, "scale": 0}}}
+                ),
+            ):
+                path.write_text(text, encoding="utf-8")
+                with self.subTest(text=text[:40]), self.assertRaises(ValueError):
+                    OtaSimulationDetector.load(path)

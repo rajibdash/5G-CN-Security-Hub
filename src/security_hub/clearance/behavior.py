@@ -28,17 +28,19 @@ class BehavioralBaseline:
     def __init__(self) -> None:
         self._model = preprocessing.StandardScaler()
         self._reference = None
+        self._metrics = frozenset()  # Set by the first learned sample
         self.samples_trained = 0
 
     def learn(self, features: Dict[str, float]) -> bool:
         """Learn one sample; return False if it was refused."""
-        if not all(math.isfinite(value) for value in features.values()):
+        if not self._usable(features):
             return False
         if (
             self._reference is not None
             and self._deviation(self._reference, features) > self.MAX_NORMAL_DEVIATION
         ):
             return False
+        self._metrics = self._metrics or frozenset(features)
         self._model.learn_one(features)
         self.samples_trained += 1
         if self.samples_trained == self.MIN_TRAINING_SAMPLES:
@@ -49,18 +51,31 @@ class BehavioralBaseline:
         """Return trust between 0.0 (anomalous) and 1.0 (normal)."""
         if self._reference is None:
             return 0.0  # Fail closed: no trust before a baseline exists
+        if not self._usable(features):
+            return 0.0  # A missing or extra metric must not look normal
         deviation = self._deviation(self._model, features)
         if deviation <= self.MAX_NORMAL_DEVIATION:
             return 1.0
         return round(self.MAX_NORMAL_DEVIATION / deviation, 4)
+
+    def _usable(self, features: Dict[str, float]) -> bool:
+        """Every sample needs the same metrics, each with a finite number."""
+        return (
+            bool(features)
+            and (not self._metrics or self._metrics == features.keys())
+            and all(
+                isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value)
+                for value in features.values()
+            )
+        )
 
     @staticmethod
     def _deviation(
         model: preprocessing.StandardScaler, features: Dict[str, float]
     ) -> float:
         """Largest deviation of any metric, in standard deviations."""
-        if not all(math.isfinite(value) for value in features.values()):
-            return math.inf
         largest = 0.0
         for name, z_score in model.transform_one(features).items():
             if model.vars[name] == 0:

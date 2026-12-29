@@ -1,0 +1,8 @@
+{"event_id": "new-normal-1", "metrics": {"request_rate_per_s": 111.3, "error_rate": 0.0077, "latency_ms": 32.8, "auth_failures_per_min": 0, "resource_utilization": 0.425, "unique_peers_per_min": 8}}
+{"event_id": "new-normal-2", "metrics": {"request_rate_per_s": 115.5, "error_rate": 0.0079, "latency_ms": 36.7, "auth_failures_per_min": 1, "resource_utilization": 0.444, "unique_peers_per_min": 10}}
+{"event_id": "new-normal-3", "metrics": {"request_rate_per_s": 105.3, "error_rate": 0.0098, "latency_ms": 37.2, "auth_failures_per_min": 0, "resource_utilization": 0.4, "unique_peers_per_min": 10}}
+{"event_id": "new-normal-4", "metrics": {"request_rate_per_s": 111.6, "error_rate": 0.0135, "latency_ms": 35.8, "auth_failures_per_min": 0, "resource_utilization": 0.425, "unique_peers_per_min": 8}}
+{"event_id": "signaling-storm", "metrics": {"request_rate_per_s": 900.0, "error_rate": 0.0098, "latency_ms": 33.6, "auth_failures_per_min": 0, "resource_utilization": 0.97, "unique_peers_per_min": 8}}
+{"event_id": "credential-guessing", "metrics": {"request_rate_per_s": 108.5, "error_rate": 0.0099, "latency_ms": 36.1, "auth_failures_per_min": 45, "resource_utilization": 0.412, "unique_peers_per_min": 8}}
+{"event_id": "scanning", "metrics": {"request_rate_per_s": 113.5, "error_rate": 0.21, "latency_ms": 35.6, "auth_failures_per_min": 0, "resource_utilization": 0.442, "unique_peers_per_min": 140}}
+{"event_id": "slow-responses", "metrics": {"request_rate_per_s": 119.0, "error_rate": 0.0085, "latency_ms": 480.0, "auth_failures_per_min": 0, "resource_utilization": 0.448, "unique_peers_per_min": 8}}

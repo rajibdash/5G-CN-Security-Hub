@@ -11,16 +11,24 @@ import json
 from pathlib import Path
 
 from security_hub.agents.ota_simulation import OtaSimulationAnalysisAgent
+from security_hub.files import command, read_json_object
 from security_hub.ml.ota_detector import PRETRAINED_MODEL, OtaSimulationDetector
 from security_hub.simulation.ota.adapters import PrivateContext
 from security_hub.simulation.ota.config import load_scenario_json
+from security_hub.simulation.ota.outcomes import validate_run_id
 from security_hub.simulation.ota.reporting import (
     LocalJsonlSink,
     persist_and_export,
+    persist_failure,
 )
-from security_hub.simulation.ota.runner import ExperimentRunner
+from security_hub.simulation.ota.runner import (
+    ExperimentCancelled,
+    ExperimentRunError,
+    ExperimentRunner,
+)
 
 
+@command
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Run an isolated synthetic OTA packet-model scenario."
@@ -32,7 +40,8 @@ def main() -> None:
     parser.add_argument("--run-id", help="optional deterministic run identifier")
     parser.add_argument(
         "--context-file",
-        help="JSON file with hex-encoded lab-only cipher, integrity, and shuffle keys",
+        help="JSON file with hex-encoded lab-only cipher, integrity, and shuffle keys, "
+        "plus an application key for cipher_app_auth",
     )
     parser.add_argument(
         "--demo-context",
@@ -53,25 +62,34 @@ def main() -> None:
     if bool(args.context_file) == args.demo_context:
         parser.error("provide exactly one of --context-file or --demo-context")
 
+    # Check every input first, so that a long run is not lost to a bad argument
+    if args.run_id is not None:
+        report_file = Path(args.output_dir) / f"{validate_run_id(args.run_id)}.json"
+        if report_file.exists():
+            raise FileExistsError(f"{report_file} already exists; use another run id")
+    agent = OtaSimulationAnalysisAgent(OtaSimulationDetector.load(args.model))
     scenario = load_scenario_json(args.scenario)
     context = (
         _load_context(args.context_file)
         if args.context_file
-        else _demo_context(scenario.protection.private_context_ref)
+        else demo_context(scenario.protection.private_context_ref)
     )
-    report = ExperimentRunner().run(
-        scenario,
-        context,
-        run_id=args.run_id,
-        enforce_pacing=not args.no_pacing,
-    )
+    try:
+        report = ExperimentRunner().run(
+            scenario,
+            context,
+            run_id=args.run_id,
+            enforce_pacing=not args.no_pacing,
+        )
+    except ExperimentRunError as error:
+        path = persist_failure(error.failure_record, args.output_dir)
+        print(json.dumps({**error.failure_record, "report_path": str(path)}, sort_keys=True))
+        raise SystemExit(130 if isinstance(error, ExperimentCancelled) else 1) from error
     export = persist_and_export(
         report,
         args.output_dir,
         LocalJsonlSink(Path(args.output_dir) / "hub-events.jsonl"),
     )
-    detector = OtaSimulationDetector.load(args.model)
-    agent = OtaSimulationAnalysisAgent(detector)
     if report.metrics["actually_injected_packets"]:
         assessment = agent.analyze(report.to_mapping())
         advisory: dict[str, object] = {
@@ -85,7 +103,7 @@ def main() -> None:
         advisory = {
             "anomaly": None,
             "score": None,
-            "threshold": detector.threshold,
+            "threshold": agent.threshold,
             "recommendation": (
                 "Not assessed: the model applies only to runs with injected packets."
             ),
@@ -104,26 +122,33 @@ def main() -> None:
             sort_keys=True,
         )
     )
+    if export["state"] != "published":
+        raise SystemExit(1)
 
 
 def _load_context(path: str) -> PrivateContext:
-    value = json.loads(Path(path).read_text(encoding="utf-8"))
-    if set(value) != {
+    value = read_json_object(path)
+    if set(value) - {"application_key_hex"} != {
         "cipher_key_hex",
         "integrity_key_hex",
         "shuffle_key_hex",
         "context_ref",
     }:
         raise ValueError("private context file has an unknown or incomplete schema")
+    if not all(isinstance(item, str) for item in value.values()):
+        raise ValueError("private context values must be text")
     return PrivateContext(
         bytes.fromhex(value["cipher_key_hex"]),
         bytes.fromhex(value["integrity_key_hex"]),
         bytes.fromhex(value["shuffle_key_hex"]),
         str(value["context_ref"]),
+        bytes.fromhex(value["application_key_hex"])
+        if "application_key_hex" in value
+        else None,
     )
 
 
-def _demo_context(context_ref: str) -> PrivateContext:
+def demo_context(context_ref: str) -> PrivateContext:
     def key(label: bytes) -> bytes:
         return hashlib.sha256(b"non-secret-packet-model-demo-v1:" + label).digest()
 
@@ -132,6 +157,7 @@ def _demo_context(context_ref: str) -> PrivateContext:
         key(b"integrity"),
         key(b"shuffle"),
         context_ref,
+        key(b"application"),
     )
 
 

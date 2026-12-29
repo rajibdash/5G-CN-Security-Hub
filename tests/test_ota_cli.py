@@ -54,11 +54,14 @@ NONE = {"family": "none", "total_flipped_bits": 0, "target": None}
 
 class OtaCliTests(TestCase):
     def test_every_protection_mode_completes_with_an_assessment(self) -> None:
-        for mode in ("cipher_only", "cipher_nia", "cipher_shuffle"):
+        for mode in ("cipher_only", "cipher_nia", "cipher_shuffle", "cipher_app_auth"):
             with self.subTest(mode=mode):
                 result = run_cli(attack=PAIR, protection=mode)
                 self.assertEqual(result["state"], "COMPLETED")
-                self.assertTrue(result["advisory_assessment"]["anomaly"])
+                self.assertIs(
+                    result["advisory_assessment"]["anomaly"],
+                    result["metrics"]["accepted_modified_packets"] > 0,
+                )
                 self.assertFalse(result["advisory_assessment"]["executable"])
 
     def test_integrity_mode_rejects_every_injected_packet(self) -> None:

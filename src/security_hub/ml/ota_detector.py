@@ -14,18 +14,17 @@ from pathlib import Path
 from statistics import median
 from typing import Any, Iterable, Mapping, Sequence
 
+from security_hub.files import read_json_object
+
 
 OTA_FEATURE_NAMES = (
     "accepted_mutation_rate",
-    "conditional_mutation_rate",
     "targeted_mutation_rate",
-    "delivery_rate",
-    "transport_reject_rate",
     "application_schema_reject_rate",
     "delivery_timeout_rate",
     "unresolved_rate",
 )
-PRETRAINED_MODEL = Path(__file__).parent / "pretrained" / "ota-simulation-anomaly-v1.json"
+PRETRAINED_MODEL = Path(__file__).parent / "pretrained" / "ota-simulation-anomaly-v2.json"
 
 
 @dataclass(frozen=True)
@@ -82,9 +81,19 @@ class OtaSimulationDetector:
         cls,
         rows: Sequence[Mapping[str, float]],
         *,
+        resolution: float,
         threshold: float = 3.5,
-        model_version: str = "ota-simulation-anomaly-v1",
+        model_version: str = "ota-simulation-anomaly-v2",
     ) -> OtaSimulationDetector:
+        """Fit the baseline.
+
+        ``resolution`` is the smallest rate the training data can rule out. For
+        ``n`` packets without a single event, that is about ``3 / n`` (the 95%
+        upper bound). Working protection gives constant zero rates, so without
+        this limit the scale would be an arbitrary tiny number.
+        """
+        if not isfinite(resolution) or not 0 < resolution < 1:
+            raise ValueError("resolution must be a fraction between 0 and 1")
         if len(rows) < 20:
             raise ValueError("at least 20 nominal training rows are required")
         features = [extract_ota_features(row) for row in rows]
@@ -102,9 +111,7 @@ class OtaSimulationDetector:
                 q1 = _quantile(values, 0.25)
                 q3 = _quantile(values, 0.75)
                 scale = (q3 - q1) / 1.349
-                if scale == 0:
-                    scale = max(abs(centers[name]) * 1e-6, 1e-6)
-            scales[name] = scale
+            scales[name] = max(scale, resolution / threshold)
         return cls(centers, scales, threshold, model_version, len(features))
 
     @property
@@ -113,9 +120,7 @@ class OtaSimulationDetector:
         return isinstance(gates, Mapping) and gates.get("passed") is True
 
     def score(self, features: Mapping[str, float]) -> OtaSimulationScore:
-        return self._score_values(extract_ota_features(features))
-
-    def _score_values(self, values: Mapping[str, float]) -> OtaSimulationScore:
+        values = extract_ota_features(features)
         anomaly_score = max(
             abs(value - self.centers[name]) / self.scales[name]
             for name, value in values.items()
@@ -138,15 +143,6 @@ class OtaSimulationDetector:
         rates = metrics.get("rates")
         if not isinstance(rates, Mapping):
             raise ValueError("report is missing rates")
-        if (
-            metrics.get("accepted_injected_packets") == 0
-            and rates.get("conditional_mutation_rate") is None
-        ):
-            # Every injected packet was rejected, so this rate has no denominator.
-            # Score the remaining features instead of inventing a value for it.
-            values = extract_ota_features({**rates, "conditional_mutation_rate": 0.0})
-            del values["conditional_mutation_rate"]
-            return self._score_values(values)
         return self.score(rates)
 
     def with_validation(
@@ -183,7 +179,7 @@ class OtaSimulationDetector:
 
     @classmethod
     def load(cls, path: str | Path) -> OtaSimulationDetector:
-        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        payload = read_json_object(path)
         features = payload.get("features")
         if (
             payload.get("format_version") != 1
@@ -192,6 +188,13 @@ class OtaSimulationDetector:
             or set(features) != set(OTA_FEATURE_NAMES)
         ):
             raise ValueError("unsupported or incomplete OTA model artifact")
+        try:
+            return cls._from_payload(payload, features)
+        except (KeyError, OverflowError, TypeError) as error:
+            raise ValueError(f"{path}: invalid model value: {error}") from error
+
+    @classmethod
+    def _from_payload(cls, payload: dict, features: dict) -> OtaSimulationDetector:
         return cls(
             centers={name: float(features[name]["center"]) for name in OTA_FEATURE_NAMES},
             scales={name: float(features[name]["scale"]) for name in OTA_FEATURE_NAMES},

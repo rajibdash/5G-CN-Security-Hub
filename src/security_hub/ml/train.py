@@ -8,30 +8,34 @@ Description: Train the telemetry baseline from JSONL input.
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 
+from security_hub.files import command, parse_json
 from security_hub.ml.detector import RobustBaselineDetector
 from security_hub.ml.features import extract_features
 
 
-def load_jsonl(path: str | Path) -> list[dict[str, float]]:
-    rows: list[dict[str, float]] = []
+def read_records(path: str | Path) -> list[tuple[int, dict, dict[str, float]]]:
+    """Return the line number, full record, and validated metrics of each event."""
+    records: list[tuple[int, dict, dict[str, float]]] = []
     with Path(path).open(encoding="utf-8") as stream:
         for line_number, line in enumerate(stream, start=1):
             if not line.strip():
                 continue
             try:
-                record = json.loads(line)
+                record = parse_json(line)
                 metrics = extract_features(record["metrics"])
-            except (KeyError, TypeError, json.JSONDecodeError, ValueError) as error:
+            except (KeyError, TypeError, ValueError) as error:
                 raise ValueError(f"{path}:{line_number}: {error}") from error
-            rows.append(metrics)
-    if len(rows) < 2:
-        raise ValueError("training input must contain at least two valid baseline events")
-    return rows
+            records.append((line_number, record, metrics))
+    return records
 
 
+def load_jsonl(path: str | Path) -> list[dict[str, float]]:
+    return [metrics for _, _, metrics in read_records(path)]
+
+
+@command
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Train a robust anomaly baseline from authorized, benign telemetry JSONL."

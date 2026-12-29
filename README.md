@@ -27,6 +27,7 @@
   - [Core Standardization Frameworks](#core-standardization-frameworks)
   - [Security Needs by Layer](#security-needs-by-layer)
 - [Getting Started](#getting-started)
+- [How the Code Fits Together](#how-the-code-fits-together)
 - [Project Status](#project-status)
 - [Security](#security)
 - [Documentation](#documentation)
@@ -132,11 +133,29 @@ python -m unittest discover -s tests
 
 | Task | Command |
 | --- | --- |
-| Train the telemetry baseline | `security-hub-train-baseline examples/normal_telemetry.jsonl baseline-model.json` |
-| Run the OTA packet simulation | `security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing` |
-| Run the device clearance demo | `python -m pip install -e '.[clearance]'`, then `python examples/run_clearance_demo.py` |
+| See a device leave quarantine and its agents reach the PS domain | `python examples/run_hub_demo.py` |
+| Train a telemetry baseline | `security-hub-train-baseline examples/normal_telemetry.jsonl baseline-model.json` |
+| Score new telemetry with it | `security-hub-score-telemetry baseline-model.json examples/mixed_telemetry.jsonl` |
+| Run the bit-flip simulation | `security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing` |
+| Verify the repository | `security-hub-verify-repo` |
+| Run the signed device clearance demo | `python -m pip install -e '.[clearance]'`, then `python examples/run_clearance_demo.py` |
 
 This is a research prototype, not a production security product. See the [AI agents guide](docs/guides/ai-agents.md) for its safety boundaries.
+
+## How the Code Fits Together
+
+| Question | Package | What it does |
+| --- | --- | --- |
+| Is this device what it claims to be, and does it behave normally? | `clearance` | The device signs a request; the gateway checks it and both trust scores |
+| May the device leave quarantine? | `hub` | Applies the access policy, tracks the device, and records each decision |
+| May an agent on the device reach the PS domain? | `hub` | Keeps agents locked until the device is cleared, then checks each agent's grant on the device and in the network |
+| What may an AI agent do? | `agents` | Checks identity, grants, and an allowlist; results are advice for a person |
+| Is network behavior unusual? | `ml` | Learns a baseline and scores telemetry or simulation reports |
+| What happens when bits are flipped in transit? | `simulation` | Compares four kinds of protection on synthetic packets |
+
+`clearance` and `hub` are separate examples. They are not yet joined into one running service (N1 in the [status tracker](docs/status.md#not-done)).
+
+**Why only Python?** The code models decisions on synthetic data, where clarity matters more than speed. Nothing here handles live packets. The one planned part that needs C is the on-device eBPF socket filter, which has to be tested on a real device (N6).
 
 ## Project Status
 
@@ -167,8 +186,9 @@ The [documentation index](docs/README.md) helps you choose where to start.
 | [Full PDF edition](docs/security-hub-framework-design-for-5g-core-networks.pdf) | Consolidated, print-formatted documentation authored by Rajib Dash |
 | [Customer delivery guide](DELIVERY.md) | Package contents, installation, demonstrations, and limitations |
 | [Deployment guide](docs/guides/deployment.md) | Direct and container installation, checks, safe operation, and removal |
-| [AI agents and ML baseline](docs/guides/ai-agents.md) | Runnable, defensive reference code for intent, placement, governance, inference, analysis, and model training |
+| [AI agents and ML baseline](docs/guides/ai-agents.md) | How to use the package, what each agent does, and its safety boundaries |
 | [Changelog](CHANGELOG.md) | Changes in each version, including moved and renamed files |
+| [Simulation results](docs/results.md) | Measured numbers and how to reproduce them |
 | [Conclusion](docs/conclusion.md) | Main conclusions, limits of the work, and recommended next steps |
 | [Security reference synthesis](docs/reference-synthesis.md) | Findings from the reference material and what they mean for the Hub |
 
@@ -192,6 +212,11 @@ The [documentation index](docs/README.md) helps you choose where to start.
 
 ```text
 .
+├── .claude/
+│   └── agents/
+│       ├── model-reviewer.md                                   # AI reviewer for the models
+│       ├── purpose-verifier.md                                 # AI reviewer for claims against code
+│       └── security-reviewer.md                                # AI reviewer for security flaws
 ├── .github/
 │   ├── workflows/
 │   │   ├── ci.yml                                              # Tests, clearance demo, and delivery build
@@ -216,12 +241,15 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── poster.md                                               # One-page visual summary
 │   ├── poster.svg                                              # Poster image shown in poster.md
 │   ├── reference-synthesis.md                                  # Summary of the reference material
+│   ├── results.md                                              # Measured simulation results
 │   ├── security-hub-framework-design-for-5g-core-networks.pdf  # PDF edition
 │   └── status.md                                               # Status tracker
 ├── examples/
+│   ├── mixed_telemetry.jsonl                                   # Normal events and simulated attacks to score
 │   ├── normal_telemetry.jsonl                                  # Synthetic benign telemetry
 │   ├── ota_packet_scenario.json                                # OTA simulation scenario
-│   └── run_clearance_demo.py                                   # Device clearance demo (clearance extra)
+│   ├── run_clearance_demo.py                                   # Device clearance demo (clearance extra)
+│   └── run_hub_demo.py                                         # Quarantine and on-device agent demo
 ├── references/
 │   ├── industry/                                               # Vendor and industry publications (PDF)
 │   ├── research/                                               # Academic papers and surveys (PDF)
@@ -229,31 +257,42 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   └── README.md                                               # Index of every reference PDF
 ├── scripts/
 │   ├── build_delivery.py                                       # Builds the customer delivery ZIP
-│   └── build_pdf.py                                            # Builds the PDF edition
+│   ├── build_pdf.py                                            # Builds the PDF edition
+│   ├── generate_telemetry.py                                   # Recreates the example telemetry
+│   └── run_evidence.py                                         # Recreates docs/results.md
 ├── src/
 │   └── security_hub/
 │       ├── agents/                                             # Human-reviewed AI agents
 │       │   ├── __init__.py
 │       │   ├── governance.py                                   # Deny-by-default authorization
+│       │   ├── grants.py                                       # Short-lived agent grants
 │       │   ├── intent.py                                       # Non-executable intent plans
 │       │   ├── local_inference.py                              # NF-local anomaly inference
 │       │   ├── network_analysis.py                             # Cross-NF analysis
 │       │   ├── ota_simulation.py                               # OTA report assessment
 │       │   ├── placement.py                                    # Inference placement policy
+│       │   ├── repository.py                                   # Repository verification agents
 │       │   └── translator.py                                   # Read-only telemetry requests
 │       ├── clearance/                                          # Device clearance (clearance extra)
 │       │   ├── __init__.py
 │       │   ├── behavior.py                                     # Behavioral baseline
 │       │   ├── core_gateway.py                                 # Core ingress gateway
 │       │   └── device_agent.py                                 # Edge clearance agent
+│       ├── hub/                                                # Lab version of the Hub's decisions
+│       │   ├── __init__.py
+│       │   ├── audit.py                                        # Tamper-evident audit log
+│       │   ├── on_device.py                                    # On-device agents and the PS domain
+│       │   ├── policy.py                                       # Access policy
+│       │   └── quarantine.py                                   # Quarantine flow
 │       ├── ml/                                                 # Detectors, training, and the packaged model
 │       │   ├── pretrained/
-│       │   │   └── ota-simulation-anomaly-v1.json              # Validated OTA simulation model
+│       │   │   └── ota-simulation-anomaly-v2.json              # Validated OTA simulation model
 │       │   ├── __init__.py
 │       │   ├── detector.py                                     # Telemetry baseline detector
 │       │   ├── features.py                                     # Telemetry features
 │       │   ├── ota_detector.py                                 # OTA anomaly detector
 │       │   ├── ota_train.py                                    # OTA model training CLI
+│       │   ├── score.py                                        # Telemetry scoring CLI
 │       │   └── train.py                                        # Telemetry training CLI
 │       ├── simulation/
 │       │   ├── ota/                                            # Isolated OTA packet-model simulation
@@ -269,18 +308,23 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   │   └── traffic.py                                  # Synthetic traffic
 │       │   └── __init__.py
 │       ├── __init__.py
+│       ├── files.py                                            # JSON loading and command errors
 │       └── models.py                                           # Shared data models
 ├── tests/
 │   ├── __init__.py
 │   ├── test_agents.py                                          # Agents
 │   ├── test_clearance.py                                       # Device clearance (clearance extra)
+│   ├── test_commands.py                                        # Command-line input and errors
 │   ├── test_docs.py                                            # Documentation links and indexes
+│   ├── test_grants.py                                          # Agent grants
+│   ├── test_hub.py                                             # Policy, quarantine, audit, and PS access
 │   ├── test_ml.py                                              # Telemetry detector
 │   ├── test_ota_cli.py                                         # OTA CLI, end to end
 │   ├── test_ota_ml.py                                          # OTA model and agent
 │   ├── test_ota_packets.py                                     # Packets and bit operations
 │   ├── test_ota_simulation.py                                  # OTA runner and reports
-│   └── test_readme.py                                          # README contents and structure
+│   ├── test_readme.py                                          # README contents and structure
+│   └── test_repository.py                                      # Repository verification agents
 ├── .gitignore
 ├── CHANGELOG.md                                                # Changes and moved files
 ├── DELIVERY.md                                                 # Customer delivery guide

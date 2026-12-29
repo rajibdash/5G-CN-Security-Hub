@@ -7,15 +7,18 @@ Description: Tests for the device clearance agent and gateway (clearance extra).
 
 import copy
 import json
+import math
 import random
+import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 try:
-    from cryptography.hazmat.primitives import hashes
-    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
+    from security_hub.clearance.behavior import BehavioralBaseline
     from security_hub.clearance.device_agent import RANSecurityAIAgent
     from security_hub.clearance.core_gateway import FiveGCoreAIDomainGateway
 except ModuleNotFoundError as error:
@@ -184,3 +187,79 @@ class ClearanceTests(unittest.TestCase):
             self.assertFalse(self.verify(first)[0])
             self.assertTrue(self.verify(self.signed(timestamp=later.isoformat()))[0])
         self.assertEqual(len(self.gateway.used_nonces), 1)
+
+    def test_a_removed_device_loses_access_and_cannot_replay(self) -> None:
+        used, unused = self.signed(), self.signed()
+        self.assertTrue(self.verify(used)[0])
+        self.assertTrue(self.gateway.revoke_device("gNB-test"))
+        self.assertFalse(self.gateway.revoke_device("gNB-test"))
+        self.assertIn("Unregistered", self.verify(unused)[1])
+        self.gateway.register_device_public_key(
+            "gNB-test", self.agent.public_key_pem, allowed_slices=["eMBB-AI-01"]
+        )
+        self.assertIn("nonce", self.verify(used)[1])
+
+    def test_unsafe_registrations_are_refused(self) -> None:
+        def pem(key) -> bytes:
+            return key.public_key().public_bytes(
+                serialization.Encoding.PEM,
+                serialization.PublicFormat.SubjectPublicKeyInfo,
+            )
+
+        good = self.agent.public_key_pem
+        for device, key, slices in (
+            ("gNB-test", pem(ec.generate_private_key(ec.SECP256R1())), ["s"]),
+            ("new", pem(ec.generate_private_key(ec.SECP384R1())), ["s"]),
+            ("new", pem(rsa.generate_private_key(65537, 2048)), ["s"]),
+            ("new", b"not a key", ["s"]),
+            ("new", good, []), ("new", good, "s"), ("new", good, [" "]),
+            (" ", good, ["s"]), (None, good, ["s"]),
+        ):
+            with self.subTest(device=device, slices=slices):
+                with self.assertRaises(ValueError):
+                    self.gateway.register_device_public_key(device, key, slices)
+        self.assertTrue(self.verify(self.signed())[0])  # The first key still works
+
+    def test_settings_cannot_switch_the_checks_off(self) -> None:
+        for settings in (
+            {"min_required_trust": math.nan}, {"min_required_trust": 0},
+            {"min_required_trust": -1}, {"min_required_trust": True},
+            {"max_token_age_sec": math.inf}, {"max_token_age_sec": 0},
+        ):
+            with self.subTest(settings=settings), self.assertRaises(ValueError):
+                FiveGCoreAIDomainGateway(**settings)
+        with self.assertRaises(ValueError):
+            RANSecurityAIAgent("d", trust_threshold=math.nan)
+
+    def test_missing_or_extra_metrics_get_no_trust(self) -> None:
+        self.train()
+        baseline = self.agent.baseline
+        sample = normal(self.rng)
+        partial = {name: sample[name] for name in list(sample)[:-1]}
+        for features in ({}, partial, {**sample, "new": 0.0}, {**sample, "sinr_db": "20"}):
+            with self.subTest(features=sorted(features)):
+                self.assertEqual(baseline.trust_score(features), 0.0)
+                self.assertFalse(baseline.learn(features))
+        self.assertFalse(BehavioralBaseline().learn({}))
+
+    def test_deeply_nested_tokens_are_rejected(self) -> None:
+        nested: list = []
+        for _ in range(100_000):
+            nested = [nested]
+        token = self.signed()
+        token["payload"]["extra"] = nested
+        self.assertFalse(self.verify(token)[0])
+
+    def test_simultaneous_copies_of_a_token_pass_once(self) -> None:
+        token, results, barrier = self.signed(), [], threading.Barrier(16)
+
+        def send() -> None:
+            barrier.wait()
+            results.append(self.verify(token)[0])
+
+        threads = [threading.Thread(target=send) for _ in range(16)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(sum(results), 1)

@@ -140,6 +140,13 @@ PARTS = (
     ),
     Part(
         "Part 11",
+        "Simulation Results",
+        "docs/results.md",
+        "Lists how many altered packets each protection mode let through, measured over "
+        "five independent runs of 5,000 packets for each attack.",
+    ),
+    Part(
+        "Part 12",
         "Conclusion",
         "docs/conclusion.md",
         "Summarizes what the design establishes, what the prototype shows, the limits "

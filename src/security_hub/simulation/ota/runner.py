@@ -9,6 +9,7 @@ import hashlib
 import json
 import time
 import uuid
+from datetime import datetime, timezone
 
 from .adapters import (
     PacketModelAdapter,
@@ -18,8 +19,8 @@ from .adapters import (
 )
 from .attacks import AttackPlanner
 from .config import ScenarioConfig
-from .outcomes import ExperimentReport, OutcomeLedger, validate_run_id
-from .packets import build_packet, decode_float3, flip_bits, hamming_distance
+from .outcomes import ExperimentReport, OutcomeLedger, build_hash, validate_run_id
+from .packets import flip_bits, hamming_distance, layout_for
 from .traffic import TrafficGenerator
 
 
@@ -27,6 +28,10 @@ class ExperimentRunError(RuntimeError):
     def __init__(self, message: str, failure_record: dict[str, object]) -> None:
         super().__init__(message)
         self.failure_record = failure_record
+
+
+class ExperimentCancelled(ExperimentRunError):
+    """The run was stopped before it finished; its record is not a result."""
 
 
 class ExperimentRunner:
@@ -52,14 +57,21 @@ class ExperimentRunner:
                 scenario.to_mapping(), sort_keys=True, separators=(",", ":")
             ).encode()
         ).hexdigest()
-        planner = AttackPlanner(scenario.attack)
+        planner = AttackPlanner(
+            scenario.attack, layout_for(scenario.protection.mode)
+        )
         ledger = OutcomeLedger(selected_run_id, scenario.scenario_id)
         completed = 0
         try:
             self._adapter.validate_capabilities(scenario)
             self._adapter.reset_session(private_context)
-            baseline = self._verify_baseline(scenario)
-            traffic = TrafficGenerator(scenario.traffic)
+            traffic = TrafficGenerator(
+                scenario.traffic,
+                private_context.application_key
+                if scenario.protection.mode == "cipher_app_auth"
+                else None,
+            )
+            baseline = self._verify_baseline(scenario, traffic)
             next_send = time.monotonic()
             for fixture in traffic.generate(start_id=1):
                 if enforce_pacing:
@@ -126,28 +138,38 @@ class ExperimentRunner:
                 baseline=baseline,
                 records=ledger.records,
             )
-        except Exception as error:
+        except (Exception, KeyboardInterrupt) as error:
             if isinstance(error, ExperimentRunError):
                 raise
+            cancelled = isinstance(error, KeyboardInterrupt)
             failure = {
                 "schema_version": 1,
                 "run_id": selected_run_id,
                 "scenario_id": scenario.scenario_id,
-                "state": "FAILED",
+                "state": "CANCELLED" if cancelled else "FAILED",
+                "ended_at": datetime.now(timezone.utc).isoformat(),
                 "error_type": type(error).__name__,
                 "message": str(error),
                 "completed_packets": completed,
                 "incomplete_packets": scenario.traffic.packets_per_run - completed,
                 "config_hash": config_hash,
+                "build_hash": build_hash(),
             }
+            if cancelled:
+                raise ExperimentCancelled(
+                    f"scenario {scenario.scenario_id!r} was cancelled", failure
+                ) from error
             raise ExperimentRunError(
                 f"scenario {scenario.scenario_id!r} failed: {error}", failure
             ) from error
         finally:
             self._adapter.close()
 
-    def _verify_baseline(self, scenario: ScenarioConfig) -> dict[str, object]:
-        scenario_sdu = build_packet()
+    def _verify_baseline(
+        self, scenario: ScenarioConfig, traffic: TrafficGenerator
+    ) -> dict[str, object]:
+        fixture = traffic.fixture(0, (300.0, 25.0, 2.0))
+        scenario_sdu = fixture.sdu
         pdu = self._adapter.protect(scenario_sdu, packet_id=0)
         received = self._adapter.transmit_and_receive(
             pdu, deadline_s=1.0
@@ -155,11 +177,10 @@ class ExperimentRunner:
         if (
             received.final_stage != "application_accepted"
             or received.delivered_payload != scenario_sdu
-            or decode_float3(scenario_sdu) != (300.0, 25.0, 2.0)
         ):
             raise RuntimeError("noiseless no-attack baseline did not round-trip exactly")
         return {
-            "profile": "ipv4_udp_float3_be_v1",
+            "profile": fixture.layout.name,
             "protection": scenario.protection.mode,
             "state": "passed",
             "packet_id": 0,

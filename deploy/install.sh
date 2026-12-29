@@ -57,6 +57,9 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 "$target/bin/security-hub-train-baseline" \
     examples/normal_telemetry.jsonl "$work/baseline.json" >/dev/null
+"$target/bin/security-hub-score-telemetry" \
+    "$work/baseline.json" examples/mixed_telemetry.jsonl >/dev/null
+"$target/bin/python" examples/run_hub_demo.py >/dev/null
 "$target/bin/security-hub-run-ota" examples/ota_packet_scenario.json \
     --demo-context --no-pacing --output-dir "$work/ota" >"$work/result.json"
 "$target/bin/python" - "$work/result.json" <<'PY'

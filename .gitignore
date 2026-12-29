@@ -1,3 +1,4 @@
+# Author: Rajib Dash
 # Python
 __pycache__/
 *.py[cod]
@@ -10,6 +11,13 @@ __pycache__/
 # Output of the documented commands
 /artifacts/
 /baseline-model.json
+
+# C and C++ build output, for the planned eBPF filter
+*.o
+*.so
+
+# Local Claude Code settings
+.claude/settings.local.json
 
 # Temporary files
 *.tmp

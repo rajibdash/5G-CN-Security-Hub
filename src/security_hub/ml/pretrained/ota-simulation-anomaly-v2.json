@@ -1,0 +1,65 @@
+{
+  "features": {
+    "accepted_mutation_rate": {
+      "center": 0.0,
+      "scale": 2.6785714285714288e-05
+    },
+    "application_schema_reject_rate": {
+      "center": 0.0,
+      "scale": 2.6785714285714288e-05
+    },
+    "delivery_timeout_rate": {
+      "center": 0.0,
+      "scale": 2.6785714285714288e-05
+    },
+    "targeted_mutation_rate": {
+      "center": 0.0,
+      "scale": 2.6785714285714288e-05
+    },
+    "unresolved_rate": {
+      "center": 0.0,
+      "scale": 2.6785714285714288e-05
+    }
+  },
+  "format_version": 1,
+  "model_type": "robust_z_ota_simulation_baseline",
+  "model_version": "ota-simulation-anomaly-v2",
+  "threshold": 3.5,
+  "training_rows": 320,
+  "validation": {
+    "dataset": "packet-model-runs-v1",
+    "dataset_seed": 20261229,
+    "dataset_sha256": "d28ec33b852101fb2ea183d4d261d7a54ce50936de5ba1399502fef0bb173df2",
+    "false_negative": 0,
+    "false_positive": 0,
+    "false_positive_rate": 0.0,
+    "gated_review_mode": "cipher_only",
+    "gates": {
+      "max_false_positive_rate": 0.05,
+      "minimum_recall": 0.95,
+      "passed": true
+    },
+    "label": "configured protection mode, not the run outcome",
+    "nominal_rows": 60,
+    "packets_per_training_run": 100,
+    "packets_per_validation_run": 5000,
+    "recall": 1.0,
+    "review_modes": {
+      "cipher_only": {
+        "flagged": 30,
+        "runs": 30,
+        "runs_with_an_accepted_altered_packet": 30
+      },
+      "cipher_shuffle": {
+        "flagged": 21,
+        "runs": 30,
+        "runs_with_an_accepted_altered_packet": 21
+      }
+    },
+    "review_rows": 30,
+    "rows": 90,
+    "threshold_selection": "fixed robust-z design threshold",
+    "true_negative": 60,
+    "true_positive": 30
+  }
+}

@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+
+"""
+Author: Rajib Dash
+Description: Score telemetry JSONL with a trained baseline; advisory output only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+
+from security_hub.files import command
+from security_hub.ml.detector import RobustBaselineDetector
+from security_hub.ml.train import read_records
+
+
+@command
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Score telemetry JSONL with a trained baseline. Advisory only."
+    )
+    parser.add_argument("model", help="JSON model from security-hub-train-baseline")
+    parser.add_argument("input", help="JSONL records with a metrics object")
+    args = parser.parse_args()
+    model = RobustBaselineDetector.load(args.model)
+    records = read_records(args.input)
+    if not records:
+        raise ValueError(f"{args.input}: contains no events")
+    for line_number, record, metrics in records:
+        result = model.score(metrics)
+        print(
+            json.dumps(
+                {
+                    "event_id": record.get("event_id", f"line-{line_number}"),
+                    "anomaly": result.anomaly,
+                    "score": round(result.score, 3),
+                    "threshold": result.threshold,
+                    "top_metric": model.top_metric(metrics),
+                    "model_version": result.model_version,
+                    "executable": False,
+                },
+                sort_keys=True,
+            )
+        )
+
+
+if __name__ == "__main__":
+    main()

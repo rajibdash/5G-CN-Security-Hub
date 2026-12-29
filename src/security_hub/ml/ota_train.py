@@ -2,7 +2,7 @@
 
 """
 Author: Rajib Dash
-Description: Train and validate the OTA simulation anomaly baseline.
+Description: Train and validate the OTA simulation anomaly baseline on simulator runs.
 """
 
 from __future__ import annotations
@@ -10,102 +10,204 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import random
-from pathlib import Path
+from concurrent.futures import ProcessPoolExecutor
+from typing import Any
 
+from security_hub.files import command
 from security_hub.ml.ota_detector import (
+    OTA_FEATURE_NAMES,
     OtaSimulationDetector,
     validate_detector,
 )
+from security_hub.simulation.ota.adapters import PrivateContext
+from security_hub.simulation.ota.config import ScenarioConfig
+from security_hub.simulation.ota.runner import ExperimentRunner
 
 
-DATASET_VERSION = "synthetic-ota-outcomes-v2"
-DATASET_SEED = 20261201
+DATASET_VERSION = "packet-model-runs-v1"
+DATASET_SEED = 20261229
+TRAINING_PACKETS = 100
+VALIDATION_PACKETS = 5_000  # The minimum the simulation design asks for
+THRESHOLD = 3.5
+
+# The label is the configured protection, not the outcome of the run. A run is
+# nominal when the protection authenticates every byte that the attack can change.
+NOMINAL_MODES = ("cipher_nia", "cipher_app_auth")
+# Shuffling lets so few altered packets through that some runs contain none. Those
+# runs look the same as protected ones, so its recall is reported but not gated.
+GATED_REVIEW_MODE = "cipher_only"
+REVIEW_MODES = (GATED_REVIEW_MODE, "cipher_shuffle")
+PAIRED_ATTACKS = (
+    ("checksum_payload", "acceleration_exponent_lsb"),
+    ("checksum_payload", "acceleration_fraction_msb"),
+    ("checksum_payload", "acceleration_sign"),
+    ("payload_payload", "position_velocity_fraction_msb"),
+)
+RANDOM_ATTACK = ("random_bits", None)
+# Application authentication does not cover packet headers, which random flips can
+# change. That combination is neither nominal nor unprotected, so it is left out.
+NOMINAL_CASES = tuple(
+    (mode, *attack)
+    for attack in (*PAIRED_ATTACKS, RANDOM_ATTACK)
+    for mode in NOMINAL_MODES
+    if (mode, attack) != ("cipher_app_auth", RANDOM_ATTACK)
+)
+REVIEW_CASES = tuple(
+    (mode, *attack) for attack in PAIRED_ATTACKS for mode in REVIEW_MODES
+)
 
 
-def synthetic_nominal_row(rng: random.Random) -> dict[str, float]:
-    accepted = rng.uniform(0.0, 0.003)
-    delivery = rng.uniform(0.955, 0.999)
-    return {
-        "accepted_mutation_rate": accepted,
-        "conditional_mutation_rate": accepted / delivery,
-        "targeted_mutation_rate": accepted * rng.uniform(0.0, 0.75),
-        "delivery_rate": delivery,
-        "transport_reject_rate": rng.uniform(0.0, 0.04),
-        "application_schema_reject_rate": rng.uniform(0.0, 0.005),
-        "delivery_timeout_rate": rng.uniform(0.0, 0.005),
-        "unresolved_rate": 0.0,
-    }
+def simulate(
+    *, mode: str, family: str, target: str | None, flips: int, packets: int, seed: int
+) -> dict[str, Any]:
+    """Run one isolated attack scenario and return its report."""
+    scenario = ScenarioConfig.from_mapping(
+        {
+            "schema_version": 1,
+            "scenario_id": f"model-{mode}-{family}",
+            "tier": "packet_model",
+            "mode": "controlled_mutation",
+            "traffic": {
+                "profile": "ipv4_udp_float3_be_v1",
+                "packets_per_run": packets,
+                "interval_ms": 0,
+                "distribution": "varied_finite_float32",
+                "seed": seed,
+            },
+            "attack": {
+                "family": family,
+                "total_flipped_bits": flips,
+                "target": target,
+                "seed": seed + 1,
+            },
+            "protection": {"mode": mode, "private_context_ref": "model-training"},
+            "channel": {"model": "noiseless", "seed": seed + 2},
+            "receiver": {
+                "delivery_deadline_ms": 100,
+                "schema_policy": "finite_float3",
+            },
+            "output": {"lab_only": True, "retain_raw_iq": False},
+        }
+    )
+
+    def key(label: str) -> bytes:
+        return hashlib.sha256(f"model-training:{seed}:{label}".encode()).digest()
+
+    context = PrivateContext(
+        key("cipher"),
+        key("integrity"),
+        key("shuffle"),
+        "model-training",
+        key("application"),
+    )
+    report = ExperimentRunner().run(scenario, context, enforce_pacing=False)
+    return report.to_mapping(include_positions=False)
 
 
-def synthetic_review_row(rng: random.Random) -> dict[str, float]:
-    accepted = rng.uniform(0.08, 0.45)
-    unresolved = rng.choice([0.0, rng.uniform(0.015, 0.08)])
-    return {
-        "accepted_mutation_rate": accepted,
-        "conditional_mutation_rate": rng.uniform(0.20, 0.85),
-        "targeted_mutation_rate": accepted * rng.uniform(0.25, 1.0),
-        "delivery_rate": rng.uniform(0.65, 0.995),
-        "transport_reject_rate": rng.uniform(0.0, 0.08),
-        "application_schema_reject_rate": rng.uniform(0.0, 0.04),
-        "delivery_timeout_rate": rng.uniform(0.0, 0.10),
-        "unresolved_rate": unresolved,
-    }
+def _simulated_row(arguments: dict[str, Any]) -> dict[str, float]:
+    rates = simulate(**arguments)["metrics"]["rates"]
+    return {name: rates[name] for name in OTA_FEATURE_NAMES}
 
 
 def generate_dataset(
     *,
     seed: int = DATASET_SEED,
     training_rows: int = 320,
-    nominal_validation_rows: int = 120,
-    review_validation_rows: int = 120,
+    nominal_validation_rows: int = 60,
+    review_validation_rows: int = 60,
+    validation_packets: int = VALIDATION_PACKETS,
+    workers: int = 1,
 ) -> tuple[list[dict[str, float]], list[dict[str, float]], list[bool]]:
+    """Simulate every row. The result does not depend on the number of workers."""
     if min(training_rows, nominal_validation_rows, review_validation_rows) < 20:
-        raise ValueError("each synthetic split requires at least 20 rows")
-    rng = random.Random(seed)
-    training = [synthetic_nominal_row(rng) for _ in range(training_rows)]
-    validation = [
-        synthetic_nominal_row(rng) for _ in range(nominal_validation_rows)
-    ] + [synthetic_review_row(rng) for _ in range(review_validation_rows)]
+        raise ValueError("each split requires at least 20 simulator runs")
+    runs = []
+    # Each split has its own random stream, so no seed or key is shared by design
+    for split, cases, count, packets in (
+        ("training", NOMINAL_CASES, training_rows, TRAINING_PACKETS),
+        ("nominal", NOMINAL_CASES, nominal_validation_rows, validation_packets),
+        ("review", REVIEW_CASES, review_validation_rows, validation_packets),
+    ):
+        rng = random.Random(f"{seed}:{split}")
+        for index in range(count):
+            mode, family, target = cases[index % len(cases)]
+            runs.append(
+                {
+                    "mode": mode,
+                    "family": family,
+                    "target": target,
+                    "flips": rng.choice((2, 4)),
+                    "packets": packets,
+                    "seed": rng.randrange(1 << 31),
+                }
+            )
+    if workers > 1:
+        with ProcessPoolExecutor(workers) as pool:
+            rows = list(pool.map(_simulated_row, runs))
+    else:
+        rows = [_simulated_row(run) for run in runs]
     labels = [False] * nominal_validation_rows + [True] * review_validation_rows
-    return training, validation, labels
+    return rows[:training_rows], rows[training_rows:], labels
 
 
 def train_validated_model(
     *,
-    output: str | Path,
     seed: int = DATASET_SEED,
-    model_version: str = "ota-simulation-anomaly-v1",
+    model_version: str = "ota-simulation-anomaly-v2",
+    workers: int = 1,
 ) -> OtaSimulationDetector:
-    training, validation_rows, labels = generate_dataset(seed=seed)
+    training, validation_rows, labels = generate_dataset(seed=seed, workers=workers)
     dataset_bytes = json.dumps(
-        {
-            "training": training,
-            "validation": validation_rows,
-            "labels": labels,
-        },
+        {"training": training, "validation": validation_rows, "labels": labels},
         sort_keys=True,
         separators=(",", ":"),
     ).encode()
     model = OtaSimulationDetector.fit(
-        training, model_version=model_version, threshold=3.5
+        training,
+        resolution=3 / (len(training) * TRAINING_PACKETS),
+        threshold=THRESHOLD,
+        model_version=model_version,
     )
-    validation = validate_detector(model, validation_rows, labels)
+    first_review = labels.index(True)
+    nominal, review = validation_rows[:first_review], validation_rows[first_review:]
+    by_mode = {
+        mode: review[index :: len(REVIEW_MODES)]
+        for index, mode in enumerate(REVIEW_MODES)
+    }
+    gated = by_mode[GATED_REVIEW_MODE]
+    validation = validate_detector(
+        model, nominal + gated, [False] * len(nominal) + [True] * len(gated)
+    )
     validation.update(
         {
             "dataset": DATASET_VERSION,
             "dataset_seed": seed,
             "dataset_sha256": hashlib.sha256(dataset_bytes).hexdigest(),
+            "gated_review_mode": GATED_REVIEW_MODE,
+            "label": "configured protection mode, not the run outcome",
+            "packets_per_training_run": TRAINING_PACKETS,
+            "packets_per_validation_run": VALIDATION_PACKETS,
+            "review_modes": {
+                mode: {
+                    "runs": len(rows),
+                    "flagged": sum(model.score(row).anomaly for row in rows),
+                    "runs_with_an_accepted_altered_packet": sum(
+                        row["accepted_mutation_rate"] > 0 for row in rows
+                    ),
+                }
+                for mode, rows in by_mode.items()
+            },
             "threshold_selection": "fixed robust-z design threshold",
         }
     )
     if validation["gates"]["passed"] is not True:
-        raise RuntimeError("synthetic OTA validation gates did not pass")
-    model = model.with_validation(validation)
-    model.save(output)
-    return model
+        raise RuntimeError(f"OTA validation gates did not pass: {validation}")
+    return model.with_validation(validation)
 
 
+@command
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=(
@@ -115,17 +217,24 @@ def main() -> None:
     parser.add_argument(
         "output",
         nargs="?",
-        default="artifacts/ota-simulation-anomaly-v1.json",
+        default="artifacts/ota-simulation-anomaly-v2.json",
         help="destination JSON model artifact",
     )
     parser.add_argument("--seed", type=int, default=DATASET_SEED)
-    parser.add_argument("--model-version", default="ota-simulation-anomaly-v1")
-    args = parser.parse_args()
-    model = train_validated_model(
-        output=args.output,
-        seed=args.seed,
-        model_version=args.model_version,
+    parser.add_argument("--model-version", default="ota-simulation-anomaly-v2")
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=max(1, min(8, (os.cpu_count() or 1) - 1)),
+        help="parallel processes; the result is the same for any number",
     )
+    args = parser.parse_args()
+    if args.workers < 1:
+        parser.error("--workers must be at least 1")
+    model = train_validated_model(
+        seed=args.seed, model_version=args.model_version, workers=args.workers
+    )
+    model.save(args.output)
     validation = model.validation
     print(
         f"trained and validated {model.model_version}: "

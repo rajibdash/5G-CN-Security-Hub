@@ -11,7 +11,7 @@ See `docs/guides/ai-agents.md` for the integration and safety boundaries.
 
 - `packages/`: Python wheel and source distribution.
 - `deploy/`: installer and container recipe; see `docs/guides/deployment.md`.
-- `examples/`: synthetic input and the device clearance demo.
+- `examples/`: synthetic input, the Hub demo, and the device clearance demo.
 - `docs/` and `README.md`: design and usage documentation. Start with `docs/README.md`.
 - `CHANGELOG.md`: changes in each version, including moved files.
 - `BUILD_INFO.json`: package version and source commit.
@@ -39,6 +39,8 @@ python -m venv .venv
 . .venv/bin/activate
 python -m pip install packages/*.whl
 security-hub-train-baseline examples/normal_telemetry.jsonl baseline-model.json
+security-hub-score-telemetry baseline-model.json examples/mixed_telemetry.jsonl
+python examples/run_hub_demo.py
 security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing
 ```
 

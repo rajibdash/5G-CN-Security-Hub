@@ -1,3 +1,4 @@
+# Author: Rajib Dash
 [build-system]
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
@@ -31,6 +32,8 @@ Security = "https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN
 
 [project.scripts]
 security-hub-train-baseline = "security_hub.ml.train:main"
+security-hub-score-telemetry = "security_hub.ml.score:main"
+security-hub-verify-repo = "security_hub.agents.repository:main"
 security-hub-train-ota-baseline = "security_hub.ml.ota_train:main"
 security-hub-run-ota = "security_hub.simulation.ota.cli:main"
 

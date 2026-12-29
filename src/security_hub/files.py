@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+
+"""
+Author: Rajib Dash
+Description: Shared JSON loading and error reporting for the command-line tools.
+"""
+
+from __future__ import annotations
+
+import functools
+import json
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+
+def parse_json(text: str) -> object:
+    """Parse JSON, reporting any malformed input as ValueError."""
+    try:
+        return json.loads(text)
+    except RecursionError:
+        raise ValueError("JSON is nested too deeply") from None
+
+
+def read_json_object(path: str | Path) -> dict:
+    """Load a file that must contain one JSON object."""
+    try:
+        value = parse_json(Path(path).read_text(encoding="utf-8"))
+    except ValueError as error:
+        raise ValueError(f"{path}: {error}") from error
+    if not isinstance(value, dict):
+        raise ValueError(f"{path}: expected a JSON object")
+    return value
+
+
+def command(main: Callable[[], None]) -> Callable[[], None]:
+    """Report bad input as one line and exit status 2, without a traceback."""
+
+    @functools.wraps(main)
+    def wrapper() -> None:
+        try:
+            main()
+        except (OSError, ValueError) as error:
+            print(f"error: {error}", file=sys.stderr)
+            raise SystemExit(2) from error
+
+    return wrapper

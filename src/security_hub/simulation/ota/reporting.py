@@ -55,6 +55,7 @@ def sanitized_hub_event(report: ExperimentReport) -> dict[str, object]:
             report.records[0].protection if report.records else "not_exercised"
         ),
         "config_hash": report.config_hash,
+        "build_hash": report.build_hash,
         "counts": {
             "submitted_packets": metrics["submitted_packets"],
             "actually_injected_packets": metrics["actually_injected_packets"],
@@ -75,15 +76,30 @@ def sanitized_hub_event(report: ExperimentReport) -> dict[str, object]:
 
 
 def persist_report(report: ExperimentReport, output_dir: str | Path) -> Path:
-    validate_run_id(report.run_id)
+    return _write_record(report.run_id, report.to_mapping(), output_dir)
+
+
+def persist_failure(
+    failure_record: dict[str, object], output_dir: str | Path
+) -> Path:
+    """Keep the record of a failed or cancelled run next to the completed ones."""
+    if failure_record.get("state") not in {"FAILED", "CANCELLED"}:
+        raise ValueError("only failed or cancelled runs have a failure record")
+    return _write_record(str(failure_record["run_id"]), failure_record, output_dir)
+
+
+def _write_record(
+    run_id: str, record: dict[str, object], output_dir: str | Path
+) -> Path:
+    validate_run_id(run_id)
     directory = Path(output_dir)
     directory.mkdir(parents=True, exist_ok=True)
-    destination = directory / f"{report.run_id}.json"
-    temporary = destination.with_suffix(".json.tmp")
-    temporary.write_text(
-        json.dumps(report.to_mapping(), sort_keys=True, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    destination = directory / f"{run_id}.json"
+    content = json.dumps(record, sort_keys=True, indent=2) + "\n"
+    if destination.exists() and destination.read_text(encoding="utf-8") != content:
+        raise FileExistsError(f"{destination} already holds another run")
+    temporary = directory / f"{run_id}.json.tmp"
+    temporary.write_text(content, encoding="utf-8")
     temporary.replace(destination)
     return destination
 

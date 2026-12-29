@@ -181,7 +181,7 @@ sequenceDiagram
 
 ### Proposed: quarantine slice first
 
-This is a design only and is not implemented yet. A device starts in an isolated slice and moves to production after its attestation is verified.
+The prototype models these decisions in software. The network signaling, attestation, and socket filter are design only. A device starts in an isolated slice and moves to production after its attestation is verified.
 
 ```mermaid
 %%{init: {"layout": "dagre"}}%%
@@ -261,7 +261,7 @@ flowchart LR
 
 **Recommendation:** enable and verify user-plane integrity protection wherever the deployment supports it.
 
-The model uses synthetic packets and stand-in cryptography, with one run of 100 packets per mode. It does not show how likely such an attack is over the air. See the [simulation design](design/ota-bit-flip-simulation-design.md).
+The table shows one run of 100 packets per mode. Over five runs of 5,000 packets, 50.66%, 0.68%, and 0% were accepted; see the [full results](results.md). The model uses synthetic packets and stand-in cryptography. It does not show how likely such an attack is over the air. See the [simulation design](design/ota-bit-flip-simulation-design.md).
 
 ## 7. Which threats come first
 
@@ -292,8 +292,11 @@ These priorities come from the published 5G vulnerability survey reviewed in the
 | Advisory agents and telemetry detector | Run on synthetic data |
 | Bit-flip packet simulation and its anomaly model | Run on synthetic data |
 | Hub integration with a 5G Core | Design only |
-| Quarantine slice and on-device socket control | Design only |
-| Agent credentials, discovery, and revocation | Design only |
+| Access policy, quarantine flow, on-device agent access, and audit log | Lab version runs on example data |
+| Short-lived agent grants and revocation | Lab version runs with a shared key |
+| Repository verification agents | Run in CI |
+| Real slice change, attestation, and eBPF socket filter | Design only |
+| Managed agent credentials and discovery | Design only |
 | 6G AI domain and other 6G extensions | Design only, based on studies that are still changing |
 
 The [status tracker](status.md) lists each item, its missing parts, and the open design questions.
@@ -324,9 +327,10 @@ python -m venv .venv
 . .venv/bin/activate
 python -m pip install -e '.[clearance]'
 python examples/run_clearance_demo.py
+python examples/run_hub_demo.py
 security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing
 ```
 
-The first demo shows device clearance, and the second runs the encryption-only simulation. For the other rows in section 6, copy the scenario file and set `protection.mode` to `cipher_shuffle` or `cipher_nia`.
+The first demo shows device clearance. The second shows quarantine and on-device agents reaching the PS domain. The last command runs the encryption-only simulation. For the other rows in section 6, copy the scenario file and set `protection.mode` to `cipher_shuffle` or `cipher_nia`.
 
 <p align="center"><a href="design/security-hub-design.md">Design document</a> · <a href="guides/ai-agents.md">AI agents guide</a> · <a href="guides/deployment.md">Deployment guide</a> · <a href="reference-synthesis.md">Sources</a> · <a href="../LICENSE">GPLv3</a></p>

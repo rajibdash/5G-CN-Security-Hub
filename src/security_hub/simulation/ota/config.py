@@ -5,10 +5,13 @@ Description: Scenario configuration schema and validation.
 
 from __future__ import annotations
 
-import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Mapping
+
+from security_hub.files import read_json_object
+
+MAXIMUM_RUN_SECONDS = 3_600
 
 
 class ScenarioConfigurationError(ValueError):
@@ -142,6 +145,11 @@ class ScenarioConfig:
             raise ScenarioConfigurationError(
                 "traffic.interval_ms must be non-negative"
             )
+        if (
+            self.traffic.interval_ms * self.traffic.packets_per_run
+            > MAXIMUM_RUN_SECONDS * 1000
+        ):
+            raise ScenarioConfigurationError("a paced run may last at most one hour")
 
         if self.attack.family not in {
             "none",
@@ -201,11 +209,9 @@ class ScenarioConfig:
 
 def load_scenario_json(path: str | Path) -> ScenarioConfig:
     try:
-        value = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
+        value = read_json_object(path)
+    except (OSError, ValueError) as error:
         raise ScenarioConfigurationError(f"cannot load scenario: {error}") from error
-    if not isinstance(value, dict):
-        raise ScenarioConfigurationError("scenario root must be an object")
     return ScenarioConfig.from_mapping(value)
 
 
@@ -302,7 +308,10 @@ def _integer(value: object, path: str) -> int:
 def _number(value: object, path: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ScenarioConfigurationError(f"{path} must be a number")
-    result = float(value)
+    try:
+        result = float(value)
+    except OverflowError:
+        raise ScenarioConfigurationError(f"{path} is out of range") from None
     if result != result or result in {float("inf"), float("-inf")}:
         raise ScenarioConfigurationError(f"{path} must be finite")
     return result
