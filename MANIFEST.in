@@ -3,4 +3,5 @@
 include CHANGELOG.md DELIVERY.md SECURITY.md
 recursive-include bpf *.c *.py
 recursive-include examples *.json *.jsonl *.py
+include simulations/handover_keys.pv
 recursive-include tests *.py

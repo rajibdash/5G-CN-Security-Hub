@@ -81,6 +81,7 @@ class Site:
             process.communicate()  # Also closes the pipe
         self.server.shutdown()
         self.server.server_close()
+        self.watchdog.close()
 
 
 def port_of(process: subprocess.Popen[str]) -> int:

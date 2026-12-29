@@ -4,6 +4,8 @@
 
 ### Changed
 
+- The release workflow uploads to PyPI only if the repository variable `PUBLISH_TO_PYPI` is `true`, so a missing PyPI publisher no longer fails a release.
+- The source archive includes the ProVerif model that a test reads.
 - Policy files need `production_trust_with_agents`. The version of the lab policy is now `lab-access-policy-v2`, and that of the PS-domain check `lab-ps-access-v2`.
 - A grant that is not yet valid raises "not valid yet". One without a deadline, past its deadline, or with a deadline beyond the longest lifetime raises `GrantDeadlineError`, a kind of `GrantError`.
 - `HubService` refuses a `slice_renewal_s` that is not a positive number.
@@ -20,6 +22,7 @@
 - The delivery ZIP includes `simulations/`, which the documents link to.
 - A [defense-in-depth document](docs/design/defense-in-depth.md) for each layer, with what happens when the network changes during a clearance.
 - `QuarantineController.return_for_clearance`.
+- `SliceWatchdog.close` stops its threads.
 - `SliceWatchdog` and `RemoteSlices`: a watchdog on another host withdraws every slice about 15 seconds after the Hub stops renewing it. A [design document](docs/design/hub-outage-security.md) describes the threats while the Hub is down, and `scripts/measure_outage.py` measures them.
 - A test and a measurement under overload: with twice as many clients as the Hub accepts, no check is skipped.
 - [Simulations](simulations/README.md) of the satellite rules with SGP4, ProVerif, and ns-3, with their results in the TN-NTN design and further satellite challenges.

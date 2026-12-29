@@ -7,9 +7,9 @@ Description: Tests for the OTA anomaly model, its training data, and its agent.
 
 import json
 import math
-import os
 import signal
 import tempfile
+import threading
 from pathlib import Path
 from unittest import TestCase, skipUnless
 
@@ -44,7 +44,8 @@ class OtaMlTests(TestCase):
         reached = False
         with self.assertRaises(KeyboardInterrupt):
             with ota_train._interrupts_delayed():
-                os.kill(os.getpid(), signal.SIGINT)
+                # To this thread: another one could take a signal for the process
+                signal.pthread_kill(threading.get_ident(), signal.SIGINT)
                 reached = True
         self.assertTrue(reached)
 

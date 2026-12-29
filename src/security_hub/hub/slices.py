@@ -17,7 +17,7 @@ from concurrent.futures import Future, ThreadPoolExecutor, wait
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, TypeVar
 
 from security_hub.checks import is_name, is_number, require_name
 from security_hub.files import parse_json
@@ -28,6 +28,8 @@ _MAXIMUM_BATCH = 50_000  # Bytes of names in one request
 _PAUSE_S = 5.0  # No changes for this long after the watchdog did not answer
 _ANSWER_S = 1.0  # The watchdog answers within about this, even when the core is slow
 _WORKERS = 16
+
+_Result = TypeVar("_Result")
 
 
 class SliceControl(Protocol):
@@ -159,6 +161,16 @@ class LabCore:
         return {name for name in device_ids if not self.allowed(name) - self._default}
 
 
+def _submit(
+    pool: ThreadPoolExecutor, work: Callable[..., _Result], *arguments: object
+) -> Future[_Result]:
+    """Start work in a pool, or raise OSError after ``SliceWatchdog.close``."""
+    try:
+        return pool.submit(work, *arguments)
+    except RuntimeError as error:
+        raise OSError("the watchdog is stopping") from error
+
+
 class SliceWatchdog:
     """Withdraws every slice by itself when the Hub falls silent.
 
@@ -202,6 +214,16 @@ class SliceWatchdog:
             raise ValueError(f"{path}: expected a list of device names")
         self._until = dict.fromkeys(names, clock() + lease_s)
 
+    def close(self) -> None:
+        """Stop the threads. Call it after the last request, when the server is closed.
+
+        Slices stay as they are, and their names stay in the file for the next start.
+        Core calls that were already requested still take place. A later request gets an
+        error.
+        """
+        for pool in (self._pool, self._expiry_pool):
+            pool.shutdown(wait=False)
+
     def handle(
         self, name: str, role: str, path: str, body: object
     ) -> tuple[int, dict[str, object]]:
@@ -239,7 +261,7 @@ class SliceWatchdog:
                 key=lambda name: (self._expiry_failures.get(name, 0), name),
             )
             for name in ended:
-                self._expiring[name] = self._expiry_pool.submit(self._expire, name)
+                self._expiring[name] = _submit(self._expiry_pool, self._expire, name)
             started = list(self._expiring.values())
         wait(started, timeout=_ANSWER_S)
         with self._lock:
@@ -321,7 +343,12 @@ class SliceWatchdog:
         for name in names:
             busy = self._take(name)
             if busy.acquire(blocking=False):
-                started[name] = self._pool.submit(self._end_and_release, name, busy)
+                try:
+                    started[name] = _submit(self._pool, self._end_and_release, name, busy)
+                except OSError:
+                    busy.release()
+                    self._drop(name)
+                    raise
             else:
                 self._drop(name)
         wait(started.values(), timeout=_ANSWER_S)
@@ -383,11 +410,11 @@ class SliceWatchdog:
                 self._drop(name)
 
         try:
-            future = self._pool.submit(run)
-        except RuntimeError as error:  # The pool was shut down
+            future = _submit(self._pool, run)
+        except OSError:
             busy.release()
             self._drop(name)
-            raise OSError("the watchdog is stopping") from error
+            raise
         try:
             future.result(timeout=max(0.0, deadline - time.monotonic()))
         except FutureTimeout as error:

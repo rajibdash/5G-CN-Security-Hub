@@ -40,6 +40,7 @@ SOURCES = (
     "bpf",
     "docs/pypi.md",
     "examples",
+    "simulations/handover_keys.pv",
     "src",
     "tests",
 )

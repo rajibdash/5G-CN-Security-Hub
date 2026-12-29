@@ -84,8 +84,8 @@ first. It then builds and tests the image on Intel/AMD and ARM machines, and pub
 both under one name in the GitHub container registry. If only the image jobs
 fail, the release stays valid and those jobs can be run again alone.
 
-The same applies to the job that uploads the Python package to PyPI. It works only
-after the owner of the PyPI project has added this trusted publisher there:
+The same applies to the job that uploads the Python package to PyPI. It is off
+until the owner of the PyPI project has added this trusted publisher there:
 
 | Field | Value |
 | --- | --- |
@@ -96,8 +96,10 @@ after the owner of the PyPI project has added this trusted publisher there:
 | Environment name | `pypi` |
 
 PyPI answers `invalid-publisher` if this entry is missing or a value differs. After
-correcting it, open the Release workflow on the Actions page, choose
+adding it, open the Release workflow on the Actions page, choose
 **Run workflow**, and enter the version tag, for example `v0.2.2`. This uploads the
-published files without building them again.
+published files without building them again. To upload every later release by itself,
+set the repository variable `PUBLISH_TO_PYPI` to `true` (Settings, Secrets and
+variables, Actions, Variables).
 
 A version on PyPI cannot be replaced. To correct one, release a new version.

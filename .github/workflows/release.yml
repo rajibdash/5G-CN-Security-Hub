@@ -130,7 +130,10 @@ jobs:
   # PyPI trusts this workflow directly, so no password or token is stored
   pypi:
     needs: release
-    if: ${{ !cancelled() && (needs.release.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    # Off until the owner has registered the publisher on PyPI (see DELIVERY.md)
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'workflow_dispatch' ||
+      (needs.release.result == 'success' && vars.PUBLISH_TO_PYPI == 'true')) }}
     runs-on: ubuntu-latest
     environment: pypi
     permissions:

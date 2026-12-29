@@ -730,6 +730,7 @@ class ServiceTests(unittest.TestCase):
         core = LabCore()
         core.register("d")
         watchdog = SliceWatchdog(core, self.folder / "slices.json", lease_s=1.0)
+        self.addCleanup(watchdog.close)
         quick = patch.object(HubServer, "maintenance_interval_s", 0.05)
         quick.start()
         self.addCleanup(quick.stop)

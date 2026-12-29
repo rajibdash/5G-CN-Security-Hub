@@ -627,7 +627,13 @@ class WatchdogTests(HubTestCase):
             self.core.register(name)
 
     def restart(self) -> SliceWatchdog:
-        return SliceWatchdog(self.core, self.file, clock=lambda: self.now)
+        return self.closed_later(
+            SliceWatchdog(self.core, self.file, clock=lambda: self.now)
+        )
+
+    def closed_later(self, watchdog: SliceWatchdog) -> SliceWatchdog:
+        self.addCleanup(watchdog.close)
+        return watchdog
 
     def post(self, path: str, body: Mapping[str, object]) -> dict[str, Any]:
         self.now += self.delay
@@ -776,7 +782,7 @@ class WatchdogTests(HubTestCase):
         self.assertEqual(json.loads(self.file.read_text()), [])
 
     def test_a_slow_core_neither_delays_the_answer_nor_other_devices(self) -> None:
-        self.watchdog = SliceWatchdog(self.core, self.file)  # A real clock
+        self.watchdog = self.closed_later(SliceWatchdog(self.core, self.file))  # A real clock
         self.slices = RemoteSlices(self)
         for name in ("d", "e"):
             self.slices.authorize(name, "ps")
@@ -928,6 +934,33 @@ class WatchdogTests(HubTestCase):
         self.assertEqual(self.watchdog._until, {})
         self.assertEqual(self.watchdog._expiry_failures, {})
 
+    def test_a_closed_watchdog_stops_its_threads(self) -> None:
+        before = set(threading.enumerate())
+        self.watchdog = self.restart()
+        self.slices.authorize("d", "ps")
+        self.now += 16
+        self.watchdog.maintain()
+        self.slices.authorize("e", "ps")
+        started = set(threading.enumerate()) - before
+        self.assertTrue(started)
+        self.watchdog.close()
+        for thread in started:
+            thread.join(5)
+            self.assertFalse(thread.is_alive())
+        for path, body in (
+            ("/v1/authorize", {"device_id": "d", "slice": "ps"}),
+            ("/v1/withdraw", {"device_id": "e"}),
+            ("/v1/withdraw_all", {"device_ids": ["d", "e"]}),
+        ):
+            with self.subTest(path=path), self.assertRaisesRegex(OSError, "stopping"):
+                self.watchdog_post(path, body)
+        self.now += 16
+        with self.assertRaisesRegex(OSError, "stopping"):
+            self.watchdog.maintain()
+        self.assertEqual(self.watchdog._busy, {})
+        # The next start still knows the slice, and ends it
+        self.assertEqual(json.loads(self.file.read_text()), ["e"])
+
     def test_a_withdrawal_is_forgotten_at_once(self) -> None:
         for name in ("d", "e"):
             self.slices.authorize(name, "ps")
@@ -990,7 +1023,7 @@ class WatchdogTests(HubTestCase):
         return answer
 
     def test_many_withdrawals_in_one_request(self) -> None:
-        self.watchdog = SliceWatchdog(self.core, self.file)  # A real clock
+        self.watchdog = self.closed_later(SliceWatchdog(self.core, self.file))  # A real clock
         self.slices = RemoteSlices(self)
         names = [f"d{number}" for number in range(100)]
         for name in names:
