@@ -2,6 +2,8 @@
 
 <p align="center">
   <a href="https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/actions/workflows/ci.yml"><img src="https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/actions/workflows/release.yml"><img src="https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/actions/workflows/release.yml/badge.svg" alt="Release build"></a>
+  <a href="https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/releases"><img src="https://img.shields.io/github/v/release/rajibdash/Security-Hub-framework-design-for-5G-CN?label=version" alt="Latest released version"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.10%2B-blue?logo=python&logoColor=white" alt="Python 3.10+"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-blue" alt="License: GPL v3"></a>
   <a href="docs/design/security-hub-design.md"><img src="https://img.shields.io/badge/docs-design%20document-informational" alt="Docs"></a>
