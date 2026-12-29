@@ -31,6 +31,7 @@ except ModuleNotFoundError as error:
     raise unittest.SkipTest("requires the optional clearance extra") from error
 
 from security_hub.agents import GovernanceAgent, GrantAuthority, GrantError
+from security_hub.agents.revocations import SharedRevocations
 from security_hub.hub import (
     AccessPolicy,
     AttestationPolicy,
@@ -275,6 +276,40 @@ class ServiceTests(unittest.TestCase):
                 self.service, self.context("hub", "hub", server=True)
             ) as plain:
                 plain.load_revocations(revoked)
+
+    def test_a_revocation_file_cannot_add_an_authority(self) -> None:
+        other = LabCertificateAuthority("other")
+        revoked = self.folder / "revoked.pem"
+        revoked.write_bytes(
+            self.authority.revocation_list() + other.certificate_pem + other.revocation_list()
+        )
+        context = self.context("hub", "hub", server=True, revoked=revoked)
+        self.assertEqual(len(context.get_ca_certs()), 1)
+        self.port = self.serve(self.service, context)
+        self.assertIn("nonce", self.client().post("/v1/admit", {}))
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(OSError):
+            self.client("o", "operator", authority=other).post("/v1/release", {})
+        revoked.write_bytes(other.certificate_pem)
+        with self.assertRaisesRegex(ValueError, "no revocation list"):
+            self.context("hub", "hub", server=True, revoked=revoked)
+
+    def test_a_slow_client_is_disconnected(self) -> None:
+        with patch.object(HubServer, "deadline_s", 0.3):
+            port = self.serve(self.service, self.context("hub", "hub", server=True))
+            with contextlib.redirect_stderr(io.StringIO()):
+                with socket.create_connection(("127.0.0.1", port), 5) as link:
+                    start = time.monotonic()
+                    with self.assertRaises(OSError):
+                        # The start of a TLS record, one byte at a time
+                        for byte in b"\x16\x03\x01\x02\x00" + bytes(100):
+                            link.sendall(bytes([byte]))
+                            time.sleep(0.05)
+                    self.assertLess(time.monotonic() - start, 3)
+
+    def test_a_revocation_with_a_huge_time_is_stored(self) -> None:
+        self.service._revocations = SharedRevocations(self.folder / "revoked.db")
+        body = {"grant_id": "g", "expires_at": 10**30}
+        self.assertEqual(self.service.handle("i", "issuer", "/v1/revoke", body)[0], 200)
 
     def test_a_connection_cannot_be_resumed(self) -> None:
         # Resuming would skip the check of the certificate, also of a revoked one

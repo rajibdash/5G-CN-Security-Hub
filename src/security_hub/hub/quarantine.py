@@ -307,6 +307,14 @@ class QuarantineController:
             raise failure
 
     @_locked
+    def block(self, device_id: str, operator: str) -> None:
+        """Block a device in any state, for example after its certificate was revoked."""
+        require_name(operator, "operator")
+        self._get(device_id).state = DeviceState.BLOCKED
+        self._to_withdraw.add(device_id)
+        self._refuse(device_id, f"operator:{operator}")
+
+    @_locked
     def release(self, device_id: str, operator: str) -> str:
         """Return a blocked device to quarantine, never straight to production."""
         require_name(operator, "operator")

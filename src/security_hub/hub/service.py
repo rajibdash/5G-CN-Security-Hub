@@ -8,8 +8,11 @@ Description: Lab Hub service over mutual TLS. The only module that uses the netw
 from __future__ import annotations
 
 import json
+import re
+import socket
 import ssl
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Collection, Iterable, Mapping
@@ -23,6 +26,7 @@ from security_hub.agents.revocations import MemoryRevocations, Revocations
 from security_hub.checks import is_name, is_number, require_name
 from security_hub.files import parse_json
 
+from .ntn import AccessPath, AccessPathMonitor, RepeatedReport
 from .on_device import PsDomainGateway
 from .policy import AccessContext, AccessDecision, AccessOutcome
 from .quarantine import DeviceState, QuarantineController
@@ -31,6 +35,9 @@ MAXIMUM_BODY = 64 * 1024
 MAXIMUM_CONNECTIONS = 32
 HYBRID_GROUP = "X25519MLKEM768"
 _TIMEOUT_S = 10
+_REVOCATION_LIST = re.compile(
+    r"-----BEGIN X509 CRL-----[A-Za-z0-9+/=\s]+-----END X509 CRL-----"
+)
 
 
 class EventSink(Protocol):
@@ -58,6 +65,11 @@ class HubService:
 
     ``maintain`` returns a cleared device to quarantine when its monitor has stopped
     reporting. A ``HubServer`` calls it every second.
+
+    With ``access_paths``, the network reports how each device is connected, on the
+    ground or over a satellite. A device without an acceptable path gets no access. A
+    cleared device loses it when it moves to such a path, or when the evidence for its
+    satellite path expires.
     """
 
     def __init__(
@@ -69,6 +81,7 @@ class HubService:
         *,
         revocations: Revocations | None = None,
         maximum_assessment_age_s: float = 60.0,
+        access_paths: AccessPathMonitor | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         if not devices.verifies_attestation:
@@ -85,6 +98,7 @@ class HubService:
         self._maximum_age_s = maximum_assessment_age_s
         self._clock = clock
         self._assessments: dict[str, _Assessment] = {}
+        self._access_paths = access_paths
         self._requested: dict[str, str] = {}
         self._lock = threading.RLock()
         self._routes = {
@@ -94,7 +108,9 @@ class HubService:
             "/v1/connect": ("device", self._connect),
             "/v1/state": ("device", self._state),
             "/v1/assessment": ("monitor", self._assess),
+            "/v1/path": ("network", self._path),
             "/v1/release": ("operator", self._release),
+            "/v1/block": ("operator", self._block),
             "/v1/event": ("simulation", self._event),
             "/v1/revoke": ("issuer", self._revoke),
             "/v1/revoked": ("service", self._revoked),
@@ -121,12 +137,22 @@ class HubService:
             return 503, {"error": "the Hub cannot decide at the moment"}
 
     def maintain(self) -> None:
-        """Withdraw access from every device without a recent assessment."""
+        """Withdraw access from devices without a recent assessment or a good path."""
         with self._lock:
-            stale = [
-                name for name in self._devices.in_production() if not self._is_recent(name)
-            ]
-            self._devices.withdraw(stale, "no_recent_assessment")
+            reasons: dict[str, list[str]] = {"no_recent_assessment": []}
+            for name in self._devices.in_production():
+                if not self._is_recent(name):
+                    reasons["no_recent_assessment"].append(name)
+                elif problem := self._path_problem(name):
+                    reasons.setdefault(problem, []).append(name)
+            failure = None
+            for reason, names in reasons.items():
+                try:
+                    self._devices.withdraw(names, reason)
+                except OSError as error:
+                    failure = error  # The other devices must still lose their access
+            if failure:
+                raise failure
 
     def _admit(self, name: str, body: dict) -> dict[str, object]:
         """Place an enrolled device in quarantine."""
@@ -143,6 +169,7 @@ class HubService:
         """Decide whether a device may leave quarantine."""
         nonce, attestation, requested = _text(body, "nonce", "attestation", "slice")
         context = self._context(name, requested)
+        self._require_path(name)
         decision = self._devices.submit_evidence(name, nonce, context, attestation)
         self._requested[name] = requested
         return self._answer(name, decision)
@@ -151,6 +178,7 @@ class HubService:
         """Decide whether an agent on this device may reach a network."""
         agent, grant, network = _text(body, "agent", "grant", "network")
         self._assessment(name)
+        self._require_path(name)
         return self._answer(name, self._gateway.connect(name, agent, grant, network))
 
     def _state(self, name: str, body: dict) -> dict[str, object]:
@@ -177,10 +205,51 @@ class HubService:
             self._devices.recheck(self._context(device_id, requested))
         return {"state": self._devices.state(device_id).value}
 
+    def _path(self, name: str, body: dict) -> dict[str, object]:
+        """Judge how a device is connected, for example after a TN-NTN handover."""
+        if self._access_paths is None:
+            raise ValueError("this Hub does not check access paths")
+        try:
+            path = AccessPath.from_mapping(body)
+            self._enrolled(path.device_id)
+            decision = self._access_paths.report(path)
+        except RepeatedReport:
+            raise
+        except ValueError:
+            # The path has changed to something unknown, so the old one no longer counts
+            device_id = body.get("device_id")
+            if is_name(device_id) and device_id in self._slices:
+                self._access_paths.invalidate(device_id)
+                if device_id in self._devices.in_production():
+                    self._devices.withdraw([device_id], "path_report_not_valid")
+            raise
+        if not decision.accepted and path.device_id in self._devices.in_production():
+            self._devices.withdraw([path.device_id], decision.reason)
+        return {
+            "accepted": decision.accepted,
+            "reason": decision.reason,
+            "transition": decision.transition.value,
+        }
+
+    def _path_problem(self, name: str) -> str:
+        """Return why a device's path is not acceptable, if paths are checked."""
+        return self._access_paths.problem(name) if self._access_paths else ""
+
+    def _require_path(self, name: str) -> None:
+        """Raise ValueError unless the network reported an acceptable path."""
+        if problem := self._path_problem(name):
+            raise ValueError(f"access path refused: {problem}")
+
     def _release(self, name: str, body: dict) -> dict[str, object]:
         """Return a blocked device to quarantine. The operator's name is recorded."""
         (device_id,) = _text(body, "device_id")
         self._devices.release(device_id, name)
+        return {"state": self._devices.state(device_id).value}
+
+    def _block(self, name: str, body: dict) -> dict[str, object]:
+        """Block a device. Do this together with revoking its certificate."""
+        (device_id,) = _text(body, "device_id")
+        self._devices.block(device_id, name)
         return {"state": self._devices.state(device_id).value}
 
     def _event(self, name: str, body: dict) -> dict[str, object]:
@@ -196,7 +265,7 @@ class HubService:
         if set(body) != {"grant_id", "expires_at"} or not is_number(body["expires_at"]):
             raise ValueError("expected grant_id and expires_at")
         grant_id = require_name(body["grant_id"], "grant_id")
-        self._revocations.add(grant_id, body["expires_at"], time.time())
+        self._revocations.add(grant_id, float(body["expires_at"]), time.time())
         return {"revoked": True}
 
     def _revoked(self, name: str, body: dict) -> dict[str, object]:
@@ -292,7 +361,7 @@ def tls_context(
         # A resumed session would skip the check of the client's certificate
         context.num_tickets = 0
     if revoked:
-        context.load_verify_locations(revoked)
+        _load_revocations(context, revoked)
         context.verify_flags |= ssl.VERIFY_CRL_CHECK_LEAF
     if post_quantum:
         try:
@@ -302,6 +371,20 @@ def tls_context(
                 "a post-quantum key exchange needs Python 3.15 and OpenSSL 3.5"
             ) from error
     return context
+
+
+def _load_revocations(context: ssl.SSLContext, revoked: str | Path) -> None:
+    """Load the revocation lists in a file, and nothing else from it.
+
+    OpenSSL would also trust every certificate in the file as a new authority.
+    """
+    lists = _REVOCATION_LIST.findall(Path(revoked).read_text(encoding="ascii"))
+    if not lists:
+        raise ValueError(f"{revoked}: holds no revocation list")
+    with tempfile.TemporaryDirectory() as folder:
+        clean = Path(folder) / "revoked.pem"
+        clean.write_text("\n".join(lists) + "\n", encoding="ascii")
+        context.load_verify_locations(clean)
 
 
 class RequestHandler(Protocol):
@@ -320,6 +403,7 @@ class HubServer(ThreadingHTTPServer):
 
     daemon_threads = True
     maintenance_interval_s = 1.0
+    deadline_s = 30.0
 
     def __init__(
         self,
@@ -364,7 +448,7 @@ class HubServer(ThreadingHTTPServer):
         """
         if not self._context.verify_flags & ssl.VERIFY_CRL_CHECK_LEAF:
             raise ValueError("this server was started without a revocation list")
-        self._context.load_verify_locations(revoked)
+        _load_revocations(self._context, revoked)
 
     def process_request(self, request, client_address) -> None:
         """Close the connection at once if too many clients are connected."""
@@ -374,16 +458,32 @@ class HubServer(ThreadingHTTPServer):
             self.shutdown_request(request)
 
     def process_request_thread(self, request, client_address) -> None:
-        """Serve one client, then free its place."""
+        """Serve one client, then free its place.
+
+        A client that sends one byte now and then never runs into the timeout of a single
+        read, so the whole connection has a deadline too.
+        """
+        deadline = threading.Timer(self.deadline_s, _disconnect, args=(request,))
+        deadline.daemon = True
+        deadline.start()
         try:
             super().process_request_thread(request, client_address)
         finally:
+            deadline.cancel()
             self._slots.release()
 
     def handle_error(self, request, client_address) -> None:
         """Print one line instead of a traceback, for example after a failed handshake."""
         error = sys.exc_info()[1]
         print(f"connection failed: {type(error).__name__}", file=sys.stderr)
+
+
+def _disconnect(connection: socket.socket) -> None:
+    """End a connection from another thread, without touching its TLS state."""
+    try:
+        socket.socket.shutdown(connection, socket.SHUT_RDWR)
+    except OSError:
+        pass  # Already closed
 
 
 class _Handler(BaseHTTPRequestHandler):

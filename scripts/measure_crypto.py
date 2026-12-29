@@ -102,12 +102,23 @@ def tls() -> None:
         return
     print("\n| TLS 1.3 handshake, both sides with a certificate | Device sends | Hub sends | Time |")
     print("| --- | --- | --- | --- |")
+    tls_rows(post_quantum=False)
+    try:
+        tls_rows(post_quantum=True)
+    except ValueError as error:
+        print(f"\nPost-quantum certificates were not measured: {error}")
+
+
+def tls_rows(post_quantum: bool) -> None:
+    """Print one row for each key exchange, with one kind of certificate."""
+    kind = "ML-DSA-65" if post_quantum else "ECDSA P-256"
     with tempfile.TemporaryDirectory() as directory:
-        folder, authority = Path(directory), LabCertificateAuthority()
+        folder = Path(directory)
+        authority = LabCertificateAuthority(post_quantum=post_quantum)
         (folder / "ca.pem").write_bytes(authority.certificate_pem)
 
         def context(name: str, server: bool) -> ssl.SSLContext:
-            private, public = new_key()
+            private, public = new_key(post_quantum=post_quantum)
             key, certificate = folder / f"{name}.key", folder / f"{name}.pem"
             key.write_bytes(private)
             certificate.write_bytes(authority.issue(name, name, public, server=server))
@@ -121,7 +132,10 @@ def tls() -> None:
             if group.lower() != wanted.lower():
                 raise RuntimeError(f"expected {wanted}, but TLS chose {group}")
             duration = milliseconds(lambda: handshake(client, server), 100)
-            print(f"| {wanted} | {device_bytes:,} bytes | {hub_bytes:,} bytes | {duration:.2f} ms |")
+            print(
+                f"| {wanted}, {kind} certificates | {device_bytes:,} bytes | "
+                f"{hub_bytes:,} bytes | {duration:.2f} ms |"
+            )
 
 
 def packets() -> None:

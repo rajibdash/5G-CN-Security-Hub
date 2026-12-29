@@ -2,10 +2,12 @@
 
 """
 Author: Rajib Dash
-Description: Measure the lab Hub under load, its cut-off time, and a takeover (clearance extra).
+Description: Measure the lab Hub under load, its cut-off time, satellite delays, and a takeover (clearance extra).
 """
 
 import platform
+import queue
+import socket
 import statistics
 import subprocess
 import sys
@@ -187,11 +189,7 @@ def cut_off(lab: Lab, server: HubServer) -> None:
         times = []
         try:
             for number in range(10):
-                if operator_needed(device):
-                    operator.post("/v1/release", {"device_id": name})
-                    lab.clear(monitor, device, name, "/v1/nonce")
-                else:
-                    lab.assess(monitor, name, 0.95)
+                prepare(lab, monitor, device, operator, name)
                 socket_filter.wait(True)
                 # Start at a different point of the interval each time
                 time.sleep(interval * number / 10)
@@ -205,9 +203,108 @@ def cut_off(lab: Lab, server: HubServer) -> None:
         print(f"| {interval} s | {statistics.median(times):.2f} s | {max(times):.2f} s |")
 
 
-def operator_needed(device: HubClient) -> bool:
-    """Return whether the device is blocked."""
-    return device.post("/v1/state", {})["state"] == "blocked"
+def prepare(
+    lab: Lab, monitor: HubClient, device: HubClient, operator: HubClient, name: str
+) -> None:
+    """Bring a device to production, whatever state it is in."""
+    state = device.post("/v1/state", {})["state"]
+    if state == "blocked":
+        operator.post("/v1/release", {"device_id": name})
+    if state != "production":
+        lab.clear(monitor, device, name, "/v1/nonce")
+    lab.assess(monitor, name, 0.95)
+
+
+class DelayedLink:
+    """Forward connections to the Hub, with the delay of a satellite in each direction."""
+
+    def __init__(self, port: int, delay_s: float) -> None:
+        self._target, self._delay_s = port, delay_s
+        self._server = socket.create_server(("127.0.0.1", 0))
+        self.port = self._server.getsockname()[1]
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self) -> None:
+        """Serve every new connection in its own threads."""
+        while True:
+            try:
+                near, _ = self._server.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._serve, args=(near,), daemon=True).start()
+
+    def _serve(self, near: socket.socket) -> None:
+        """Copy both directions, after the round trip that opens a TCP connection."""
+        far = socket.create_connection(("127.0.0.1", self._target))
+        time.sleep(2 * self._delay_s)
+        for source, target in ((near, far), (far, near)):
+            waiting: queue.Queue = queue.Queue()
+            threading.Thread(target=self._read, args=(source, waiting), daemon=True).start()
+            threading.Thread(target=self._write, args=(target, waiting), daemon=True).start()
+
+    def _read(self, source: socket.socket, waiting: queue.Queue) -> None:
+        """Note when each piece may arrive on the other side."""
+        data = b"-"
+        while data:
+            try:
+                data = source.recv(65536)
+            except OSError:
+                data = b""
+            waiting.put((time.perf_counter() + self._delay_s, data))
+
+    def _write(self, target: socket.socket, waiting: queue.Queue) -> None:
+        """Deliver each piece at its time."""
+        data = b"-"
+        while data:
+            due, data = waiting.get()
+            time.sleep(max(0.0, due - time.perf_counter()))
+            try:
+                target.sendall(data) if data else target.shutdown(socket.SHUT_WR)
+            except OSError:
+                return
+
+    def close(self) -> None:
+        """Accept no more connections."""
+        self._server.close()
+
+
+def satellite(lab: Lab, server: HubServer) -> None:
+    """Measure the Hub over the longest delays in TS 22.261, table 7.4.1-1."""
+    name = "d3"
+    context = lab.write(name, "device")
+    monitor = HubClient("127.0.0.1", server.server_address[1], lab.monitor)
+    operator = HubClient("127.0.0.1", server.server_address[1], lab.write("o", "operator"))
+    print("\n| Path | Delay each way | One request | Longest cut-off, asking every second |")
+    print("| --- | --- | --- | --- |")
+    for label, delay in (("Ground", 0.0), ("LEO", 0.026), ("MEO", 0.198), ("GEO", 0.272)):
+        link = DelayedLink(server.server_address[1], delay)
+        device = HubClient("127.0.0.1", link.port, context)
+        requests, cut_offs = [], []
+        for number in range(5):
+            start = time.perf_counter()
+            device.post("/v1/state", {})
+            requests.append(time.perf_counter() - start)
+            socket_filter, stop = Filter(), threading.Event()
+            near = HubClient("127.0.0.1", server.server_address[1], context)
+            prepare(lab, monitor, near, operator, name)
+            agent = BootstrapAgent(name, {}, HubGateway(device), socket_filter)
+            worker = threading.Thread(target=agent.run, args=(stop, 1.0))
+            worker.start()
+            try:
+                socket_filter.wait(True)
+                time.sleep(number / 5)
+                start = time.perf_counter()
+                lab.assess(monitor, name, 0.1)
+                socket_filter.wait(False)
+                cut_offs.append(time.perf_counter() - start)
+            finally:
+                stop.set()
+                worker.join()
+        link.close()
+        print(
+            f"| {label} | {delay * 1000:.0f} ms | {statistics.median(requests):.2f} s "
+            f"| {max(cut_offs):.2f} s |"
+        )
 
 
 def takeover(lab: Lab) -> None:
@@ -253,6 +350,7 @@ def main() -> None:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         load(lab, server)
         cut_off(lab, server)
+        satellite(lab, server)
         server.shutdown()
         server.server_close()
         takeover(lab)

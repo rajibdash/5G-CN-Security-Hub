@@ -82,6 +82,9 @@ The simulation prints one JSON result. With the included scenario, expect:
 - **Run names:** a run never replaces an existing report. Choose a new `--run-id` or leave it out.
 - **Keys:** `--demo-context` uses fixed, public keys. For other lab runs, pass lab-only keys with `--context-file` and restrict who can read that file.
 - **Data:** do not load subscriber data, credentials, or live network telemetry.
+- **Hub service:** the Hub must run for devices to keep their access. Without it, a cleared device's socket filter locks after about five seconds. Do not use this for emergency communication.
+- **Standby:** start a second Hub on the same host with the same files. It waits until the first one stops, then takes over. Devices have to show fresh evidence again.
+- **Stolen device key:** revoke the certificate, copy the new revocation list to the Hub, call `load_revocations`, and block the device as an operator (`/v1/block`). Renew the list before it expires, after 24 hours by default; an expired list makes the Hub refuse everyone.
 - **Origin:** checksums detect damaged files but do not prove who made the package. Get the ZIP from a trusted source. `BUILD_INFO.json` records the version and source commit.
 
 ## Upgrade, roll back, and remove

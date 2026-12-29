@@ -297,6 +297,7 @@ These priorities come from the published 5G vulnerability survey reviewed in the
 | Repository verification agents | Run in CI |
 | Hub service, device certificates, and attestation results | Lab version runs over mutual TLS |
 | eBPF socket filter for on-device agents | Tested in a Linux kernel, not on a device |
+| Checks for handovers between ground and satellite networks ([TN-NTN](design/ntn-security.md)) | Lab version runs on simulated orbits |
 | Real slice change and hardware attestation | Design only |
 | Managed agent credentials and discovery | Design only |
 | 6G AI domain and other 6G extensions | Design only, based on studies that are still changing |
