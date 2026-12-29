@@ -28,16 +28,16 @@ python -m pip install 'security-hub-ai[clearance]'
 | `security-hub-train-ota-baseline` | Trains the simulation's anomaly model again |
 | `security-hub-verify-repo` | Checks a copy of the project's repository |
 
-Add `--help` to any command to see its options. Example input files are in the [examples folder](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/tree/main/examples).
+Add `--help` to any command to see its options. Example input files are in the [examples folder](https://github.com/rajibdash/5G-CN-Security-Hub/tree/main/examples).
 
 ## Learn more
 
-- [Project overview](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN#readme)
-- [Poster: the design on one page](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/blob/main/docs/poster.md)
-- [AI agent and model guide](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/blob/main/docs/guides/ai-agents.md)
-- [Deployment guide](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/blob/main/docs/guides/deployment.md)
-- [What is done and what is not yet](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/blob/main/docs/status.md)
-- [Changelog](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/blob/main/CHANGELOG.md)
-- [Report a security problem](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/blob/main/SECURITY.md)
+- [Project overview](https://github.com/rajibdash/5G-CN-Security-Hub#readme)
+- [Poster: the design on one page](https://github.com/rajibdash/5G-CN-Security-Hub/blob/main/docs/poster.md)
+- [AI agent and model guide](https://github.com/rajibdash/5G-CN-Security-Hub/blob/main/docs/guides/ai-agents.md)
+- [Deployment guide](https://github.com/rajibdash/5G-CN-Security-Hub/blob/main/docs/guides/deployment.md)
+- [What is done and what is not yet](https://github.com/rajibdash/5G-CN-Security-Hub/blob/main/docs/status.md)
+- [Changelog](https://github.com/rajibdash/5G-CN-Security-Hub/blob/main/CHANGELOG.md)
+- [Report a security problem](https://github.com/rajibdash/5G-CN-Security-Hub/blob/main/SECURITY.md)
 
-Author: Rajib Dash. License: [GPL-3.0-only](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/blob/main/LICENSE).
+Author: Rajib Dash. License: [GPL-3.0-only](https://github.com/rajibdash/5G-CN-Security-Hub/blob/main/LICENSE).

@@ -10,7 +10,7 @@ Security fixes go to the `main` branch only. Earlier versions and delivery packa
 
 **Do not open a public issue, discussion, or pull request for a vulnerability.**
 
-Report it privately through [GitHub's vulnerability form](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/security/advisories/new). If the form is not available, open an issue that asks for a private contact and leaves out all technical details.
+Report it privately through [GitHub's vulnerability form](https://github.com/rajibdash/5G-CN-Security-Hub/security/advisories/new). If the form is not available, open an issue that asks for a private contact and leaves out all technical details.
 
 Please include:
 

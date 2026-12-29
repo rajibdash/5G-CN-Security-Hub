@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- The repository is now called `5G-CN-Security-Hub`. GitHub redirects the old address. The package and container names stay the same.
+
 ### Added
 
 - A [description of every security algorithm](docs/design/security-algorithms.md) that protects on-device AI agents with a 5G SA core, with an inventory, test results, and measured costs.

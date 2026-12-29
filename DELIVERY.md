@@ -21,7 +21,7 @@ See `docs/guides/ai-agents.md` for the integration and safety boundaries.
 
 Third-party reference PDFs are not included. Links to `references/` in the
 documentation therefore do not resolve within the ZIP; consult the
-[repository](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN)
+[repository](https://github.com/rajibdash/5G-CN-Security-Hub)
 and obtain reference publications from their respective owners. Check rights
 before redistributing any third-party materials.
 
@@ -78,7 +78,7 @@ for every change.
 
 The release workflow then tests and builds that commit. It stops if the tag, the
 package version, and the changelog do not agree. It publishes the packages on the
-[releases page](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/releases)
+[releases page](https://github.com/rajibdash/5G-CN-Security-Hub/releases)
 first. It then builds and tests the image on Intel/AMD and ARM machines, and publishes
 both under one name in the GitHub container registry. If only the image jobs
 fail, the release stays valid and those jobs can be run again alone.
@@ -90,7 +90,7 @@ after the owner of the PyPI project has added this trusted publisher there:
 | --- | --- |
 | PyPI project name | `security-hub-ai` |
 | Owner | `rajibdash` |
-| Repository name | `Security-Hub-framework-design-for-5G-CN` |
+| Repository name | `5G-CN-Security-Hub` |
 | Workflow name | `release.yml` |
 | Environment name | `pypi` |
 

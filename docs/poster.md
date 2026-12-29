@@ -2,7 +2,7 @@
 
 <p align="center"><strong>Check every device and AI agent before it reaches the core, and leave the network in control of its own decisions.</strong></p>
 
-<p align="center">Rajib Dash · Research prototype · <a href="https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN">Repository</a> · <a href="design/security-hub-design.md">Full design document</a></p>
+<p align="center">Rajib Dash · Research prototype · <a href="https://github.com/rajibdash/5G-CN-Security-Hub">Repository</a> · <a href="design/security-hub-design.md">Full design document</a></p>
 
 <p align="center"><a href="poster.svg"><img src="poster.svg" width="900" alt="Project poster. The Security Hub sits beside the 5G Core, outside the user-data path. A proposed 6G AI domain sits next to the core's PS domain. A device is cleared in five steps. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
 

@@ -35,7 +35,7 @@ from pypdf import PdfReader, PdfWriter
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "docs" / "security-hub-framework-design-for-5g-core-networks.pdf"
-REPOSITORY = "https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN"
+REPOSITORY = "https://github.com/rajibdash/5G-CN-Security-Hub"
 MERMAID = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js"
 TITLE = "Security Hub Framework Design for 5G Core Networks"
 

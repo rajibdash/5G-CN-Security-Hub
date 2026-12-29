@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-REPOSITORY = "https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN"
+REPOSITORY = "https://github.com/rajibdash/5G-CN-Security-Hub"
 
 
 def release_notes(tag: str, project: str, changelog: str) -> str:

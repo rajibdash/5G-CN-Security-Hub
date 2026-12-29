@@ -1,9 +1,9 @@
 <h1 align="center">Security Hub Framework Design for 5G Core Networks</h1>
 
 <p align="center">
-  <a href="https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/actions/workflows/ci.yml"><img src="https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/actions/workflows/release.yml"><img src="https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/actions/workflows/release.yml/badge.svg" alt="Release build"></a>
-  <a href="https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/releases"><img src="https://img.shields.io/github/v/release/rajibdash/Security-Hub-framework-design-for-5G-CN?label=version" alt="Latest released version"></a>
+  <a href="https://github.com/rajibdash/5G-CN-Security-Hub/actions/workflows/ci.yml"><img src="https://github.com/rajibdash/5G-CN-Security-Hub/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/rajibdash/5G-CN-Security-Hub/actions/workflows/release.yml"><img src="https://github.com/rajibdash/5G-CN-Security-Hub/actions/workflows/release.yml/badge.svg" alt="Release build"></a>
+  <a href="https://github.com/rajibdash/5G-CN-Security-Hub/releases"><img src="https://img.shields.io/github/v/release/rajibdash/5G-CN-Security-Hub?label=version" alt="Latest released version"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.10%2B-blue?logo=python&logoColor=white" alt="Python 3.10+"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-blue" alt="License: GPL v3"></a>
   <a href="docs/design/security-hub-design.md"><img src="https://img.shields.io/badge/docs-design%20document-informational" alt="Docs"></a>
@@ -155,7 +155,7 @@ Before going into domain-specific rules, a cybersecurity architect should design
 
 ### Install a Released Version
 
-Each version is published on [PyPI](https://pypi.org/project/security-hub-ai/), and on the [releases page](https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/releases) as a Python wheel, a source archive, and a complete delivery
+Each version is published on [PyPI](https://pypi.org/project/security-hub-ai/), and on the [releases page](https://github.com/rajibdash/5G-CN-Security-Hub/releases) as a Python wheel, a source archive, and a complete delivery
 ZIP. Python 3.10 or later is required.
 
 ```sh
@@ -165,7 +165,7 @@ python -m pip install security-hub-ai
 To install this version from GitHub instead:
 
 ```sh
-python -m pip install https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/releases/download/v0.2.2/security_hub_ai-0.2.2-py3-none-any.whl
+python -m pip install https://github.com/rajibdash/5G-CN-Security-Hub/releases/download/v0.2.2/security_hub_ai-0.2.2-py3-none-any.whl
 ```
 
 To use a container instead:
@@ -542,4 +542,4 @@ This table is a summary. The [license text](LICENSE) is what counts.
 **To credit this work,** use:
 
 > Rajib Dash, *Security Hub Framework Design for 5G Core Networks*, 2026.
-> <https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN>
+> <https://github.com/rajibdash/5G-CN-Security-Hub>

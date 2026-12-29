@@ -26,9 +26,9 @@ dependencies = []
 clearance = ["cryptography>=43.0.0", "river>=0.21.2"]
 
 [project.urls]
-Repository = "https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN"
-Changelog = "https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/blob/main/CHANGELOG.md"
-Security = "https://github.com/rajibdash/Security-Hub-framework-design-for-5G-CN/security/policy"
+Repository = "https://github.com/rajibdash/5G-CN-Security-Hub"
+Changelog = "https://github.com/rajibdash/5G-CN-Security-Hub/blob/main/CHANGELOG.md"
+Security = "https://github.com/rajibdash/5G-CN-Security-Hub/security/policy"
 
 [project.scripts]
 security-hub-train-baseline = "security_hub.ml.train:main"
