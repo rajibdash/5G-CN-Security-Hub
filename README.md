@@ -326,6 +326,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── build_pdf.py                                            # Builds the PDF edition
 │   ├── generate_telemetry.py                                   # Recreates the example telemetry
 │   ├── measure_crypto.py                                       # Measures the cost of the algorithms
+│   ├── measure_hub.py                                          # Load, cut-off time, and takeover of the lab Hub
 │   ├── release_notes.py                                        # Checks a version tag and prints its notes
 │   └── run_evidence.py                                         # Recreates docs/results.md
 ├── src/

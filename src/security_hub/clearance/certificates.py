@@ -18,13 +18,15 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from security_hub.checks import require_name
 
+from . import post_quantum as ml_dsa
+
 DEVICE_ROLE = "device"
 _CLOCK_SKEW = timedelta(seconds=5)
 
 
-def new_key() -> tuple[bytes, bytes]:
-    """Return a P-256 private key and its public key, both as PEM."""
-    key = ec.generate_private_key(ec.SECP256R1())
+def new_key(*, post_quantum: bool = False) -> tuple[bytes, bytes]:
+    """Return a P-256 or ML-DSA-65 private key and its public key, both as PEM."""
+    key = ml_dsa.new_key() if post_quantum else ec.generate_private_key(ec.SECP256R1())
     return (
         key.private_bytes(
             serialization.Encoding.PEM,
@@ -43,19 +45,38 @@ class LabCertificateAuthority:
 
     The key exists only in memory. An operator would use its own authority, and
     check that the requested key is held in the device's secure hardware (Q3).
+
+    With ``post_quantum``, it signs with ML-DSA-65 instead of ECDSA. That needs
+    cryptography 49 or later to create certificates, and OpenSSL 3.5 to use them in TLS.
     """
 
-    def __init__(self, name: str = "Security Hub lab authority") -> None:
-        self._key = ec.generate_private_key(ec.SECP256R1())
+    def __init__(
+        self, name: str = "Security Hub lab authority", *, post_quantum: bool = False
+    ) -> None:
+        self._key = (
+            ml_dsa.new_key() if post_quantum else ec.generate_private_key(ec.SECP256R1())
+        )
+        # ML-DSA has its own hash built in
+        self._hash = None if post_quantum else hashes.SHA256()
+        self._revoked: list[x509.RevokedCertificate] = []
+        self._list_number = 0
         self._subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
         now = datetime.now(timezone.utc)
+        self._list_time = now - _CLOCK_SKEW
+        try:
+            builder = _builder(
+                self._subject, self._subject, self._key.public_key(), self._key
+            )
+        except TypeError as error:
+            raise ValueError(
+                "this version of cryptography cannot create ML-DSA certificates"
+            ) from error
         self._certificate = (
-            _builder(self._subject, self._subject, self._key.public_key(), self._key)
-            .not_valid_before(now - _CLOCK_SKEW)
+            builder.not_valid_before(now - _CLOCK_SKEW)
             .not_valid_after(now + timedelta(days=1))
             .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
             .add_extension(_usage(signs_certificates=True), critical=True)
-            .sign(self._key, hashes.SHA256())
+            .sign(self._key, self._hash)
         )
         self.certificate_pem = self._certificate.public_bytes(serialization.Encoding.PEM)
 
@@ -101,9 +122,52 @@ class LabCertificateAuthority:
             builder = builder.add_extension(
                 x509.SubjectAlternativeName(names), critical=False
             )
-        return builder.sign(self._key, hashes.SHA256()).public_bytes(
+        return builder.sign(self._key, self._hash).public_bytes(
             serialization.Encoding.PEM
         )
+
+    def revoke(self, certificate_pem: bytes) -> bytes:
+        """Revoke a certificate before it expires, and return the new list."""
+        certificate = x509.load_pem_x509_certificate(certificate_pem)
+        try:
+            certificate.verify_directly_issued_by(self._certificate)
+        except (InvalidSignature, TypeError, ValueError):
+            raise ValueError("the certificate has another issuer") from None
+        if certificate.serial_number not in {item.serial_number for item in self._revoked}:
+            self._revoked.append(
+                x509.RevokedCertificateBuilder()
+                .serial_number(certificate.serial_number)
+                .revocation_date(datetime.now(timezone.utc))
+                .build()
+            )
+        return self.revocation_list()
+
+    def revocation_list(self, lifetime: timedelta = timedelta(hours=24)) -> bytes:
+        """Return the signed list of revoked certificates as PEM.
+
+        A server that requires a list refuses everyone once the list has expired, so
+        it has to be renewed in time.
+        """
+        # OpenSSL prefers the later of two lists and counts whole seconds, so each
+        # list gets its own second
+        self._list_time = max(
+            datetime.now(timezone.utc) - _CLOCK_SKEW, self._list_time + timedelta(seconds=1)
+        )
+        self._list_number += 1
+        builder = (
+            x509.CertificateRevocationListBuilder()
+            .issuer_name(self._subject)
+            .last_update(self._list_time)
+            .next_update(self._list_time + _CLOCK_SKEW + lifetime)
+            .add_extension(x509.CRLNumber(self._list_number), critical=False)
+            .add_extension(
+                x509.AuthorityKeyIdentifier.from_issuer_public_key(self._key.public_key()),
+                critical=False,
+            )
+        )
+        for item in self._revoked:
+            builder = builder.add_revoked_certificate(item)
+        return builder.sign(self._key, self._hash).public_bytes(serialization.Encoding.PEM)
 
 
 def read_device_certificate(

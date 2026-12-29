@@ -4,8 +4,10 @@
  * Description: Socket filter that keeps on-device agents off the network until the
  * device is cleared. Attach it to the cgroup that holds one child cgroup per agent.
  *
- * An agent may use the network only while device_cleared[0] is 1 and its own cgroup
- * is in approved_agents. Both maps start empty, so everything is refused by default.
+ * An agent may use the network only before the time in device_cleared[0], and if its
+ * own cgroup is in approved_agents. Both maps start empty, so everything is refused by
+ * default. The time (nanoseconds of the monotonic clock) must be renewed again and
+ * again: if the bootstrap agent stops, the filter locks by itself.
  * The connect hooks give a clear error; the packet hooks also stop connections that
  * were already open. Only the bootstrap agent may write the maps.
  */
@@ -16,7 +18,7 @@ struct {
 	__uint(type, BPF_MAP_TYPE_ARRAY);
 	__uint(max_entries, 1);
 	__type(key, __u32);
-	__type(value, __u32);
+	__type(value, __u64);
 } device_cleared SEC(".maps");
 
 struct {
@@ -29,10 +31,10 @@ struct {
 static __always_inline int allowed(__u64 cgroup)
 {
 	__u32 zero = 0;
-	__u32 *cleared = bpf_map_lookup_elem(&device_cleared, &zero);
+	__u64 *until = bpf_map_lookup_elem(&device_cleared, &zero);
 	__u32 *approved = bpf_map_lookup_elem(&approved_agents, &cgroup);
 
-	return cleared && *cleared == 1 && approved && *approved == 1;
+	return until && bpf_ktime_get_ns() < *until && approved && *approved == 1;
 }
 
 SEC("cgroup/connect4")

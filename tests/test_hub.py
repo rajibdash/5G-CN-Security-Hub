@@ -8,15 +8,25 @@ Description: Tests for the access policy, quarantine, audit log, and PS access.
 import hashlib
 import json
 import math
+import os
 import re
+import subprocess
+import sys
 import tempfile
 import threading
+import time
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from unittest import TestCase
+from unittest import TestCase, skipUnless
 from unittest.mock import patch
 
+try:
+    import resource
+except ModuleNotFoundError:  # Windows
+    resource = None
+
+import security_hub
 from security_hub.agents import GovernanceAgent, GrantAuthority
 from security_hub.hub import (
     AccessContext,
@@ -39,9 +49,10 @@ from security_hub.hub import (
 )
 from security_hub.hub.socket_filter import SocketFilter
 from security_hub.keys import SharedKey
-from security_hub.storage import DeviceStore
+from security_hub.storage import ActiveLock, DeviceStore
 
 KEY = b"k" * 32
+SOURCE = str(Path(security_hub.__file__).resolve().parents[1])
 GOOD = AccessContext("d", "ps", frozenset({"ps"}), True, True, 0.95, 0.1, 1.0)
 RECORD = {
     "event": "e", "subject": "s", "target": "t",
@@ -123,6 +134,80 @@ class HubTestCase(TestCase):
     def clear(self, device_id: str = "d") -> None:
         nonce = self.hub.admit(device_id)
         self.hub.submit_evidence(device_id, nonce, replace(GOOD, device_id=device_id))
+
+
+class OutageTests(HubTestCase):
+    """What happens when a part of the Hub fails."""
+
+    def test_devices_without_a_monitor_lose_access_even_if_the_log_fails(self) -> None:
+        for name in ("a", "b", "c"):
+            self.clear(name)
+        self.hub.withdraw(["a", "a"], "no_recent_assessment")
+        self.assertEqual(self.hub.in_production(), ["b", "c"])
+        self.assertEqual(
+            json.loads(self.path.read_text().splitlines()[-1])["reason"], "no_recent_assessment"
+        )
+        self.path.write_text("damaged")
+        with self.assertRaises(OSError):
+            self.hub.withdraw(["b", "c"], "no_recent_assessment")
+        self.assertEqual(self.hub.in_production(), [])
+
+    @skipUnless(resource, "needs POSIX file size limits")
+    def test_a_full_disk_stops_decisions_and_leaves_a_usable_log(self) -> None:
+        self.clear("first")
+        self.hub.admit("d")
+        size = self.path.stat().st_size
+        # The next record fits only in part, as on a disk that is almost full
+        code = (
+            "import resource, sys\n"
+            "from security_hub.hub import *\n"
+            "limits = resource.getrlimit(resource.RLIMIT_FSIZE)\n"
+            "audit = AuditLog(sys.argv[1], bytes.fromhex(sys.argv[2]))\n"
+            "hub = QuarantineController(AccessPolicy(), audit)\n"
+            "nonce = hub.admit('d')\n"
+            "good = AccessContext('d','ps',frozenset({'ps'}),True,True,.95,.1,1.)\n"
+            "import os\n"
+            "full = os.path.getsize(sys.argv[1]) + 50\n"
+            "resource.setrlimit(resource.RLIMIT_FSIZE, (full, limits[1]))\n"
+            "try:\n    hub.submit_evidence('d', nonce, good)\n"
+            "except OSError:\n    print('refused', hub.state('d').value)\n"
+            "resource.setrlimit(resource.RLIMIT_FSIZE, limits)\n"
+            "print(hub.submit_evidence('d', hub.next_nonce('d'), good).outcome.value)\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", code, str(self.path), KEY.hex()],
+            capture_output=True, text=True, env={**os.environ, "PYTHONPATH": SOURCE},
+        )
+        self.assertEqual(
+            result.stdout.splitlines(), ["refused quarantined", "allow"], result.stderr
+        )
+        self.assertGreater(self.path.stat().st_size, size)
+        self.assertEqual(verify_audit_log(self.path, KEY)[0], 5)
+
+    def test_the_lock_is_free_again_after_a_crash(self) -> None:
+        path = self.path.with_name("active.lock")
+        code = (
+            "import sys, time; from security_hub.storage import ActiveLock;"
+            "lock = ActiveLock(sys.argv[1]); lock.acquire(); print('held', flush=True);"
+            "time.sleep(60)"
+        )
+        with subprocess.Popen(
+            [sys.executable, "-c", code, str(path)], stdout=subprocess.PIPE, text=True,
+            env={**os.environ, "PYTHONPATH": SOURCE},
+        ) as other:
+            self.assertEqual(other.stdout.readline(), "held\n")
+            lock = ActiveLock(path)
+            self.assertFalse(lock.acquire(0))
+            other.kill()
+            self.assertTrue(lock.acquire(10))
+        self.assertTrue(lock.acquire(0))  # Already held
+        self.assertFalse(ActiveLock(path).acquire(0))
+        lock.release()
+        lock = ActiveLock(path)
+        self.assertTrue(lock.acquire(0))
+        lock.release()
+        with self.assertRaises(OSError):
+            ActiveLock(path.parent).acquire(0)
 
 
 # TODO: N4 - Test the network-function adapters against a recorded exchange.
@@ -731,6 +816,45 @@ class PsDomainTests(HubTestCase):
         for name, code in (("telemetry", self.CODE), ("telemetry", b"new"), ("x", self.CODE)):
             agent.start_agent(name, code, "g")
         self.assertEqual(calls, ["approve g", "withdraw g", "withdraw g"])
+
+    def test_the_filter_opens_for_a_short_time_only(self) -> None:
+        with patch("security_hub.hub.socket_filter.subprocess.run") as run:
+            socket_filter = SocketFilter("/maps", lease_s=2)
+            before = time.monotonic_ns()
+            socket_filter.set_cleared(True)
+            socket_filter.set_cleared(False)
+            socket_filter.set_cleared("yes")
+        values = [
+            int.from_bytes(bytes.fromhex("".join(call.args[0][-8:])), sys.byteorder)
+            for call in run.call_args_list
+        ]
+        self.assertTrue(before + 2e9 <= values[0] <= time.monotonic_ns() + 2e9)
+        self.assertEqual(values[1:], [0, 0])
+        for lease in (0, -1, 61, True, None):
+            with self.subTest(lease=lease), self.assertRaises(ValueError):
+                SocketFilter("/maps", lease_s=lease)
+
+    def test_the_bootstrap_agent_survives_an_outage_and_locks_at_the_end(self) -> None:
+        calls, stop = [], threading.Event()
+
+        class Filter:
+            def set_cleared(self, cleared):
+                calls.append(cleared)
+
+        answers = iter([True, OSError("down"), True])
+
+        def cleared(device_id):
+            answer = next(answers, None)
+            if answer is None:
+                stop.set()
+                return True
+            if isinstance(answer, OSError):
+                raise answer
+            return answer
+
+        with patch.object(self.gateway, "device_cleared", side_effect=cleared):
+            BootstrapAgent("d", {}, self.gateway, Filter()).run(stop, 0.001)
+        self.assertEqual(calls, [True, False, True, True, False])
 
     def test_a_failed_filter_command_is_an_error(self) -> None:
         for tool in ("false", "/does/not/exist"):

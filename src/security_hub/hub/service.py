@@ -24,7 +24,7 @@ from security_hub.checks import is_name, is_number, require_name
 from security_hub.files import parse_json
 
 from .on_device import PsDomainGateway
-from .policy import AccessContext, AccessDecision
+from .policy import AccessContext, AccessDecision, AccessOutcome
 from .quarantine import DeviceState, QuarantineController
 
 MAXIMUM_BODY = 64 * 1024
@@ -48,13 +48,16 @@ class _Assessment:
     received_at: float
 
 
-# TODO: N1 - Run more than one instance, and agree on rules for an outage (Q5).
+# TODO: N1 - Run instances on several hosts, and agree on rules for an outage (Q1, Q5).
 class HubService:
     """Decide requests from clients whose name and role a certificate proved.
 
     A device speaks only for itself. Its trust and risk scores come from a separate
     monitor, never from the device, and must be recent. Attestation results are
     verified, so the service refuses a controller without an attestation policy.
+
+    ``maintain`` returns a cleared device to quarantine when its monitor has stopped
+    reporting. A ``HubServer`` calls it every second.
     """
 
     def __init__(
@@ -89,6 +92,7 @@ class HubService:
             "/v1/nonce": ("device", self._nonce),
             "/v1/evidence": ("device", self._evidence),
             "/v1/connect": ("device", self._connect),
+            "/v1/state": ("device", self._state),
             "/v1/assessment": ("monitor", self._assess),
             "/v1/release": ("operator", self._release),
             "/v1/event": ("simulation", self._event),
@@ -116,6 +120,14 @@ class HubService:
             # For example, the audit log cannot be written
             return 503, {"error": "the Hub cannot decide at the moment"}
 
+    def maintain(self) -> None:
+        """Withdraw access from every device without a recent assessment."""
+        with self._lock:
+            stale = [
+                name for name in self._devices.in_production() if not self._is_recent(name)
+            ]
+            self._devices.withdraw(stale, "no_recent_assessment")
+
     def _admit(self, name: str, body: dict) -> dict[str, object]:
         """Place an enrolled device in quarantine."""
         _text(body)
@@ -140,6 +152,11 @@ class HubService:
         agent, grant, network = _text(body, "agent", "grant", "network")
         self._assessment(name)
         return self._answer(name, self._gateway.connect(name, agent, grant, network))
+
+    def _state(self, name: str, body: dict) -> dict[str, object]:
+        """Tell a device its own state, so that it can set its socket filter."""
+        _text(body)
+        return {"device_id": name, "state": self._devices.state(name).value}
 
     def _assess(self, name: str, body: dict) -> dict[str, object]:
         """Store a monitor's scores, and check a cleared device again at once."""
@@ -212,12 +229,16 @@ class HubService:
 
     def _assessment(self, device_id: str) -> _Assessment:
         """Return the scores of a device, or raise ValueError if they are too old."""
-        found = self._assessments.get(device_id)
-        if found is None or not (
-            0 <= self._clock() - found.received_at <= self._maximum_age_s
-        ):
+        if not self._is_recent(device_id):
             raise ValueError("no recent assessment of this device")
-        return found
+        return self._assessments[device_id]
+
+    def _is_recent(self, device_id: str) -> bool:
+        """Return whether a monitor has reported about this device in time."""
+        found = self._assessments.get(device_id)
+        return found is not None and (
+            0 <= self._clock() - found.received_at <= self._maximum_age_s
+        )
 
     def _enrolled(self, device_id: str) -> frozenset[str]:
         """Return the slices of an enrolled device."""
@@ -248,13 +269,17 @@ def tls_context(
     *,
     server: bool,
     post_quantum: bool = False,
+    revoked: str | Path | None = None,
 ) -> ssl.SSLContext:
     """TLS 1.3 in which both sides must show a certificate from one authority.
 
     With ``post_quantum``, the key exchange must combine X25519 with ML-KEM-768. A
     recording of the connection then stays secret unless both are broken. This needs
-    Python 3.15 and OpenSSL 3.5, and there is no fallback. The certificates themselves
-    still use classical signatures.
+    Python 3.15 and OpenSSL 3.5, and there is no fallback. The certificates decide
+    separately whether signatures are classical or post-quantum.
+
+    With ``revoked``, a list signed by the authority, a revoked certificate is refused.
+    So is everyone once that list has expired.
     """
     context = ssl.SSLContext(
         ssl.PROTOCOL_TLS_SERVER if server else ssl.PROTOCOL_TLS_CLIENT
@@ -263,6 +288,12 @@ def tls_context(
     context.verify_mode = ssl.CERT_REQUIRED
     context.load_verify_locations(authority)
     context.load_cert_chain(certificate, key)
+    if server:
+        # A resumed session would skip the check of the client's certificate
+        context.num_tickets = 0
+    if revoked:
+        context.load_verify_locations(revoked)
+        context.verify_flags |= ssl.VERIFY_CRL_CHECK_LEAF
     if post_quantum:
         try:
             context.set_groups(HYBRID_GROUP)
@@ -280,11 +311,15 @@ class RequestHandler(Protocol):
         self, name: str, role: str, path: str, body: object
     ) -> tuple[int, dict[str, object]]: ...
 
+    def maintain(self) -> None:
+        """Called every second, also when no requests arrive."""
+
 
 class HubServer(ThreadingHTTPServer):
     """Serve a HubService. It listens on this computer only unless told otherwise."""
 
     daemon_threads = True
+    maintenance_interval_s = 1.0
 
     def __init__(
         self,
@@ -297,12 +332,39 @@ class HubServer(ThreadingHTTPServer):
             raise ValueError("clients must be required to show a certificate")
         super().__init__((host, port), _Handler)
         self.service = service
+        self._context = context
         self._slots = threading.BoundedSemaphore(MAXIMUM_CONNECTIONS)
         # The handshake runs in the client's own thread, so a slow client cannot
         # stop others from connecting.
         self.socket = context.wrap_socket(
             self.socket, server_side=True, do_handshake_on_connect=False
         )
+
+    def serve_forever(self, poll_interval: float = 0.5) -> None:
+        """Answer requests, and maintain the service beside them, until the shutdown."""
+        stop = threading.Event()
+        threading.Thread(target=self._maintain, args=(stop,), daemon=True).start()
+        try:
+            super().serve_forever(poll_interval)
+        finally:
+            stop.set()
+
+    def _maintain(self, stop: threading.Event) -> None:
+        """Call the service regularly. One failure must not end the later calls."""
+        while not stop.wait(self.maintenance_interval_s):
+            try:
+                self.service.maintain()
+            except Exception as error:
+                print(f"maintenance failed: {type(error).__name__}", file=sys.stderr)
+
+    def load_revocations(self, revoked: str | Path) -> None:
+        """Use a newer revocation list from the next connection on.
+
+        The context must have been created with a list, or no list would be checked.
+        """
+        if not self._context.verify_flags & ssl.VERIFY_CRL_CHECK_LEAF:
+            raise ValueError("this server was started without a revocation list")
+        self._context.load_verify_locations(revoked)
 
     def process_request(self, request, client_address) -> None:
         """Close the connection at once if too many clients are connected."""
@@ -370,17 +432,26 @@ def _identity(certificate: Mapping | None) -> tuple[str, str]:
 
 
 class HubClient:
-    """Send requests to a Hub. A refusal is raised, never returned as an answer."""
+    """Send requests to a Hub. A refusal is raised, never returned as an answer.
 
-    def __init__(self, host: str, port: int, context: ssl.SSLContext) -> None:
-        self._address = host, port
+    ``standby`` lists the addresses to try when no connection to the first is possible.
+    A request that was already sent is never repeated elsewhere, because the Hub may
+    have acted on it.
+    """
+
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        context: ssl.SSLContext,
+        standby: Iterable[tuple[str, int]] = (),
+    ) -> None:
+        self._addresses = [(host, port), *standby]
         self._context = context
 
     def post(self, path: str, body: dict[str, object]) -> dict[str, object]:
         """Send one request and return the Hub's answer."""
-        connection = HTTPSConnection(
-            *self._address, context=self._context, timeout=_TIMEOUT_S
-        )
+        connection = self._connect()
         try:
             connection.request("POST", path, json.dumps(body, allow_nan=False).encode())
             response = connection.getresponse()
@@ -395,6 +466,50 @@ class HubClient:
             return answer
         kind = {400: ValueError, 403: PermissionError}.get(response.status, OSError)
         raise kind(str(answer.get("error", f"status {response.status}")))
+
+    def _connect(self) -> HTTPSConnection:
+        """Connect to the first address that answers and proves that it is a Hub."""
+        failure = None
+        for address in self._addresses:
+            connection = HTTPSConnection(
+                *address, context=self._context, timeout=_TIMEOUT_S
+            )
+            try:
+                connection.connect()
+                return connection
+            except OSError as error:
+                connection.close()
+                failure = error
+        raise failure
+
+
+class HubGateway:
+    """The device's side of the Hub's ``PsDomainGateway``, for a ``BootstrapAgent``."""
+
+    def __init__(self, client: HubClient) -> None:
+        self._client = client
+
+    def device_cleared(self, device_id: str) -> bool:
+        """Ask whether this device is in production."""
+        try:
+            answer = self._client.post("/v1/state", {})
+        except ValueError:
+            return False  # Unknown to the Hub
+        # The certificate decides whose state this is, so it must be the same device
+        return answer == {"device_id": device_id, "state": DeviceState.PRODUCTION.value}
+
+    def connect(
+        self, device_id: str, agent_name: str, grant: str, network: str
+    ) -> AccessDecision:
+        """Ask whether an agent on this device may reach a network."""
+        answer = self._client.post(
+            "/v1/connect", {"agent": agent_name, "grant": grant, "network": network}
+        )
+        try:
+            outcome = AccessOutcome(answer["outcome"])
+            return AccessDecision(outcome, str(answer["reason"]), "decided-by-hub")
+        except (KeyError, ValueError) as error:
+            raise OSError("the Hub did not answer with a decision") from error
 
 
 class HubRevocations:

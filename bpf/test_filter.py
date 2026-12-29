@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -123,7 +124,7 @@ def check(folder: Path) -> None:
     code = AGENT.encode()
     bootstrap = BootstrapAgent(
         "d", {"telemetry": hashlib.sha256(code).hexdigest()}, gateway,
-        SocketFilter(PINS / "maps"),
+        SocketFilter(PINS / "maps", lease_s=60),
     )
 
     expect("nothing is set up yet", telemetry.ask("connect", port), refused)
@@ -151,6 +152,14 @@ def check(folder: Path) -> None:
     hub.submit_evidence("d", hub.release("d", "operator"), good)
     bootstrap.sync()
     expect("the device is cleared again", telemetry.ask("connect", port), "ok")
+    # The bootstrap agent stops: nobody locks the filter, and the lease runs out
+    BootstrapAgent("d", {}, gateway, SocketFilter(PINS / "maps", lease_s=1)).sync()
+    expect("within the lease", telemetry.ask("send"), "ok")
+    time.sleep(1.2)
+    expect("open connection after the lease", telemetry.ask("send"), "TimeoutError")
+    expect("new connection after the lease", telemetry.ask("connect", port), refused)
+    bootstrap.sync()
+    expect("the lease is renewed", telemetry.ask("connect", port), "ok")
     bootstrap.start_agent("telemetry", b"changed", telemetry.cgroup)
     expect("the agent's code changed", telemetry.ask("connect", port), refused)
     for agent in (child, telemetry, unknown):
