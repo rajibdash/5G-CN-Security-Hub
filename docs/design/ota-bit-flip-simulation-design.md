@@ -1012,6 +1012,12 @@ artifact records its dataset version, seed, SHA-256 digest, and validation
 result; `OtaSimulationAnalysisAgent` refuses to use an unvalidated artifact and
 cannot emit executable actions.
 
+The training and validation rows are drawn from hand-written random ranges, not
+from simulator runs. The perfect result therefore shows only that those ranges
+are easy to separate. In 120 simulator runs, 40 per protection mode, the model
+flagged every run, including those where integrity protection rejected every
+altered packet.
+
 The model is specific to aggregate synthetic `packet_model` outcomes. It is
 not trained on production traffic, does not identify attackers, does not prove
 cryptographic security, and must not drive admission, quarantine, or network

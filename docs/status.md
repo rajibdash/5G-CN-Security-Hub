@@ -27,7 +27,6 @@ This page tracks what the repository has built, what is missing, and what is blo
 | D5 | Read-only telemetry request shapes | [translator.py](../src/security_hub/agents/translator.py) |
 | D6 | Anomaly scoring for one network function and comparison across several | [local_inference.py](../src/security_hub/agents/local_inference.py), [network_analysis.py](../src/security_hub/agents/network_analysis.py) |
 | D7 | Bit-flip packet simulation with three protection modes | [simulation/ota/](../src/security_hub/simulation/ota/) |
-| D8 | Validated anomaly model for simulation reports | [ota-simulation-anomaly-v1.json](../src/security_hub/ml/pretrained/ota-simulation-anomaly-v1.json) |
 | D9 | Delivery ZIP, offline installer, and container image, all tested in CI | [Deployment guide](guides/deployment.md) |
 | D10 | Design documents, poster, and PDF edition | [Design document](design/security-hub-design.md), [poster](poster.md) |
 | D11 | Security policy, dependency updates, and code scanning configured in the repository | [SECURITY.md](../SECURITY.md) |
@@ -39,10 +38,11 @@ This page tracks what the repository has built, what is missing, and what is blo
 | P1 | Device identity | Each demo device signs with its own key | Hardware-protected keys, certificates, and a way to remove a registered device |
 | P2 | Network-side trust score | The gateway requires one and uses the lower score | An independent source; the demo feeds both sides the same samples |
 | P3 | Agent identity checks | Issuer, capability, and target are checked | Proof of identity; the caller sets the `verified` flag |
-| P4 | Telemetry detection | A command trains the baseline | A command to score telemetry, and realistic data; the example has five rows |
+| P4 | Telemetry detection | A command trains the baseline | A command to score telemetry, and enough realistic data. The example has five rows, and a baseline trained on them flags its own third row, because one login failure is enough to raise an alert. |
 | P5 | Simulation run records | Completed runs are saved | Saved reports for failed runs, a cancelled state, and a build hash |
 | P6 | Simulation event export | Cleaned events go to a local file, without duplicates | Authenticated transport to a Hub |
 | P7 | Simulation evidence | Results for 100 packets per mode are published | Several independent runs of at least 5,000 packets, as the design requires |
+| D8 | [Anomaly model](../src/security_hub/ml/pretrained/ota-simulation-anomaly-v1.json) for simulation reports | Training is repeatable, and the model separates its generated test rows without errors | Training on simulator runs. The current rows come from hand-written random ranges that the simulator does not produce, so the model flags every attacked run and cannot tell a blocked attack from a successful one. |
 
 ## Not done
 
@@ -91,7 +91,7 @@ This page tracks what the repository has built, what is missing, and what is blo
 
 ## Suggested order
 
-1. Build the items that need no outside answer: P4, P5, P7, and N9.
+1. Build the items that need no outside answer: D8, P4, P5, P7, and N9.
 2. Agree on one trust threshold and a first policy format (Q2), then build N2 with a basic audit log.
 3. Settle the quarantine flow (Q4), then build N5.
 4. Choose agent credentials (Q7), then build N7, N8, and the missing part of P3.
