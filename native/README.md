@@ -17,6 +17,8 @@ Every request between network functions passes the producer's checks, and often 
 
 The Python version is the reference. Both versions run the same tests, and a test compares the reason of each refusal.
 
+**Is the C++ version complete?** Not for the whole Hub. It covers the parts that every request passes, because speed matters there. The NRF is the next part that is worth moving: it is asked for each new token. The rest decides rarely, for example once for each device, and the agents judge 76,000 events a second in Python. Writing those parts twice would double the code that a reviewer has to check, without a gain that was measured.
+
 ## Files
 
 Headers say what a part offers, and sources say how it works. Read them in this order:

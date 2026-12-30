@@ -5,7 +5,7 @@ Author: Rajib Dash
 Description: Intent coordination agent producing non-executable plans.
 
 An operator says what should be achieved, and this agent proposes how. The result is a text
-for a person to review. Nothing in this repository executes it.
+for a person to review. Its steps only read data, and ``investigation.py`` carries them out.
 """
 
 from security_hub.agents.governance import GovernanceAgent
@@ -18,6 +18,15 @@ from security_hub.models import (
     Placement,
     Principal,
 )
+
+
+DETECT = "anomaly.detect"
+_STEPS = {
+    DETECT: (
+        "read telemetry of the target", "score each network function",
+        "compare the network functions", "open or extend an incident",
+    ),
+}
 
 
 class IntentCoordinatorAgent:
@@ -47,5 +56,6 @@ class IntentCoordinatorAgent:
                 f"Run {intent.capability} in {placement.host}; validate the result "
                 "against NF procedures and operator policy before any action."
             ),
+            steps=_STEPS.get(intent.capability, ()),
         )
         return decision, plan

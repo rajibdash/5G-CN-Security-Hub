@@ -26,9 +26,8 @@ from security_hub.hub import (
 )
 from security_hub.hub.service import HubClient, HubServer, HubService, tls_context
 from security_hub.keys import PrivateKey
-from security_hub.ml.detector import RobustBaselineDetector
 from security_hub.ml.monitor import TrustMonitor
-from security_hub.ml.train import load_jsonl
+from security_hub.ml.train import Sample, load_jsonl, train_validated
 from security_hub.simulation.ota.reporting import LocalJsonlSink
 
 SOFTWARE = hashlib.sha256(b"device software, version 1").hexdigest()
@@ -95,12 +94,12 @@ def run(folder: Path) -> None:
         # The monitor learns normal telemetry and measures the scores itself
         examples = Path(__file__).parent
         scores = TrustMonitor(
-            RobustBaselineDetector.fit(load_jsonl(examples / "normal_telemetry.jsonl"))
+            train_validated(load_jsonl(examples / "normal_telemetry.jsonl"))
         )
         normal, *_, attack = load_jsonl(examples / "mixed_telemetry.jsonl")
 
-        def assess(metrics: dict) -> None:
-            report = scores.assess("sensor-7", metrics)
+        def assess(sample: Sample) -> None:
+            report = scores.assess("sensor-7", sample.metrics, sample.when)
             answer = monitor.post("/v1/assessment", report)
             print(
                 f"Monitor measures trust {report['trust_score']}: "

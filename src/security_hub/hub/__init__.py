@@ -11,6 +11,7 @@ Description: Lab versions of the Hub's policy engine, audit log, quarantine, and
 - ``satellite``: checks of ground and satellite paths.
 - ``network_functions``: zero trust between the functions of the core.
 - ``audit``: the record of all decisions.
+- ``response``: incidents, and the decision of a person about them.
 
 ``from security_hub.hub import ...`` offers the classes that a program normally needs.
 """

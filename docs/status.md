@@ -52,6 +52,11 @@ This page tracks what the repository has built, what is missing, and what is blo
 | D27 | Slice withdrawals are sent while the device states are unlocked, so a slow watchdog no longer holds up other devices with each one. A new clearance can still wait once for the client's timeout when the watchdog falls silent. This was question I11. | [quarantine.py](../src/security_hub/hub/access/quarantine.py), [measure_endurance.py](../scripts/measure/measure_endurance.py) |
 | D28 | Design for zero trust between network functions, checked against TS 33.501 and the 3GPP studies TR 33.894 and TR 33.794. It covers direct requests, proxies, roaming, micro-segmentation, API security, eBPF, a compromised function, and measured costs. | [Zero trust for the service-based architecture](design/zero-trust-sba.md) |
 | D29 | Threat and risk analysis: 35 threats with their risk, prevention, detection, reaction, and a test as proof, and the weaknesses of the code. The ratings are the project's own. | [Threat and risk analysis](design/threat-and-risk-analysis.md) |
+| D30 | Agents that work together: telemetry store, investigation, detection of slow attempts, incidents that join signs from different sources, and a desk where only an operator decides | [investigation.py](../src/security_hub/agents/investigation.py), [incidents.py](../src/security_hub/agents/incidents.py), [desk.py](../src/security_hub/hub/response/desk.py) |
+| D31 | Guardrails for agents: emergency stop, budget, automatic stop, and checks of input and output | [guardrails.py](../src/security_hub/agents/guardrails.py) |
+| D32 | Training that follows the hour and the load, sets its alarm limit on separate data, counts false alarms on new data, and needs a person for a large change | [train.py](../src/security_hub/ml/train.py) |
+| D33 | Every measured claim with its value, its plot, and whether it holds. A test compares the plots with the stored results. | [Claims and measurements](measurements.md) |
+| D34 | Eleven use cases with a demo and a test for each, and a list of those that are not covered | [Use cases](use-cases.md) |
 | P4 | Commands to train a telemetry baseline and score new telemetry | [train.py](../src/security_hub/ml/train.py), [score.py](../src/security_hub/ml/score.py) |
 | P5 | Records for completed, failed, and cancelled simulation runs, each with a code hash | [runner.py](../src/security_hub/simulation/ota/runner.py) |
 | P7 | Results from five independent runs of 5,000 packets per scenario | [Simulation results](results.md) |
@@ -128,7 +133,7 @@ These questions need a measurement, a test, or a closer reading of a specificati
 - **L1. Synthetic data only.** No model is calibrated for real traffic, and none may drive a production decision.
 - **L2. No live network.** Nothing connects to a 5G Core, a radio, or a real device.
 - **L3. Stand-in cryptography in the simulation.** By default it imitates encryption and integrity protection. The published results and the packaged model use these stand-ins. The real AES-based pair is optional; SNOW 3G, ZUC, and the 256-bit algorithms are not implemented.
-- **L4. The first training samples must be trusted.** If the first 20 are bad, the baseline is bad.
+- **L4. Training data must be trusted.** The device's own baseline is bad if its first 20 samples are bad. The telemetry training tolerates a few bad rows and refuses many, but the first model has no previous one to compare with. An attack that is in all of its data stays unnoticed.
 - **L5. Replay protection is in memory by default.** Without the optional file, a gateway restart forgets used tokens, so one could be replayed until it expires, about 30 seconds after it was issued. The file is shared by gateways on one host only.
 - **L6. The simulation model sees only what a run shows.** It flagged all 30 encryption-only validation runs, but 21 of 30 shuffling runs. In the other nine, no altered packet got through, so they looked like protected runs. The fixed rule in D16 finds them, but it relies on the report saying honestly how many packets were authenticated.
 - **L7. The 6G material may change.** It follows vendor proposals and unfinished 3GPP studies.
@@ -145,7 +150,8 @@ These questions need a measurement, a test, or a closer reading of a specificati
 - **L19. The filter tells agents apart, not networks.** When one grant of an agent ends, all its connections end, also those to other networks, and it has to connect again.
 - **L20. The network functions are lab versions.** They speak HTTP/2 and mutual TLS, but were tested only with each other, on one computer. They cover a small part of the 3GPP interfaces. N32 between networks is a function call.
 - **L21. Isolation is not always immediate.** 3GPP tokens cannot be revoked. A producer that misses the notice accepts an existing token until it expires, at most 120 seconds in the lab. A partner network gets no notice.
-- **L22. The proxy misses quiet misuse.** In the simulation, theft at a normal rate was never noticed, and one forbidden attempt in 10 seconds almost never. A wrong setting that causes refusals isolated a healthy function in every run, if the operator allowed automatic isolation for its type.
+- **L22. The proxy misses quiet misuse.** In the simulation, theft at a normal rate was never noticed. The proxy's own rule also misses one forbidden attempt in 10 seconds; the agents find it by adding up the windows. A wrong setting that causes refusals isolated a healthy function in every run, if the operator allowed automatic isolation for its type, and the agents propose the same in 99 of 100 runs.
+- **L24. Refusals in groups cause false alarms.** If a client tries each mistake three times, the agents raise about 26 false alarms a day for each function.
 - **L23. The C++ programs are new.** They cover the producer and the proxy only, over IPv4 and with one thread. They were tested with memory checks and random input, but nobody outside this project has reviewed them.
 
 ## Suggested order

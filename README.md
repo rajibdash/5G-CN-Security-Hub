@@ -98,6 +98,7 @@ people stay in control of every decision that AI supports.
 | Keep on-device agents off the PS domain until their device is cleared | Works in a Linux kernel; not tested on a device |
 | Measure how well each kind of protection stops altered packets | Done in simulation; see the [results](docs/results.md) |
 | Record every access decision so that later changes are noticed | Works in the lab |
+| Notice attacks with agents, and let a person decide | Works in simulation for forbidden attempts, not for quiet theft; see the [measurements](docs/measurements.md) |
 | Keep the protection when a device moves between ground and satellite networks | Works on simulated orbits; [open-source tests](docs/design/ntn-security.md#tasks) are planned |
 | Connect the Hub to a 5G Core and test it with an operator | Not started; needs [outside decisions](docs/status.md#needs-more-design-information) |
 
@@ -202,11 +203,13 @@ python -m unittest discover -s tests
 | --- | --- |
 | See a device leave quarantine and its agents reach the PS domain | `python examples/run_hub_demo.py` |
 | See which ground and satellite handovers are accepted | `python examples/run_ntn_demo.py` |
+| See how agents notice a slow attack, and how a person decides | `python examples/run_agents_demo.py` |
 | See how network functions check each other, and how one is isolated | `python examples/run_zero_trust_sba_demo.py` |
 | Run the proxy and the token check in C++ | See [native](native/README.md) |
 | Train a telemetry baseline | `security-hub-train-baseline examples/normal_telemetry.jsonl baseline-model.json` |
 | Score new telemetry with it | `security-hub-score-telemetry baseline-model.json examples/mixed_telemetry.jsonl` |
 | Run the bit-flip simulation | `security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing` |
+| Draw the plots of the measurements again | `python scripts/measure/draw_plots.py` |
 | Verify the repository | `security-hub-verify-repo` |
 | Run the signed device clearance demo | `python -m pip install -e '.[clearance]'`, then `python examples/run_clearance_demo.py` |
 
@@ -219,10 +222,10 @@ This is a research prototype, not a production security product. See the [AI age
 | Is this device what it claims to be, and does it behave normally? | `clearance` | The device signs a request; the gateway checks it and both trust scores |
 | May the device leave quarantine? | `hub` | Applies the access policy, tracks the device, and records each decision |
 | May an agent on the device reach the PS domain? | `hub` | Keeps agents locked until the device is cleared, then checks each agent's grant on the device and in the network |
-| What may an AI agent do? | `agents` | Checks identity, grants, and an allowlist; results are advice for a person |
+| What may an AI agent do? | `agents` | Checks identity, grants, an allowlist, and guardrails; joins signs into incidents; results are advice for a person |
 | May one network function use another? | `hub` | Checks the token, certificate, service, and slice of each request, and isolates a compromised function |
 | Is a device's connection safe after it moves between ground and satellite? | `hub` | Checks encryption, keys, links from orbit, the satellite, and the position |
-| Is network behavior unusual? | `ml` | Learns a baseline and scores telemetry or simulation reports |
+| Is network behavior unusual? | `ml` | Learns a baseline for each hour and load, tests it, and scores telemetry or simulation reports |
 | What happens when bits are flipped in transit? | `simulation` | Compares four kinds of protection on synthetic packets |
 
 `run_hub_service_demo.py` runs the Hub as a lab service: a device and a monitor connect over mutual TLS, each with its own certificate. A second Hub on the same host can take over when the first one stops; several hosts are not supported yet (N1 in the [status tracker](docs/status.md#partially-done)).
@@ -331,6 +334,8 @@ The [documentation index](docs/README.md) helps you choose where to start.
 | [Deployment guide](docs/guides/deployment.md) | Direct and container installation, checks, safe operation, and removal |
 | [AI agents and ML baseline](docs/guides/ai-agents.md) | How to use the package, what each agent does, and its safety boundaries |
 | [Changelog](CHANGELOG.md) | Changes in each version, including moved and renamed files |
+| [Use cases](docs/use-cases.md) | What the Hub is for, how to try each case, and what is not covered |
+| [Claims and measurements](docs/measurements.md) | Each claim with its measured value and plot, and whether it holds |
 | [Simulation results](docs/results.md) | Measured numbers and how to reproduce them |
 | [Conclusion](docs/conclusion.md) | Main conclusions, limits of the work, and recommended next steps |
 | [Security reference synthesis](docs/reference-synthesis.md) | Findings from the reference material and what they mean for the Hub |
@@ -398,8 +403,27 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── guides/
 │   │   ├── ai-agents.md                                        # AI agent and ML implementation guide
 │   │   └── deployment.md                                       # Deployment guide
+│   ├── measurements/                                          # Unchanged output of each measurement
+│   │   ├── agents.txt                                         # What the agents notice
+│   │   ├── crypto.txt                                         # Cost of the algorithms
+│   │   ├── hub.txt                                            # Load and cut-off times of the Hub
+│   │   ├── ntn.txt                                            # Satellite position check
+│   │   ├── outage.txt                                         # What ends while the Hub is down
+│   │   ├── sba.txt                                            # Checks between network functions
+│   │   └── training.txt                                       # Simple and validated training
+│   ├── plots/                                                 # Drawn from the measurements by draw_plots.py
+│   │   ├── agents-together.svg
+│   │   ├── altered-packets.svg
+│   │   ├── attacks-stopped.svg
+│   │   ├── rare-attempts.svg
+│   │   ├── request-rate.svg
+│   │   ├── request-time.svg
+│   │   ├── satellite-position.svg
+│   │   ├── time-to-cut-off.svg
+│   │   └── training.svg
 │   ├── README.md                                               # Documentation index
 │   ├── conclusion.md                                           # Conclusions and next steps
+│   ├── measurements.md                                        # Each claim with its measured value and plot
 │   ├── poster.md                                               # One-page visual summary
 │   ├── poster.jpg                                              # Poster image as JPEG, for sharing
 │   ├── poster.svg                                              # Poster image shown in poster.md
@@ -408,12 +432,14 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── results.md                                              # Measured simulation results
 │   ├── scope.md                                                # Scope, limitations, and who can use it
 │   ├── security-hub-framework-design-for-5g-core-networks.pdf  # PDF edition
-│   └── status.md                                               # Status tracker
+│   ├── status.md                                               # Status tracker
+│   └── use-cases.md                                           # What the Hub is for, and what is not covered
 ├── examples/
 │   ├── access_policy.json                                      # Example operator policy
 │   ├── mixed_telemetry.jsonl                                   # Normal events and simulated attacks to score
 │   ├── normal_telemetry.jsonl                                  # Synthetic benign telemetry
 │   ├── ota_packet_scenario.json                                # OTA simulation scenario
+│   ├── run_agents_demo.py                                     # Agents, from telemetry to a decision by a person
 │   ├── run_clearance_demo.py                                   # Device clearance demo (clearance extra)
 │   ├── run_hub_demo.py                                         # Quarantine and on-device agent demo
 │   ├── run_hub_service_demo.py                                 # Hub service over mutual TLS (clearance extra)
@@ -452,12 +478,15 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── generate_telemetry.py                               # Recreates the example telemetry
 │   │   └── run_evidence.py                                     # Recreates docs/results.md
 │   ├── measure/                                                # Measures speed, load, and attacks
+│   │   ├── draw_plots.py                                      # Draws docs/plots from docs/measurements
+│   │   ├── measure_agents.py                                  # What the agents notice, and how often they are wrong
 │   │   ├── measure_crypto.py                                   # Measures the cost of the algorithms
 │   │   ├── measure_endurance.py                                # Many path reports at once, a silent watchdog, and a long run
 │   │   ├── measure_hub.py                                      # Load, overload, cut-off time, and takeover of the lab Hub
 │   │   ├── measure_ntn.py                                      # Attacks the satellite position check
 │   │   ├── measure_outage.py                                   # What ends, and when, while the Hub is down
-│   │   └── measure_sba.py                                      # Latency, attacks, and detection between network functions
+│   │   ├── measure_sba.py                                      # Latency, attacks, and detection between network functions
+│   │   └── measure_training.py                                # Simple against validated training
 │   └── release/                                                # Builds and describes a version
 │       ├── build_delivery.py                                   # Builds the customer delivery ZIP
 │       ├── build_pdf.py                                        # Builds the PDF edition
@@ -473,7 +502,10 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   ├── __init__.py
 │       │   ├── governance.py                                   # Deny-by-default authorization
 │       │   ├── grants.py                                       # Short-lived agent grants
+│       │   ├── guardrails.py                                  # Limits that hold even if an agent is misled
+│       │   ├── incidents.py                                   # Joins signs from several sources into one incident
 │       │   ├── intent.py                                       # Non-executable intent plans
+│       │   ├── investigation.py                               # The chain from a question to an incident
 │       │   ├── local_inference.py                              # NF-local anomaly inference
 │       │   ├── network_analysis.py                             # Cross-NF analysis
 │       │   ├── ota_simulation.py                               # OTA report assessment
@@ -481,6 +513,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   ├── registry.py                                     # Finds agents by granted capability
 │       │   ├── repository.py                                   # Repository verification agents
 │       │   ├── revocations.py                                  # Revoked grants, in memory or shared
+│       │   ├── telemetry.py                                   # Recent events, for read-only requests
 │       │   └── translator.py                                   # Read-only telemetry requests
 │       ├── clearance/                                          # Device clearance (clearance extra)
 │       │   ├── __init__.py
@@ -513,6 +546,10 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   │   ├── sba_proxy.py                                # Proxy that watches signaling between functions
 │       │   │   ├── sba_service.py                              # NRF, producer, and proxy over HTTP/2 (sba extra)
 │       │   │   └── segment_filter.py                           # Controls the XDP filter between functions
+│       │   ├── response/                                      # From a sign to the decision of a person
+│       │   │   ├── __init__.py
+│       │   │   ├── desk.py                                    # Where an operator decides about an incident
+│       │   │   └── signals.py                                 # Turns reports and audit records into signs
 │       │   ├── satellite/                                      # Ground and satellite paths
 │       │   │   ├── __init__.py
 │       │   │   ├── ntn.py                                      # Checks of ground and satellite paths
@@ -529,6 +566,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   ├── ota_detector.py                                 # OTA anomaly detector
 │       │   ├── ota_train.py                                    # OTA model training CLI
 │       │   ├── score.py                                        # Telemetry scoring CLI
+│       │   ├── slow_attempts.py                               # Adds up rare refused requests over time
 │       │   └── train.py                                        # Telemetry training CLI
 │       ├── simulation/
 │       │   ├── ota/                                            # Isolated OTA packet-model simulation
@@ -554,7 +592,10 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── agents/
 │   │   ├── __init__.py
 │   │   ├── test_agents.py                                      # Agents
-│   │   └── test_grants.py                                      # Agent grants
+│   │   ├── test_grants.py                                      # Agent grants
+│   │   ├── test_guardrails.py                                 # Attempts to get past the guardrails
+│   │   ├── test_incidents.py                                  # Incidents
+│   │   └── test_investigation.py                              # Telemetry store and the chain of agents
 │   ├── clearance/
 │   │   ├── __init__.py
 │   │   └── test_clearance.py                                   # Device clearance (clearance extra)
@@ -565,12 +606,15 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── test_ntn.py                                         # Ground and satellite handovers
 │   │   ├── test_ps_domain.py                                   # On-device agents and the PS domain
 │   │   ├── test_quarantine.py                                  # Policy, quarantine, and restarts
+│   │   ├── test_response.py                                   # Incident desk
 │   │   ├── test_service.py                                     # Hub service (clearance extra)
 │   │   └── test_slices.py                                      # Slices and their watchdogs
 │   ├── ml/
 │   │   ├── __init__.py
 │   │   ├── test_ml.py                                          # Telemetry detector
-│   │   └── test_ota_ml.py                                      # OTA model and agent
+│   │   ├── test_ota_ml.py                                      # OTA model and agent
+│   │   ├── test_slow_attempts.py                              # Rare refused requests
+│   │   └── test_training.py                                   # Telemetry training, also with bad data
 │   ├── network_functions/
 │   │   ├── __init__.py
 │   │   ├── test_jws.py                                         # Signed web tokens
@@ -580,6 +624,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── repository/
 │   │   ├── __init__.py
 │   │   ├── test_docs.py                                        # Documentation links and indexes
+│   │   ├── test_plots.py                                      # Plots match the measurements
 │   │   ├── test_readme.py                                      # README contents and structure
 │   │   └── test_repository.py                                  # Repository verification agents
 │   ├── shared/

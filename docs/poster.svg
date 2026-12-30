@@ -1,17 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 2795" data-print-break="870" font-family="Helvetica, Arial, sans-serif" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 3275" data-print-break="870 1810" font-family="Helvetica, Arial, sans-serif" role="img" aria-labelledby="title desc">
   <!-- Author: Rajib Dash -->
   <title id="title">Security Hub for 5G Core Networks: project poster</title>
-  <desc id="desc">The Security Hub advises the 5G core and stays outside the user-data path. Inside it, a policy engine decides, a quarantine controller keeps the device states, and an audit log records every decision. A device with AI agents and an eBPF filter connects through the RAN domain, a ground cell or a satellite, then through the transport domain, a backhaul or a feeder link protected by IPsec (N2 and N3 cross the feeder link only when the gNB is in orbit), to the core domain and its UPF to the data network or to a proposed 6G AI domain. A device starts in quarantine, shows evidence, and reaches production when every check passes. It returns to quarantine when trust is lost, and is blocked after three failures until an operator releases it. A numbered diagram shows the ten connections of the 6G AI domain. In simulation, 49 of 100 altered packets were accepted with encryption only, 1 with experimental bit shuffling, and 0 with integrity protection.</desc>
+  <desc id="desc">The Security Hub advises the 5G core and stays outside the user-data path. Inside it, a policy engine decides, a quarantine controller keeps the device states, and an audit log records every decision. A device with AI agents and an eBPF filter connects through the RAN domain, a ground cell or a satellite, then through the transport domain, a backhaul or a feeder link protected by IPsec (N2 and N3 cross the feeder link only when the gNB is in orbit), to the core domain and its UPF to the data network or to a proposed 6G AI domain. A device starts in quarantine, shows evidence, and reaches production when every check passes. It returns to quarantine when trust is lost, and is blocked after three failures until an operator releases it. Between network functions, the NRF issues short tokens, a proxy counts requests, and the producer checks each one. Agents join signs from the proxy and from telemetry, an operator decides, and the Hub has a function isolated. A numbered diagram shows the ten connections of the 6G AI domain. In simulation, 49 of 100 altered packets were accepted with encryption only, 1 with experimental bit shuffling, and 0 with integrity protection.</desc>
   <defs>
     <marker id="navy" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#12395f"/></marker>
     <marker id="green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2f7d43"/></marker>
     <marker id="purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b3fa8"/></marker>
     <marker id="red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#a4322a"/></marker>
   </defs>
-  <rect width="1200" height="2795" fill="#ffffff"/>
+  <rect width="1200" height="3275" fill="#ffffff"/>
   <rect width="1200" height="170" fill="#12395f"/>
   <text x="60" y="78" font-size="50" font-weight="bold" fill="#ffffff">Security Hub for 5G Core Networks</text>
-  <text x="60" y="122" font-size="25" fill="#dbe7f3">Check every device and AI agent before it reaches the core, on the ground and over satellite.</text>
+  <text x="60" y="122" font-size="25" fill="#dbe7f3">Check every device, AI agent, and network function before each access.</text>
   <text x="60" y="152" font-size="20" fill="#dbe7f3">Rajib Dash  |  Research prototype</text>
 
   <text x="60" y="222" font-size="30" fill="#12395f" text-anchor="start" font-weight="bold">Architecture</text>
@@ -131,7 +131,56 @@
   <path d="M1035 1099V1271H120V1100" fill="none" stroke="#a4322a" stroke-width="2.5" marker-end="url(#red)"/>
   <text x="600" y="1299" font-size="20" fill="#a4322a" text-anchor="middle" font-weight="bold">Access ends when trust drops, the monitor is silent, or the connection is unsafe</text>
 
-  <g id="ai-domain-communication" transform="translate(0 1330)">
+  <g id="network-functions" transform="translate(0 1330)">
+    <path d="M60 0H1140" stroke="#c3ccd6" stroke-width="2"/>
+    <text x="60" y="50" font-size="30" font-weight="bold" fill="#12395f">How network functions trust each other</text>
+    <text x="60" y="81" font-size="20" fill="#44566a">Lab version. Every request is checked, and agents tell a person about unusual signs.</text>
+    <rect x="60" y="115" width="210" height="112" rx="10" fill="#e8eef5" stroke="#12395f" stroke-width="2"/>
+    <text x="165" y="154" text-anchor="middle" font-size="24" font-weight="bold" fill="#12395f">NRF</text>
+    <text x="165" y="181" text-anchor="middle" font-size="20" fill="#12395f">Issues short tokens</text>
+    <text x="165" y="208" text-anchor="middle" font-size="20" fill="#12395f">for one service</text>
+    <rect x="350" y="115" width="210" height="112" rx="10" fill="#e3f3e6" stroke="#2f7d43" stroke-width="2"/>
+    <text x="455" y="154" text-anchor="middle" font-size="24" font-weight="bold" fill="#173d21">Consumer</text>
+    <text x="455" y="181" text-anchor="middle" font-size="20" fill="#173d21">Asks for a service,</text>
+    <text x="455" y="208" text-anchor="middle" font-size="20" fill="#173d21">for example an AMF</text>
+    <rect x="640" y="115" width="210" height="112" rx="10" fill="#e8eef5" stroke="#12395f" stroke-width="2"/>
+    <text x="745" y="154" text-anchor="middle" font-size="24" font-weight="bold" fill="#12395f">Proxy</text>
+    <text x="745" y="181" text-anchor="middle" font-size="20" fill="#12395f">Limits and counts</text>
+    <text x="745" y="208" text-anchor="middle" font-size="20" fill="#12395f">requests</text>
+    <rect x="930" y="115" width="210" height="112" rx="10" fill="#e3f3e6" stroke="#2f7d43" stroke-width="2"/>
+    <text x="1035" y="154" text-anchor="middle" font-size="24" font-weight="bold" fill="#173d21">Producer</text>
+    <text x="1035" y="181" text-anchor="middle" font-size="20" fill="#173d21">Checks token, sender,</text>
+    <text x="1035" y="208" text-anchor="middle" font-size="20" fill="#173d21">service, and slice</text>
+    <rect x="60" y="300" width="210" height="112" rx="10" fill="#12395f" stroke="#12395f" stroke-width="2"/>
+    <text x="165" y="339" text-anchor="middle" font-size="24" font-weight="bold" fill="#ffffff">Security Hub</text>
+    <text x="165" y="366" text-anchor="middle" font-size="20" fill="#ffffff">Has the function</text>
+    <text x="165" y="393" text-anchor="middle" font-size="20" fill="#ffffff">isolated</text>
+    <rect x="350" y="300" width="210" height="112" rx="10" fill="#e8eef5" stroke="#12395f" stroke-width="2"/>
+    <text x="455" y="339" text-anchor="middle" font-size="24" font-weight="bold" fill="#12395f">Operator</text>
+    <text x="455" y="366" text-anchor="middle" font-size="20" fill="#12395f">Decides, with a</text>
+    <text x="455" y="393" text-anchor="middle" font-size="20" fill="#12395f">grant for this action</text>
+    <rect x="640" y="300" width="210" height="112" rx="10" fill="#e8eef5" stroke="#12395f" stroke-width="2"/>
+    <text x="745" y="339" text-anchor="middle" font-size="24" font-weight="bold" fill="#12395f">Agents</text>
+    <text x="745" y="366" text-anchor="middle" font-size="20" fill="#12395f">Join the signs and</text>
+    <text x="745" y="393" text-anchor="middle" font-size="20" fill="#12395f">propose what to do</text>
+    <rect x="930" y="300" width="210" height="112" rx="10" fill="#e8eef5" stroke="#12395f" stroke-width="2"/>
+    <text x="1035" y="339" text-anchor="middle" font-size="24" font-weight="bold" fill="#12395f">Telemetry</text>
+    <text x="1035" y="366" text-anchor="middle" font-size="20" fill="#12395f">Judged by a model</text>
+    <text x="1035" y="393" text-anchor="middle" font-size="20" fill="#12395f">of normal traffic</text>
+    <path d="M272 171H347" fill="none" stroke="#12395f" stroke-width="2.5" marker-end="url(#navy)"/>
+    <text x="309" y="157" font-size="20" text-anchor="middle" fill="#12395f">token</text>
+    <path d="M562 171H637" fill="none" stroke="#12395f" stroke-width="2.5" marker-end="url(#navy)"/>
+    <path d="M852 171H927" fill="none" stroke="#12395f" stroke-width="2.5" marker-end="url(#navy)"/>
+    <path d="M745 229V297" fill="none" stroke="#12395f" stroke-width="2.5" marker-end="url(#navy)"/>
+    <text x="758" y="270" font-size="20" fill="#12395f">refused requests</text>
+    <path d="M928 356H853" fill="none" stroke="#12395f" stroke-width="2.5" marker-end="url(#navy)"/>
+    <path d="M638 356H563" fill="none" stroke="#12395f" stroke-width="2.5" marker-end="url(#navy)"/>
+    <path d="M348 356H273" fill="none" stroke="#12395f" stroke-width="2.5" marker-end="url(#navy)"/>
+    <path d="M165 298V230" fill="none" stroke="#a4322a" stroke-width="2.5" marker-end="url(#red)"/>
+    <text x="178" y="270" font-size="20" font-weight="bold" fill="#a4322a">isolate</text>
+    <text x="600" y="446" text-anchor="middle" font-size="20" font-weight="bold" fill="#a4322a">An isolated function gets no new token, and only an operator can release it</text>
+  </g>
+  <g id="ai-domain-communication" transform="translate(0 1810)">
     <path d="M60 0H1140" stroke="#c3ccd6" stroke-width="2"/>
     <text x="60" y="50" font-size="30" font-weight="bold" fill="#12395f">Every connection to the 6G AI domain</text>
     <text x="60" y="82" font-size="20" fill="#44566a">Proposed for 6G. The numbers match the list below.</text>
@@ -221,7 +270,7 @@
     <circle cx="625" cy="892" r="15" fill="#12395f"/><text x="625" y="898" text-anchor="middle" font-size="18" font-weight="bold" fill="#ffffff">H</text>
     <text x="652" y="899" font-size="20" fill="#1c2733"><tspan font-weight="bold" fill="#12395f">Security Hub:</tspan> Proposed admission check</text>
   </g>
-  <g transform="translate(0 1205)">
+  <g transform="translate(0 1685)">
   <path d="M60 1100H1140" stroke="#c3ccd6" stroke-width="2"/>
   <text x="60" y="1150" font-size="30" font-weight="bold" fill="#12395f">Encryption alone is not enough</text>
   <text x="60" y="1182" font-size="20" fill="#44566a">Altered packets accepted, out of 100 (simulation)</text>
@@ -236,6 +285,6 @@
   <g font-size="21" fill="#1c2733"><text x="664" y="1238">Subscriber authentication stays as it is.</text><text x="664" y="1330">Existing network functions enforce access.</text><text x="664" y="1422">Agents recommend. People or NFs decide.</text></g>
 
   <rect y="1480" width="1200" height="110" fill="#12395f"/>
-  <g font-size="21" fill="#ffffff"><text x="60" y="1526"><tspan font-weight="bold">Runs today, on synthetic data:</tspan> device clearance, quarantine, agent access, satellite handovers, bit-flip simulation</text><text x="60" y="1560"><tspan font-weight="bold">Design only:</tspan> 5G Core and 6G AI domain integration, slice signaling, hardware attestation, managed credentials</text></g>
+  <g font-size="21" fill="#ffffff"><text x="60" y="1526"><tspan font-weight="bold">Runs today, on synthetic data:</tspan> quarantine, agent access, network functions, satellite handovers, incidents</text><text x="60" y="1560"><tspan font-weight="bold">Design only:</tspan> 5G Core and 6G AI domain integration, slice signaling, hardware attestation, managed credentials</text></g>
   </g>
 </svg>

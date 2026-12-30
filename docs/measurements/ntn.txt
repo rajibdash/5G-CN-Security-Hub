@@ -1,0 +1,19 @@
+2,000 random passes per row, LEO at 500 to 1,300 km
+
+| Report | Accepted | Most common reasons for a refusal |
+| --- | --- | --- |
+| Honest | 84.2% | `location_has_two_solutions` 11.8%, `location_cannot_be_measured` 4.0% |
+| Honest, 1 microsecond of measuring error | 84.2% | `location_has_two_solutions` 11.5%, `location_cannot_be_measured` 3.1% |
+| Honest, measured for 10 s | 77.3% | `location_cannot_be_measured` 15.4%, `location_has_two_solutions` 7.2% |
+| Honest, beam of 500 km radius | 53.4% | `location_has_two_solutions` 42.5%, `location_cannot_be_measured` 4.0% |
+| Claims a place 5 km away | 84.3% | `location_has_two_solutions` 11.8%, `location_cannot_be_measured` 3.9% |
+| Claims a place 9 km away | 84.4% | `location_has_two_solutions` 10.9%, `location_cannot_be_measured` 4.2% |
+| Claims a place 11 km away | 0.2% | `location_does_not_match` 94.8%, `location_cannot_be_measured` 4.1% |
+| Claims a place 20 km away | 0.0% | `location_does_not_match` 95.9%, `location_cannot_be_measured` 3.7% |
+| Claims a place 50 km away | 0.0% | `location_does_not_match` 90.5%, `location_outside_the_beam` 6.8% |
+| Claims a place 50 km away, beam of 500 km | 0.0% | `location_does_not_match` 96.9%, `location_cannot_be_measured` 2.9% |
+| Claims a place 20 km away and any height up to 20 km | 0.0% | `location_does_not_match` 100.0% |
+| Relay adds 10 microseconds | 73.3% | `location_does_not_match` 26.0%, `location_cannot_be_measured` 0.5% |
+| Relay adds 30 microseconds | 40.2% | `location_does_not_match` 59.9% |
+| Relay adds 100 microseconds | 0.0% | `location_does_not_match` 100.0%, `location_measurements_contradict` 0.1% |
+| Relay adds 1000 microseconds | 0.0% | `location_measurements_contradict` 82.1%, `location_does_not_match` 17.9% |

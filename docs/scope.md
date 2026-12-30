@@ -67,6 +67,7 @@ The most important limits come first. The last column names the entry in the [st
 | Without the Hub, all access ends within seconds, also for open sessions | Unsuitable for emergency calls | A rule for outages that the service owner approves | Q5 |
 | A network function with a valid token can read every subscriber of that service | One compromised AMF can read the data of all subscribers | A check of which AMF serves which subscriber | N16 |
 | Quiet misuse is not noticed | Theft at a normal rate stays invisible | Better detection, tested on recorded traffic | L22 |
+| The agents cannot tell a wrong setting from an attack | They propose to isolate a healthy function, so a person has to decide each time | More sources, such as the record of planned changes | L22 |
 | A restarted producer or proxy is not told about earlier isolations | It accepts an older token for up to 120 seconds | Sending the isolations again at the start | L21, N16 |
 
 ### Limits of the software
@@ -78,7 +79,7 @@ The most important limits come first. The last column names the entry in the [st
 | At most 32 connections to the Hub | One client with a certificate can fill them | A design for many clients | L12 |
 | The kernel filters trust root | Whoever has root rights on the host can remove them | A verified boot chain | L13, Q3 |
 | The filter between network functions supports IPv4 and fixed addresses only | It does not fit a container cluster yet | IPv6 and support for container networks | N16 |
-| The C++ programs cover the producer and the proxy only | The NRF and roaming run in Python only | More work in C++ | L23 |
+| The C++ programs cover the producer and the proxy only | The NRF and roaming run in Python only | More work in C++, first the NRF | L23 |
 | The interfaces cover a small part of 3GPP | A real network function will miss some operations | Subscriptions, heartbeat, and profile updates | L20 |
 | Post-quantum signatures are optional | The default is not safe against a future quantum computer | A decision on what moves first | Q10, N13 |
 
@@ -136,8 +137,8 @@ The rows follow the [recommended technologies](design/security-hub-design.md#sec
 | Policy decisions | Lab | One policy file, with a recorded reason for each decision | Limits that an operator agreed to (Q2) |
 | Audit log | Lab | Linked records, a witness on another host, and syslog export | Write-once storage, and a second copy of the records |
 | Analysis of behavior | Partly | Simple statistics, see [below](#the-ai-part) | Calibration with real data (Q11) |
-| Correlation of events (SIEM) | Missing | Export only, and a comparison of the same metrics across functions | Joining events from different sources into one incident |
-| Automatic response (SOAR) | Partly | Two fixed reactions: quarantine a device, isolate a network function | Playbooks, tickets, and approval steps |
+| Correlation of events (SIEM) | Partly | Signs from the proxy, the audit log, and telemetry become one incident for each device or function | Stored incidents, other sources, and a connection to a real SIEM |
+| Automatic response (SOAR) | Partly | Two fixed reactions, and an incident desk where an operator approves a block or an isolation | Playbooks, tickets, and a second person for approval |
 | Administrator access (PAM, MFA) | Missing | A certificate with the role `operator` | Personal logins, a second factor, and sessions that are recorded |
 | Screen for operators | Missing | - | All of it |
 | High availability | Partly | A second Hub on the same host, and watchdogs on other hosts | Several Hub instances on different hosts (N1) |
@@ -150,6 +151,24 @@ The rows follow the [recommended technologies](design/security-hub-design.md#sec
 | Vulnerability and configuration management | Missing | - | For the operator's systems, all of it |
 | Backup and recovery | Partly | Restart rules, tested on one computer | Backups, and a tested recovery after a loss |
 | Independent review | Missing | Tests that attack the code, by this project only | A review by others (I9) |
+
+## Are the interfaces telco grade?
+
+**No.** They follow 3GPP in the parts that the lab uses, but "telco grade" also means proven availability, load, interworking, and operation. This table compares them:
+
+| Expected of a telco product | Here | Gap |
+| --- | --- | --- |
+| Forms of 3GPP: HTTP/2, TLS 1.3, tokens, errors | Built for the NRF, producer, and proxy (TS 29.500, TS 29.510) | A small part of the operations. The Hub's own interface is HTTP/1.1 with JSON and follows no standard. |
+| Published interface description (OpenAPI) | None | A description of each path, and tests against the files that 3GPP publishes |
+| Interworking with other vendors | Only tested with itself | Tests with at least one open-source core |
+| Availability of 99.999%, about 5 minutes a year | One active Hub, with a standby on the same host | Several instances with shared state, updates without interruption, and proof over months |
+| Load | 5,205 requests per second for the C++ producer with one thread; 32 connections to the Hub | Several threads, and scaling over many hosts |
+| Overload control | A limit for each function, with status 429 or 503 and `Retry-After` | The load and overload headers of TS 29.500, and priorities of messages |
+| Versions and upgrades | One version, `v1`, `v2` in the path | Negotiation of optional features, and rules for old clients |
+| Operation | An audit log, and syslog export | Metrics, traces, alarms for the operator's systems, and configuration while running |
+| Security assurance | The project's own tests | GSMA NESAS and the 3GPP SCAS tests, and an independent review (I9) |
+
+Most of this cannot be reached by more code in this repository. It needs a second implementation to test with, several hosts, time, and an accredited lab.
 
 ## The PS domain and the AI domain
 
@@ -195,14 +214,17 @@ The final 6G interfaces are not known (N11, Q8). The threats, the controls, and 
 
 | Part | What it is | What it may do |
 | --- | --- | --- |
-| Telemetry baseline | Medians and robust distances for six metrics | Mark an event for a person |
+| Telemetry baseline | Medians and robust distances for six metrics, by hour and load, tested on data that was not used to learn | Mark an event for a person |
+| Slow attempts | A sum of the evidence over many windows (CUSUM) | Mark a network function for a person |
+| Incidents | Fixed rules that join signs from different sources | Tell a person, and propose a block or an isolation |
+| Guardrails | Fixed rules for budget, input, output, and an emergency stop | Stop an agent |
 | Behavior of a device | Running mean and variance (`River`) | Lower the device's trust score |
 | Trust monitor | The telemetry baseline, turned into a score | Send trust and risk to the Hub, whose fixed policy decides |
 | Signaling of network functions | A comparison of the request rate with normal windows | Ask for a review. Only refused requests can lead to isolation, and only for types that the operator listed. |
 | Simulation model | The same robust distances, trained on simulator runs | Judge a finished simulation report |
 | Agents for intents, placement, and translation | Fixed rules, no learning | Write a plan that cannot be executed |
 
-There is no neural network and no language model in the package. This is a choice: an access decision has to be predictable, and a simple model can be checked. There is also a gap: without real telemetry, nobody knows how many attacks these statistics find or how often they are wrong in a real network. Quiet misuse is not noticed even in the [simulation](design/zero-trust-sba.md#detection-of-unusual-behavior).
+There is no neural network and no language model in the package. This is a choice: an access decision has to be predictable, and a simple model can be checked. There is also a gap: without real telemetry, nobody knows how many attacks these statistics find or how often they are wrong in a real network. Quiet misuse is not noticed even in the [simulation](measurements.md#agents).
 
 So the accurate statement is: **"AI supports the decisions of the Hub with warnings."** The statement "AI secures the 5G core" would be wrong.
 

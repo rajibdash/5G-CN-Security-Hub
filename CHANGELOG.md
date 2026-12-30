@@ -19,17 +19,32 @@
 
 `security_hub.hub.service` did not move.
 
+- `train.load_jsonl` and `train.read_records` return a `Sample` with the metrics and the time, not only the metrics.
+- `security-hub-train-baseline` needs about 400 events at the default false alarm rate. The option `--threshold` is gone, because the limit now comes from the data.
+- `RobustBaselineDetector.score`, `top_metric`, and `TrustMonitor.assess` need the time of an event if the model has a daily profile.
+- The translator refuses unknown metrics, windows, and missing parameters. The capability `security_events.query` is gone, because nothing answered it.
+- `AnomalyAssessment` has two new fields, `occurred_at` and `metric`.
+
 ### Changed
 
 - A grant that is revoked or ends also closes the open connections of its agent, at the device's next question to the Hub. Other agents on the device go on.
 - After a new clearance, every agent has to connect again.
 - Slice withdrawals are sent while the device states are unlocked, so a slow watchdog no longer holds up other devices with each one. After a missing answer, new clearances are refused at once until the watchdog answers again.
+- `NetworkAnalysisAgent` compares only findings that lie within 5 minutes. Before, it ignored the time.
+- The packet simulation and its model training need half the time. The results are the same, but the code hash in the reports is new.
+- The poster shows how network functions trust each other and how a person decides about an incident.
+- The example telemetry covers two weeks with quiet nights and weekends.
 - The scripts are in folders by purpose: `scripts/data`, `scripts/measure`, and `scripts/release`. The tests follow the folders of the code.
 - Every source file starts with what it is for and how it fits into the design.
 - The filter's lease counts from when the device asked, not from when the answer came.
 
 ### Added
 
+- Agents that work together from a question to a decision: `TelemetryStore`, `InvestigationAgent`, `IncidentAgent`, and the `IncidentDesk`, with `examples/run_agents_demo.py`. Only an operator can block or isolate.
+- `Guardrails` for agents: an emergency stop, a budget, an automatic stop after refusals, and checks of input and output.
+- `SlowAttemptDetector` notices rare refused requests by adding them up over many windows.
+- `train_validated`: training with a daily profile, the influence of the load, an alarm limit from separate data, and a test on new data. It refuses data that contains many unusual events, and a large change against the previous model.
+- [Claims and measurements](docs/measurements.md) with plots, and [use cases](docs/use-cases.md).
 - `SeveralWatchdogs`: slice watchdogs on different hosts, so that one of them may fail together with the Hub.
 - `HubService.enroll` replaces the lists of slices and agent devices while the Hub runs. Only the devices that the change affects return to quarantine.
 - `scripts/measure/measure_endurance.py` measures many path reports at once, a silent watchdog, and a long run.

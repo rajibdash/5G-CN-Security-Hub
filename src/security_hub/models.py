@@ -123,11 +123,15 @@ class Placement:
 
 @dataclass(frozen=True)
 class AgentPlan:
-    """A proposal for a person to review. The defaults keep it from being executed."""
+    """A proposal for a person to review. The defaults keep it from being executed.
+
+    ``steps`` only read data. ``InvestigationAgent`` carries them out.
+    """
 
     intent_id: str
     placement: Placement
     recommendation: str
+    steps: tuple[str, ...] = ()
     human_approval_required: bool = True
     executable: bool = False
 
@@ -157,10 +161,12 @@ class NetworkEvent:
 
 @dataclass(frozen=True)
 class AnomalyAssessment:
-    """The result of scoring one event."""
+    """The result of scoring one event. ``metric`` is the one furthest from normal."""
 
     event_id: str
     nf_id: str
+    occurred_at: float  # Seconds since 1970
+    metric: str
     anomaly: bool
     score: float
     threshold: float

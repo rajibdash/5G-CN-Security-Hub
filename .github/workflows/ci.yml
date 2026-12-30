@@ -38,6 +38,7 @@ jobs:
       - run: python examples/run_hub_demo.py
       - run: python examples/run_ntn_demo.py
       - run: python examples/run_zero_trust_sba_demo.py
+      - run: python examples/run_agents_demo.py
       - name: Retrain the simulation model and compare it with the packaged one
         run: |
           python -m security_hub.ml.ota_train "$RUNNER_TEMP/model.json"

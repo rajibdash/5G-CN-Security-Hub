@@ -1,10 +1,10 @@
 <h1 align="center">Security Hub for 5G Core Networks</h1>
 
-<p align="center"><strong>Check every device and AI agent before it reaches the core, and leave the network in control of its own decisions.</strong></p>
+<p align="center"><strong>Check every device, AI agent, and network function before each access, and leave the network in control of its own decisions.</strong></p>
 
 <p align="center">Rajib Dash · Research prototype · <a href="https://github.com/rajibdash/5G-CN-Security-Hub">Repository</a> · <a href="design/security-hub-design.md">Full design document</a></p>
 
-<p align="center"><a href="poster.svg"><img src="poster.svg" width="900" alt="Project poster. The Security Hub advises the 5G core and stays outside the user-data path. Devices connect over a ground cell or a satellite. A device starts in quarantine, shows evidence, and reaches production when every check passes; it loses access when trust drops. Another diagram shows the ten connections of a proposed 6G AI domain. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
+<p align="center"><a href="poster.svg"><img src="poster.svg" width="900" alt="Project poster. The Security Hub advises the 5G core and stays outside the user-data path. Devices connect over a ground cell or a satellite. A device starts in quarantine, shows evidence, and reaches production when every check passes; it loses access when trust drops. Network functions need a token for each service, a proxy counts refused requests, and an operator decides about an isolation. Another diagram shows the ten connections of a proposed 6G AI domain. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
 
 <p align="center"><em>Select the poster to open it at full size. It is also available <a href="poster.jpg">as a JPEG</a>. The sections below give the details.</em></p>
 
@@ -217,36 +217,29 @@ flowchart TB
 
 ## 5. AI agents that advise and never act
 
-The prototype has three separate agent paths. Each one ends in output for a person or a network function to review.
+The agents work in one chain in the prototype. It ends with a proposal, and only a person can turn it into an action. [Guardrails](guides/ai-agents.md#guardrails) check each question and each answer.
 
 ```mermaid
 %%{init: {"layout": "dagre"}}%%
 flowchart TB
-    accTitle: The three agent paths in the prototype
-    I["Operator intent"] --> GA["Governance<br/>Deny by default"]
-    GA -->|"Allowed"| P["Placement<br/>Near the NF or shared"]
-    P --> PL["Plan<br/>executable = false"]
-
-    Q["Telemetry query"] --> GB["Governance<br/>Deny by default"]
-    GB -->|"Allowed"| T["Translator<br/>Fixed request shapes"]
-    T --> RQ["Read-only<br/>request"]
-
-    E["NF telemetry"] --> L["Local inference<br/>Baseline detector"]
-    L --> N["Network analysis<br/>Compares NFs"]
-    N --> S["Advisory<br/>signal"]
-
-    PL --> R["Review by the operator or responsible NF"]
-    RQ --> R
-    S --> R
+    accTitle: From a question to the decision of a person
+    I["Question of an agent"] --> GA["Guardrails and governance<br/>Deny by default"]
+    GA -->|"Allowed"| P["Plan<br/>executable = false"]
+    P --> T["Translator<br/>Read-only request"]
+    T --> L["Local inference<br/>One network function"]
+    L --> N["Network analysis<br/>Compares functions"]
+    L --> S["Incident<br/>Joins signs"]
+    E["Refused requests<br/>at the proxy"] --> S
+    S -->|"Proposal"| R["Operator decides<br/>at the incident desk"]
 
     classDef gate fill:#fdf0d5,stroke:#a86400,color:#4d2e00
     classDef review fill:#12395f,stroke:#12395f,color:#ffffff
-    class GA,GB gate
+    class GA gate
     class R review
 ```
 
 - **Verified identity comes first.** Governance checks identity, issuer, capability, and target. It denies the request if any check fails.
-- **The detector is transparent.** It uses medians and robust z-scores over six telemetry metrics, and stores its model as plain JSON.
+- **The detector is transparent.** It uses medians and robust z-scores over six telemetry metrics, follows the hour and the load, and stores its model as plain JSON.
 - **The wider identity design** covers agent credentials, short-lived permissions, and revocation. See the [agent identity framework](design/agentic-ai-identity-framework.md).
 
 ## 6. Result: encryption alone is not enough
@@ -303,7 +296,7 @@ These priorities come from the published 5G vulnerability survey reviewed in the
 | Area | Status |
 | --- | --- |
 | Signed device clearance | Runs on synthetic data |
-| Advisory agents and telemetry detector | Run on synthetic data |
+| Agents, guardrails, incidents, and telemetry detector | Lab version runs on synthetic data. Quiet theft is not noticed, and a wrong setting looks like an attack ([measurements](measurements.md)). |
 | Bit-flip packet simulation and its anomaly model | Run on synthetic data |
 | Hub integration with a 5G Core | Design only |
 | Access policy, quarantine flow, on-device agent access, and audit log | Lab version runs on example data |
@@ -315,7 +308,7 @@ These priorities come from the published 5G vulnerability survey reviewed in the
 | Simulations with SGP4, ProVerif, and ns-3 ([simulations](../simulations/README.md)) | Run; the key and orbit rules held, and jamming cannot be prevented |
 | Security while the Hub is down or overloaded ([outage](design/hub-outage-security.md)) | Lab version measured on one computer |
 | Zero trust between network functions ([design](design/zero-trust-sba.md)) | Lab version runs over HTTP/2, in Python and partly in C++; not tested with a real core |
-| Correlation of events, administrator access, user-plane checks, and 4G | Not built; see the [scope page](scope.md) |
+| Administrator access, user-plane checks, and 4G | Not built; see the [scope page](scope.md) |
 | Real slice change and hardware attestation | Design only |
 | Managed agent credentials | Design only |
 | 6G AI domain and other 6G extensions | Design only, based on studies that are still changing |
@@ -349,9 +342,10 @@ python -m venv .venv
 python -m pip install -e '.[clearance]'
 python examples/run_clearance_demo.py
 python examples/run_hub_demo.py
+python examples/run_agents_demo.py
 security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing
 ```
 
-The first demo shows device clearance. The second shows quarantine and on-device agents reaching the PS domain. The last command runs the encryption-only simulation. For the other rows in section 6, copy the scenario file and set `protection.mode` to `cipher_shuffle` or `cipher_nia`.
+The first demo shows device clearance. The second shows quarantine and on-device agents reaching the PS domain. The third shows agents that notice a slow attack, and an operator who decides. The last command runs the encryption-only simulation. For the other rows in section 6, copy the scenario file and set `protection.mode` to `cipher_shuffle` or `cipher_nia`.
 
 <p align="center"><a href="design/security-hub-design.md">Design document</a> · <a href="guides/ai-agents.md">AI agents guide</a> · <a href="guides/deployment.md">Deployment guide</a> · <a href="reference-synthesis.md">Sources</a> · <a href="../LICENSE">GPLv3</a></p>

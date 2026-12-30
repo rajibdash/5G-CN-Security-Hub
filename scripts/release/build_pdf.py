@@ -201,13 +201,27 @@ PARTS = (
     ),
     Part(
         "Part 18",
+        "Claims and Measurements",
+        "docs/measurements.md",
+        "Compares each claim with the measured value, shows plots of the results, and names "
+        "the claims that do not hold.",
+    ),
+    Part(
+        "Part 19",
+        "Use Cases",
+        "docs/use-cases.md",
+        "Describes eleven uses of the Hub, how to try each one, the test that proves it, and "
+        "the cases that are not covered.",
+    ),
+    Part(
+        "Part 20",
         "Scope and Limitations",
         "docs/scope.md",
         "Defines what the project covers and what it does not, lists its limitations and "
         "their consequences, compares the design with the code, and says who can use it.",
     ),
     Part(
-        "Part 19",
+        "Part 21",
         "Conclusion",
         "docs/conclusion.md",
         "Summarizes what the design establishes, what the prototype shows, the limits "
@@ -351,14 +365,15 @@ def render_code(content: str, language: str) -> str:
 
 
 def split_image(image: str) -> list[str]:
-    """Cut a tall SVG at its ``data-print-break`` height, so it prints on two pages."""
-    match = re.search(r'viewBox="0 0 (\d+) (\d+)" data-print-break="(\d+)"', image)
+    """Cut a tall SVG at its ``data-print-break`` height, so it prints on several pages."""
+    match = re.search(r'viewBox="0 0 (\d+) (\d+)" data-print-break="([\d ]+)"', image)
     if not match:
         return [image]
-    width, height, cut = map(int, match.groups())
+    width, height = match[1], int(match[2])
+    cuts = [0, *map(int, match[3].split()), height]
     return [
         image.replace(match[0], f'viewBox="0 {top} {width} {bottom - top}"')
-        for top, bottom in ((0, cut), (cut, height))
+        for top, bottom in zip(cuts, cuts[1:])
     ]
 
 
@@ -470,6 +485,11 @@ def render_part(
                 f"<figcaption>{html.escape(caption)}</figcaption></figure>"
             )
         for child in token.children or []:
+            if child.type == "image" and str(child.attrGet("src")).endswith(".svg"):
+                # Inline, because the page is printed without access to other files
+                picture = (ROOT / part.source).parent / str(child.attrGet("src"))
+                child.type = "html_inline"
+                child.content = picture.read_text(encoding="utf-8")
             if child.type == "link_open":
                 href = resolve_link(part.source, str(child.attrGet("href")), anchors)
                 child.attrSet("href", href)

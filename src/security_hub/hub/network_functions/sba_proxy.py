@@ -75,6 +75,7 @@ class SignalingReport:
     nf: NfIdentity
     trust_score: float
     reasons: tuple[str, ...]
+    refusals: int = 0
 
 
 @dataclass
@@ -128,7 +129,7 @@ def judge(
     """Return the scores for what one function did in one window."""
     baseline = baselines.get(nf.nf_type)
     if baseline is None:
-        return SignalingReport(nf, _REVIEW_TRUST, ("no_baseline",))
+        return SignalingReport(nf, _REVIEW_TRUST, ("no_baseline",), refusals)
     trust, reasons = 1.0, []
     if requests > baseline.request_limit:
         trust = _REVIEW_TRUST
@@ -139,7 +140,7 @@ def judge(
     if unusual:
         trust = min(trust, _REVIEW_TRUST)
         reasons.append("unknown_operation")
-    return SignalingReport(nf, trust, tuple(reasons))
+    return SignalingReport(nf, trust, tuple(reasons), refusals)
 
 
 class Watch(Protocol):

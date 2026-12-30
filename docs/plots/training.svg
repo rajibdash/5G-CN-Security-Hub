@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 414" role="img" font-family="-apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+<title>Training that knows the hour and the load notices more at night</title>
+<rect width="760" height="414" fill="#ffffff"/>
+<text x="24.0" y="32.0" font-size="17" fill="#191919" text-anchor="start" font-weight="600">Training that knows the hour and the load notices more at night</text>
+<text x="24.0" y="53.0" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Share of events that raise an alarm during an attack at 1:00 UTC (synthetic traffic)</text>
+<rect x="24.0" y="67" width="12" height="12" rx="3" fill="#257de0"/>
+<text x="42.0" y="77.5" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Simple training</text>
+<rect x="172.0" y="67" width="12" height="12" rx="3" fill="#f47230"/>
+<text x="190.0" y="77.5" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Validated training</text>
+<text x="227.0" y="115.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">50% more requests</text>
+<text x="243.0" y="107.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">0.0%</text>
+<path d="M237.0 112.0h429.0q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-429.0z" fill="#f47230"/>
+<text x="676.0" y="123.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">100.0%</text>
+<text x="227.0" y="159.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">Twice the requests</text>
+<text x="243.0" y="151.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">0.0%</text>
+<path d="M237.0 156.0h429.0q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-429.0z" fill="#f47230"/>
+<text x="676.0" y="167.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">100.0%</text>
+<text x="227.0" y="203.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">Three times the requests</text>
+<path d="M237.0 184.0h4.2q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-4.2z" fill="#257de0"/>
+<text x="251.2" y="195.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">1.9%</text>
+<path d="M237.0 200.0h429.0q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-429.0z" fill="#f47230"/>
+<text x="676.0" y="211.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">100.0%</text>
+<text x="227.0" y="247.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">Answers 10 ms slower</text>
+<text x="243.4" y="239.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">0.1%</text>
+<path d="M237.0 244.0h424.2q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-424.2z" fill="#f47230"/>
+<text x="671.2" y="255.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">98.9%</text>
+<text x="227.0" y="291.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">10 points more resource use</text>
+<text x="243.0" y="283.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">0.0%</text>
+<path d="M237.0 288.0h429.0q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-429.0z" fill="#f47230"/>
+<text x="676.0" y="299.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">100.0%</text>
+<text x="227.0" y="335.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">3 more failed logins a minute</text>
+<path d="M237.0 316.0h84.3q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-84.3z" fill="#257de0"/>
+<text x="331.3" y="327.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">20.4%</text>
+<path d="M237.0 332.0h12.0q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-12.0z" fill="#f47230"/>
+<text x="259.0" y="343.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">3.7%</text>
+<text x="227.0" y="379.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">6 more failed logins a minute</text>
+<path d="M237.0 360.0h429.0q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-429.0z" fill="#257de0"/>
+<text x="676.0" y="371.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">100.0%</text>
+<path d="M237.0 376.0h429.0q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-429.0z" fill="#f47230"/>
+<text x="676.0" y="387.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">100.0%</text>
+<line x1="237.0" y1="90.0" x2="237.0" y2="398.0" stroke="#b3b3b3"/>
+</svg>

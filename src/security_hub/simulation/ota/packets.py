@@ -115,16 +115,15 @@ class PacketFixture:
 
 
 def folded_sum(data: bytes) -> int:
-    """Add 16-bit words and add each carry back in (one's complement sum)."""
+    """Add 16-bit words and add each carry back in (one's complement sum).
+
+    Adding a carry back in keeps the remainder of a division by 65,535. So one division of
+    the whole buffer gives the same result as adding word by word, only faster.
+    """
     if len(data) % 2:
         data += b"\x00"
-    total = sum(
-        int.from_bytes(data[index : index + 2], "big")
-        for index in range(0, len(data), 2)
-    )
-    while total >> 16:
-        total = (total & 0xFFFF) + (total >> 16)
-    return total
+    total = int.from_bytes(data, "big")
+    return total % 0xFFFF or (0xFFFF if total else 0)
 
 
 def internet_checksum(data: bytes) -> int:
@@ -286,7 +285,7 @@ def hamming_distance(left: bytes, right: bytes) -> int:
     """Count the bits in which two buffers differ."""
     if len(left) != len(right):
         raise ValueError("Hamming distance requires equal-length buffers")
-    return sum((a ^ b).bit_count() for a, b in zip(left, right))
+    return (int.from_bytes(left, "big") ^ int.from_bytes(right, "big")).bit_count()
 
 
 def checksum_partner(
@@ -304,7 +303,8 @@ def xor_equal(left: bytes, right: bytes) -> bytes:
     """Combine two buffers of equal length with XOR."""
     if len(left) != len(right):
         raise ValueError("XOR requires equal-length buffers")
-    return bytes(a ^ b for a, b in zip(left, right))
+    combined = int.from_bytes(left, "big") ^ int.from_bytes(right, "big")
+    return combined.to_bytes(len(left), "big")
 
 
 def permute_bits(data: bytes, table: Sequence[int], *, inverse: bool = False) -> bytes:
@@ -312,9 +312,13 @@ def permute_bits(data: bytes, table: Sequence[int], *, inverse: bool = False) ->
     size = 8 * len(data)
     if len(table) != size or sorted(table) != list(range(size)):
         raise ValueError("expected a bijection over all region bits")
-    result = bytearray(len(data))
-    for index, destination in enumerate(table):
-        source, target = (destination, index) if inverse else (index, destination)
-        bit = (data[source // 8] >> (7 - source % 8)) & 1
-        result[target // 8] |= bit << (7 - target % 8)
-    return bytes(result)
+    if not size:
+        return b""
+    bits = format(int.from_bytes(data, "big"), f"0{size}b")  # One character for each bit
+    if inverse:
+        moved = [bits[source] for source in table]
+    else:
+        moved = [""] * size
+        for bit, target in zip(bits, table):
+            moved[target] = bit
+    return int("".join(moved), 2).to_bytes(len(data), "big")

@@ -386,8 +386,8 @@ The C++ producer and the C++ proxy also stopped all eight. These attacks were ch
 What this shows:
 
 - **Rate is a weak sign.** In the first version, the harmless wave of registrations isolated the AMF in 100 of 100 runs. Since then, a high rate only asks for a review.
-- **The baseline must follow the load.** Ordinary growth of 50% sends almost every window to review. A real baseline needs the time of day and regular training.
-- **Patient attackers are missed.** Slow attempts and theft at a normal rate look normal. Narrow tokens limit the damage there, not detection.
+- **The baseline must follow the load.** Ordinary growth of 50% sends almost every window to review. The telemetry model already follows the time of day; this proxy baseline does not yet.
+- **One window is not enough for patient attackers.** The [agents](../measurements.md#agents) therefore add up refusals over many windows. They notice 6 attempts a minute in every run, after 1.7 minutes (median). Theft at a normal rate still looks normal; there, narrow tokens limit the damage.
 - **A wrong setting can isolate a healthy function.** This is why the list of automatic types is empty by default.
 - **Real traffic is burstier** than random arrivals, so real false-alarm rates will be higher.
 
@@ -466,6 +466,7 @@ The demo needs no other packages. It shows an allowed request, a stolen token, a
 | Producer and proxy in C++ (HTTP/2, TLS 1.3, tokens, proofs, limits, audit log) | The same attack tests as in Python, memory and undefined-behavior checks, and about 1.3 million random inputs, none of which was allowed |
 | Certificates with an unknown critical extension are refused | Found by comparing the two versions; tested in both |
 | Micro-segmentation with an XDP filter | Test in Linux kernel 7.3, between network namespaces |
+| Slow attempts are noticed over many windows, and a person decides about an incident | [Measurement](../../scripts/measure/measure_agents.py) of the agents, and tests |
 | Latency, attacks, and detection | [Benchmark](../../scripts/measure/measure_sba.py), [section 9](#9-measured-latency-and-security) |
 
 To check the tests themselves, 51 protections were removed from the code, one at a time. The tests noticed 49. The other two change nothing, because another check gives the same result. The same was done with 49 protections of the C++ version. At first the tests noticed 26, so tests were added until they noticed all 49.
@@ -497,8 +498,8 @@ In the suggested order:
 | 2. Test with an open-source 5G core | Shows whether other software accepts the tokens, certificates, and errors | An NF of that core gets a token here and uses a service |
 | 3. Object-level authorization | A valid AMF can read any subscriber today | A request for a subscriber that another AMF serves is refused |
 | 4. Remember certificates that were already checked | Checking a proof takes about 0.55 ms more than a token alone | Lower latency, and a revoked certificate is still refused at once |
-| 5. Baselines that follow the time of day | Growth of 50% sends almost every window to review | Fewer reviews on recorded traffic, with the same detection |
-| 6. Detection of slow attempts over many windows | One forbidden attempt in 10 seconds is almost never noticed | The same simulation notices it, without isolating harmless traffic |
+| 5. A proxy baseline that follows the time of day, like the telemetry model | Growth of 50% sends almost every window to review | Fewer reviews on recorded traffic, with the same detection |
+| 6. The NRF in C++ | It is the last part in the path of a token that exists in Python only | The same tests and the same reasons of refusal as in Python |
 | 7. IPv6 and container networks in the filter | Real clusters use them | The kernel test, repeated in a cluster |
 | 8. Keys in secure hardware, and regular replacement of the NRF's key | The NRF's key can create any token | A producer accepts the old and the new key during the change, and then only the new one |
 | 9. N32 with a second network | Roaming is only modeled | Two separate networks exchange requests through their SEPPs |

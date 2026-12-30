@@ -1,0 +1,56 @@
+Darwin x86_64, Python 3.12.10
+
+## Time to train
+
+One processor core, plain Python, no GPU. Median of 3 runs.
+
+| Events | Simple | Validated |
+| --- | --- | --- |
+| 20,160 | 0.10 s | 0.34 s |
+| 40,320 | 0.20 s | 0.69 s |
+| 120,960 | 0.63 s | 2.18 s |
+
+## False alarms
+
+10 functions, trained on 4 weeks, then 1 new week. The validated training was asked for at most 1.4 a day.
+
+| Training | False alarms per function and day | Highest of all functions |
+| --- | --- | --- |
+| Simple | 0.9 | 1.4 |
+| Validated | 1.7 | 3.4 |
+
+## Detection
+
+Share of events that raise an alarm while the attack runs.
+
+| Attack | Simple, night | Validated, night | Simple, evening | Validated, evening |
+| --- | --- | --- | --- | --- |
+| 50% more requests | 0.0% | 100.0% | 0.1% | 100.0% |
+| Twice the requests | 0.0% | 100.0% | 61.5% | 100.0% |
+| Three times the requests | 1.9% | 100.0% | 100.0% | 100.0% |
+| Answers 10 ms slower | 0.1% | 98.9% | 61.4% | 98.7% |
+| 10 points more resource use | 0.0% | 100.0% | 0.1% | 100.0% |
+| 3 more failed logins a minute | 20.4% | 3.7% | 20.5% | 4.6% |
+| 6 more failed logins a minute | 100.0% | 100.0% | 100.0% | 100.0% |
+
+## Attack hidden in the training data
+
+10 runs for each row. The attack adds 6 failed logins a minute. Detection is measured on new events.
+
+| Share of bad events | Simple: detected | Validated: stopped for a person | Validated: detected, if not stopped |
+| --- | --- | --- | --- |
+| 0.00% | 100.0% | 0 of 10 | 100.0% |
+| 0.10% | 100.0% | 7 of 10 | 100.0% |
+| 1.00% | 100.0% | 10 of 10 | - |
+| 10.00% | 100.0% | 10 of 10 | - |
+| 30.00% | 0.0% | 10 of 10 | - |
+
+## The network changes
+
+10 runs for each row.
+
+| Growth of the traffic | Noticed after one day | New model needs a person | Training across the change is refused |
+| --- | --- | --- | --- |
+| 0% | 0 of 10 | 0 of 10 | 0 of 10 |
+| 10% | 10 of 10 | 10 of 10 | 10 of 10 |
+| 50% | 10 of 10 | 10 of 10 | 10 of 10 |

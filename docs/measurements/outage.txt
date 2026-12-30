@@ -1,0 +1,16 @@
+Python 3.12.10, Darwin x86_64
+
+| Hub | Filter locked, median and longest | Slice withdrawn, median and longest |
+| --- | --- | --- |
+| Killed | 0.3 s, 0.5 s | 13.5 s, 15.4 s |
+| Frozen | 4.2 s, 4.5 s | 12.4 s, 14.4 s |
+
+Without a working lease the slice was still open after 25 s.
+Standby took over from a frozen Hub: no.
+
+| Return of the Hub | All slices withdrawn | Ready | First device back | All devices back |
+| --- | --- | --- | --- | --- |
+| Restart | 15.5 s | 1.9 s | 2.3 s | 13.7 s |
+| Standby on the same host | 3.1 s | 1.4 s | 3.2 s | 13.6 s |
+
+1,000 cleared devices, 8 clients at a time, 20 ms for the core to withdraw one slice.

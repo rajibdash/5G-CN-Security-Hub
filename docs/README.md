@@ -9,6 +9,8 @@ New here? Start with the [poster](poster.md), then see on the [scope page](scope
 | [Poster](poster.md) | See the problem, architecture, flows, and results in one place |
 | [Scope and limitations](scope.md) | Compare the design with the code, see what the AI part is, and find out whether the project suits you |
 | [Status tracker](status.md) | See what is done, partly done, missing, or waiting for a decision |
+| [Use cases](use-cases.md) | See what the Hub is for, how to try each case, and which cases are not covered |
+| [Claims and measurements](measurements.md) | Compare each claim with the measured value, with plots, and see which claims do not hold |
 | [Simulation results](results.md) | See the measured numbers and how to reproduce them |
 | [Conclusion](conclusion.md) | Get the main conclusions and next steps |
 | [Reference synthesis](reference-synthesis.md) | See what the source material means for the Hub |

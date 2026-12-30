@@ -2,6 +2,8 @@
 
 This guide covers installing, checking, and removing the Security Hub prototype from the delivery package.
 
+> **In short:** the lab package can be built and installed. It is not ready for a live 5G network, and it needs no GPU.
+>
 > **Deploy in a lab only.** The [scope page](../scope.md) lists what is missing for a real deployment. The package contains command-line tools that work on synthetic data. It installs no background service and does not connect to a 5G Core. One demo starts a Hub service that only this computer can reach. Do not use it to admit, block, or quarantine real devices.
 
 ## What gets deployed
@@ -18,7 +20,20 @@ This guide covers installing, checking, and removing the Security Hub prototype 
 | Satellite handover demo | `examples/run_ntn_demo.py` | No |
 | Zero trust between network functions demo | `examples/run_zero_trust_sba_demo.py` | No |
 | Proxy and token check in C++ (optional, [built by you](../../native/README.md)) | `sba-native` | Yes, it accepts connections; by default only from this computer |
+| Agents demo: from telemetry to a decision by a person | `examples/run_agents_demo.py` | No |
 | Device clearance demo (optional) | `examples/run_clearance_demo.py` | Only during installation |
+
+## Is it ready?
+
+| Question | Answer |
+| --- | --- |
+| Can the package be built? | Yes: a Python wheel, a source archive, a ZIP with checksums, and a container image. CI builds and tests them. |
+| Can the C++ programs be built? | Yes, from source with CMake. They are not part of the wheel or the image, and there is no ready-made package. |
+| Can it run in a lab? | Yes, on one computer with Linux or macOS |
+| Can it protect a live 5G network? | No. The [scope page](../scope.md#are-the-interfaces-telco-grade) lists the gaps. |
+| Does it run on a GPU? | No. No part uses one, and none needs one. |
+
+**Why no GPU?** The models are medians and sums, not neural networks. One processor core judges about 76,000 telemetry events in a second, and training on 120,960 events takes 2 seconds ([measurements](../measurements.md#training)). The checks of requests spend their time on signatures and network connections. A GPU becomes useful only if a later version uses a large neural network or a language model.
 
 ## Requirements
 

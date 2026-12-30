@@ -14,8 +14,9 @@ This package is a runnable, defensive reference implementation of the AI-infusio
 
 ```text
 src/security_hub/
-  agents/       governance, grants, intent planning, placement, local inference, analysis,
-                translation, simulation report assessment, repository verification
+  agents/       governance, grants, guardrails, intent planning, placement, translation,
+                telemetry store, local inference, analysis, investigation, incidents,
+                simulation report assessment, repository verification
   clearance/    device agent, behavioral baseline, and core gateway (clearance extra)
   hub/          the Hub service, and one folder for each task:
     access/             attestation, policy, quarantine, and slices
@@ -23,13 +24,57 @@ src/security_hub/
     satellite/          checks of ground and satellite paths
     network_functions/  zero trust between network functions (sba extra for the services)
     audit/              audit log and its witness
-  ml/           fixed telemetry features, robust baseline detectors, training and
-                scoring CLIs, and the pretrained simulation model
+    response/           incident desk, where a person decides
+  ml/           fixed telemetry features, robust baseline detectors, slow attempts,
+                training and scoring CLIs, and the pretrained simulation model
   simulation/   isolated OTA packet-model simulation and its CLI
 tests/          unit and safety-boundary tests
-examples/       synthetic inputs and five demos
+examples/       synthetic inputs and six demos
 native/         the proxy and the token check in C++
 ```
+
+## How the agents work together
+
+```mermaid
+flowchart LR
+    accTitle: From a question to the decision of a person
+    Q["Question of an agent,<br/>with a grant"] --> G1["Guardrails<br/>budget, plain names"]
+    G1 --> I["Intent and placement<br/>rights, plan"]
+    I --> T["Translator<br/>read-only request"]
+    T --> S["Telemetry store"]
+    S --> L["Local inference<br/>one function"]
+    L --> N["Network analysis<br/>several functions"]
+    L --> C["Incident agent<br/>joins signs"]
+    P["Proxy counts,<br/>audit log"] --> C
+    C -->|"proposal"| D["Incident desk<br/>a person decides"]
+    D --> H["Hub: block or isolate"]
+```
+
+Run `python examples/run_agents_demo.py` to see the whole path. It needs no extra packages.
+
+| Signs | What the incident agent does |
+| --- | --- |
+| One source noticed something | Asks for a review |
+| Two independent sources noticed the same function or device | High priority, and proposes a block or an isolation |
+| The same sign at three or more places | Asks to look for a shared cause, because an attack on all at once is less likely than a fault |
+| Only a high request rate, or a service used for the first time | Never enough for a proposal |
+
+**Only a person ends an incident.** The desk accepts a decision from a name on the operator list, with a grant for exactly this action and target. An agent's grant is refused. The decision is in the audit log before anything is blocked.
+
+### Guardrails
+
+Rights say what an agent may do. The [guardrails](../../src/security_hub/agents/guardrails.py) limit an agent that has its rights but was misled:
+
+| Guardrail | Rule |
+| --- | --- |
+| Emergency stop | An operator stops one agent, or all of them |
+| Budget | 30 requests a minute for each agent |
+| Automatic stop | After 5 refusals in 10 minutes, until an operator lets the agent work again |
+| Input | Names may hold only letters, digits, and `.` `_` `:` `/` `-`, so a sentence with instructions does not fit |
+| Output | A result that could be executed, or that holds a subscriber number, a key, or a token, is held back |
+| Trace | If a refusal cannot be recorded, the request fails |
+
+They do not make free text safe, because the package accepts none. A language model would need more: checks of its prompts, its tools, and its answers.
 
 ## Train and use a baseline
 
@@ -45,13 +90,21 @@ security-hub-score-telemetry baseline-model.json examples/mixed_telemetry.jsonl
 
 The second command prints one result per event. `mixed_telemetry.jsonl` holds four normal events and four simulated attacks that were not used for training. `scripts/data/generate_telemetry.py` recreates both files.
 
-Training needs at least 20 events. Each line holds one event with all six finite, non-negative metrics:
+The command learns from the older half of the events. It uses every second event of the newer half to set the alarm limit, and the others to count false alarms. A model with too many is not saved.
+
+| Option | Meaning |
+| --- | --- |
+| `--false-alarms 0.001` | Share of normal events that may raise an alarm; the default is 0.01. Smaller values need more events: about 400 for 0.01 and 4,000 for 0.001. |
+| `--previous model.json` | Compare with the model in use. A large change is refused, because someone may have taught it slowly. |
+| `--accept-change` | A person has looked at the change |
+
+Each line holds one event with all six finite, non-negative metrics:
 
 ```json
-{"event_id":"event-1","metrics":{"request_rate_per_s":110,"error_rate":0.008,"latency_ms":34,"auth_failures_per_min":0,"resource_utilization":0.42,"unique_peers_per_min":8}}
+{"event_id":"event-1","occurred_at":"2026-11-02T08:20:00+00:00","metrics":{"request_rate_per_s":110,"error_rate":0.008,"latency_ms":34,"auth_failures_per_min":0,"resource_utilization":0.42,"unique_peers_per_min":8}}
 ```
 
-The detector uses per-feature medians and median absolute deviations, with a minimum spread for each metric, so that one failed login does not raise an alert. Its score is the largest robust z-score; the default alert threshold is 3.5. This is a transparent baseline, not a calibrated threat classifier. Evaluate it against representative benign and labeled anomalous data before relying on alerts. Model files are JSON rather than executable pickle artifacts.
+The detector uses per-feature medians and median absolute deviations, with a minimum spread for each metric, so that one failed login does not raise an alert. Its score is the largest robust z-score. With `occurred_at` and at least 4 events for each hour of a working day and of a weekend day, it also learns the normal request rate of each hour in UTC, and how the other metrics follow the load. Two weeks with an event every 20 minutes are enough. With 100 events or more, the scoring command warns when there are far more alarms than in the test; the reason can be an attack or a change in the network, so a person has to look. `RobustBaselineDetector.fit` still gives the simple model with a fixed limit of 3.5. This is a transparent baseline, not a calibrated threat classifier. Evaluate it against representative benign and labeled anomalous data before relying on alerts. Model files are JSON rather than executable pickle artifacts.
 
 Run tests with `python -m unittest discover -s tests`. Tests that need the `clearance` extra are skipped when it is not installed.
 
@@ -122,8 +175,8 @@ These agents follow fixed rules, so the same input always gives the same result.
 
 Mostly not in the sense of a language model. The [scope page](../scope.md#the-ai-part) lists what each part may do.
 
-- **Statistical models:** `RobustBaselineDetector`, `OtaSimulationDetector`, and `BehavioralBaseline` learn from data.
-- **Fixed rules:** authorization, grants, placement, quarantine, and the verification agents. These decisions must be predictable, so they do not use a model.
+- **Statistical models:** `RobustBaselineDetector`, `SlowAttemptDetector`, `OtaSimulationDetector`, and `BehavioralBaseline` learn from data.
+- **Fixed rules:** authorization, grants, guardrails, placement, incidents, quarantine, and the verification agents. These decisions must be predictable, so they do not use a model.
 - **Language models:** only the three reviewers in `.claude/agents/`. The Python package never calls one.
 
 ## Component map
@@ -136,6 +189,12 @@ This map covers the current components. The [status tracker](../status.md) lists
 | `PlacementPolicy` | Select NF-local versus separate-subsystem processing from deadline, scope, context, and compute properties. |
 | `LocalInferenceAgent` | Score one NF telemetry event using the trained baseline. |
 | `NetworkAnalysisAgent` | Correlate local assessments across distinct NFs as advisory signals. |
+| `Guardrails` | Stop an agent that asks too often, tries forbidden things, or carries unusual text. |
+| `TelemetryStore` | Keep recent events, and give out only what a read-only request names. |
+| `InvestigationAgent` | Run the chain from a question to assessments and incidents. |
+| `IncidentAgent` | Join signs from different sources into one incident and propose what to do. |
+| `IncidentDesk` | Let an operator decide about an incident, and carry the decision out. |
+| `SlowAttemptDetector` | Notice rare refused requests by adding them up over many windows. |
 | `GovernanceAgent` | Enforce a deterministic allowlist over verified identity, issuer, capability, and target inputs. |
 | `AccessPathMonitor` | Check how a device is connected after a handover between ground and satellite networks. |
 | `GrantAuthority` | Issue, narrow, verify, and revoke short-lived agent grants. |

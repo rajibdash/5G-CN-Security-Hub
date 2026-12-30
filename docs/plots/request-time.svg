@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 194" role="img" font-family="-apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+<title>C++ answers about four times faster</title>
+<rect width="760" height="194" fill="#ffffff"/>
+<text x="24.0" y="32.0" font-size="17" fill="#191919" text-anchor="start" font-weight="600">C++ answers about four times faster</text>
+<text x="24.0" y="53.0" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Median time of one request with all checks, on one laptop</text>
+<rect x="24.0" y="67" width="12" height="12" rx="3" fill="#257de0"/>
+<text x="42.0" y="77.5" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Python</text>
+<rect x="107.2" y="67" width="12" height="12" rx="3" fill="#f47230"/>
+<text x="125.2" y="77.5" font-size="13" fill="#666666" text-anchor="start" font-weight="400">C++</text>
+<text x="143.0" y="115.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">All checks</text>
+<path d="M153.0 96.0h168.1q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-168.1z" fill="#257de0"/>
+<text x="331.1" y="107.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">1,059 µs</text>
+<path d="M153.0 112.0h35.3q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-35.3z" fill="#f47230"/>
+<text x="198.3" y="123.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">242 µs</text>
+<text x="143.0" y="159.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">Through the proxy</text>
+<path d="M153.0 140.0h513.0q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-513.0z" fill="#257de0"/>
+<text x="676.0" y="151.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">3,182 µs</text>
+<path d="M153.0 156.0h117.0q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-117.0z" fill="#f47230"/>
+<text x="280.0" y="167.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">745 µs</text>
+<line x1="153.0" y1="90.0" x2="153.0" y2="178.0" stroke="#b3b3b3"/>
+</svg>

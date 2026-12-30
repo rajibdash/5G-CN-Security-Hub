@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 392" role="img" font-family="-apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+<title>Adding up small signs finds rare forbidden attempts</title>
+<rect width="760" height="392" fill="#ffffff"/>
+<text x="24.0" y="32.0" font-size="17" fill="#191919" text-anchor="start" font-weight="600">Adding up small signs finds rare forbidden attempts</text>
+<text x="24.0" y="53.0" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Simulated attacks noticed within 15 minutes, 200 runs for each point</text>
+<rect x="24.0" y="67" width="12" height="12" rx="3" fill="#257de0"/>
+<text x="42.0" y="77.5" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Each window alone</text>
+<rect x="186.4" y="67" width="12" height="12" rx="3" fill="#f47230"/>
+<text x="204.4" y="77.5" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Sum over windows</text>
+<line x1="70.0" y1="330.0" x2="720.0" y2="330.0" stroke="#e5e5e5"/>
+<text x="60.0" y="334.0" font-size="12" fill="#666666" text-anchor="end" font-weight="400">0%</text>
+<line x1="70.0" y1="273.5" x2="720.0" y2="273.5" stroke="#e5e5e5"/>
+<text x="60.0" y="277.5" font-size="12" fill="#666666" text-anchor="end" font-weight="400">25%</text>
+<line x1="70.0" y1="217.0" x2="720.0" y2="217.0" stroke="#e5e5e5"/>
+<text x="60.0" y="221.0" font-size="12" fill="#666666" text-anchor="end" font-weight="400">50%</text>
+<line x1="70.0" y1="160.5" x2="720.0" y2="160.5" stroke="#e5e5e5"/>
+<text x="60.0" y="164.5" font-size="12" fill="#666666" text-anchor="end" font-weight="400">75%</text>
+<line x1="70.0" y1="104.0" x2="720.0" y2="104.0" stroke="#e5e5e5"/>
+<text x="60.0" y="108.0" font-size="12" fill="#666666" text-anchor="end" font-weight="400">100%</text>
+<text x="70.0" y="350.0" font-size="12" fill="#666666" text-anchor="middle" font-weight="400">0</text>
+<text x="178.3" y="350.0" font-size="12" fill="#666666" text-anchor="middle" font-weight="400">1.5</text>
+<text x="286.7" y="350.0" font-size="12" fill="#666666" text-anchor="middle" font-weight="400">3</text>
+<text x="395.0" y="350.0" font-size="12" fill="#666666" text-anchor="middle" font-weight="400">6</text>
+<text x="503.3" y="350.0" font-size="12" fill="#666666" text-anchor="middle" font-weight="400">12</text>
+<text x="611.7" y="350.0" font-size="12" fill="#666666" text-anchor="middle" font-weight="400">30</text>
+<text x="720.0" y="350.0" font-size="12" fill="#666666" text-anchor="middle" font-weight="400">60</text>
+<text x="395.0" y="374.0" font-size="13" fill="#666666" text-anchor="middle" font-weight="400">Forbidden attempts per minute (steps not to scale)</text>
+<polyline points="70.0,330.0 178.3,307.4 286.7,230.6 395.0,114.2 503.3,104.0 611.7,104.0 720.0,104.0" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="70.0" cy="330.0" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="178.3" cy="307.4" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="286.7" cy="230.6" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="395.0" cy="114.2" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="503.3" cy="104.0" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="611.7" cy="104.0" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="720.0" cy="104.0" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<polyline points="70.0,330.0 178.3,249.8 286.7,118.7 395.0,104.0 503.3,104.0 611.7,104.0 720.0,104.0" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="70.0" cy="330.0" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="178.3" cy="249.8" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="286.7" cy="118.7" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="395.0" cy="104.0" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="503.3" cy="104.0" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="611.7" cy="104.0" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="720.0" cy="104.0" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+</svg>

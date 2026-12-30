@@ -42,14 +42,14 @@ The likelihood assumes a network of a mission-critical operator with capable att
 | T5 | An AI agent on the device goes rogue | 9 | Approved code hash, and a grant for each network | Refused connections | The filter closes its connections about 1 s after the grant is revoked | 4 | `test_the_filter_follows_the_grant_of_each_agent` |
 | T6 | A device ignores its own filter | 6 | - | The Hub refuses the agent's request | Its slice is withdrawn | 4 | `test_the_network_decides_even_if_the_device_skips_its_check` |
 | T7 | An agent widens a delegated right | 4 | A grant can only become narrower | Refusal | Revoking a grant also ends everything below it | 1 | `test_delegation_can_only_narrow` |
-| T8 | An attack is taught slowly to the detector | 4 | Samples far from the first ones are refused | Drift from the reference | No clearance | 2 | `test_slow_drift_cannot_teach_the_agent_to_trust_an_attack` |
+| T8 | An attack is taught slowly to the detector | 4 | Samples far from the first ones are refused; a new telemetry model is compared with the previous one | Drift from the reference | No clearance; a person has to accept the new model | 2 | `test_slow_drift_cannot_teach_the_agent_to_trust_an_attack`, `test_a_large_change_needs_a_person` |
 
 ### Network functions
 
 | ID | Threat | Before | Prevented by | Noticed by | Stopped by | After | Proof |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | T9 | A stolen token or proof is used | 9 | The caller's certificate must match the token | Refusals, counted by the proxy | Refusal at the producer | 2 | `test_a_stolen_token_is_useless_to_another_function` |
-| T10 | A function calls services that it does not need | 9 | A token for one service and slice; pairs in the XDP filter | Refused requests in 10 s windows | Isolation after 2 bad windows, if the operator allows it for the type | 3 | `test_forbidden_attempts_isolate_a_function_everywhere` |
+| T10 | A function calls services that it does not need | 9 | A token for one service and slice; pairs in the XDP filter | Refused requests in 10 s windows, and added up over many windows | Isolation after 2 bad windows, if the operator allows it for the type | 3 | `test_forbidden_attempts_isolate_a_function_everywhere` |
 | T11 | A valid function reads the data of all subscribers | 9 | - | - | An operator can isolate it, but gets no warning | 9 | `test_known_gap_quiet_misuse_looks_normal` |
 | T12 | One function floods others | 6 | A limit for each function | High rate, sent to review | Answer 429; others go on | 2 | `test_a_flood_gets_429_and_others_go_on` |
 | T13 | The proxy itself is compromised | 6 | The consumer signs a proof that the proxy cannot create | - | A person isolates it | 4 | `test_a_proxy_needs_the_consumers_own_proof` |
@@ -117,10 +117,11 @@ flowchart LR
 | The monitor is silent | 60 s | At the next maintenance pass | Hub |
 | The Hub is silent | 5 s at the filter, 15 s at the watchdog | Within 16 s | Filter and watchdog |
 | Forbidden requests of a network function, one each second | 2 windows of 10 s | At once after the notice, 120 s at most without it | Hub if the operator allows it, or a person |
-| Forbidden requests, one in 10 seconds | Almost never noticed (10 of 600 windows) | - | Nobody |
+| Forbidden requests, one in 10 seconds | 1.7 minutes (median) by adding up the windows | When an operator decides | The agents propose it, a person decides |
+| Forbidden requests, one or two a minute | 35.5% noticed within 15 minutes | When an operator decides | The same |
 | Theft at the normal rate | Never noticed (0 of 600 windows) | - | Nobody |
 
-The last two rows are measured in the [detection simulation](zero-trust-sba.md#detection-of-unusual-behavior). Reactions are deliberately few: the Hub limits access. It does not repair a device, remove malware, or look for the attacker. It also sends no message to a person; a review appears as the result of a decision, and an operator needs a system that shows it.
+The last three rows are measured in [simulations](../measurements.md#agents). Reactions are deliberately few: the Hub limits access. It does not repair a device, remove malware, or look for the attacker. The incident agent calls a function that the operator supplies when an incident is new or gets worse. The connection to a telephone, mail, or ticket system is not part of this project.
 
 ## 5. Weaknesses of this code
 
@@ -157,7 +158,8 @@ The minimum version of `cryptography` stays lower on purpose: from version 49 on
 | A client with a certificate can fill all 32 connections of the Hub | CWE-770 | T22 | Open (L12) |
 | A proxy can use a proof again until it ends, 5 s by default | CWE-294 | T13 | Accepted, as in 3GPP |
 | A restarted producer does not know earlier isolations | CWE-613 | An older token works for up to 120 s | Open, second in the plan |
-| No message to a person when a review is needed | CWE-778 | A review can be overlooked | Open, third in the plan |
+| Incidents are kept in memory only | Design limit | A restart forgets open incidents; the audit log keeps the decisions | Open |
+| A wrong setting looks like an attack | Design limit | The agents propose to isolate a healthy function in 99 of 100 runs | A person decides |
 
 ## 6. What to do next
 
@@ -167,8 +169,8 @@ In the order of the risk that is left, as far as it can be solved in this reposi
 | --- | --- | --- |
 | 1. Check whether a network function serves the subscriber that it asks for | T11, from 9 to 4 | A second AMF is refused the data of a subscriber that it does not serve |
 | 2. Tell a producer or proxy about earlier isolations when it starts | T15 | An older token of an isolated function is refused at once after a restart |
-| 3. An incident record that joins signs from different sources, and a message to an operator | T3, T10, T13 | One attack gives one incident with its history |
-| 4. Detection of slow attempts over many windows | T10, T11 | The attempt every 10 seconds is noticed without isolating harmless traffic |
-| 5. A security design and a lab model of the AI domain | T34 | Each connection has a threat, a control, and a test |
+| 3. A security design and a lab model of the AI domain | T34 | Each connection has a threat, a control, and a test |
+
+Done since the first version: incidents that join signs from different sources, a message to an operator, detection of slow attempts, and guardrails for agents. Slow attempts are now noticed, but T11 is not: theft at a normal rate still looks normal.
 
 T30 to T33 and T35 need a real core and platform. T20 needs radio planning, and T25 needs hardware.

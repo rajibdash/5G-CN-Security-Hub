@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import itertools
+import struct
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Protocol, TypeVar
@@ -383,13 +385,8 @@ def _keyed_permutation(key: bytes, count: bytes, size: int) -> tuple[int, ...]:
 
 def _rejection_values(key: bytes, count: bytes):
     """Yield an endless stream of keyed 32-bit numbers for the shuffle."""
-    block = 0
-    while True:
-        output = hmac.new(
-            key,
-            b"packet-model-shuffle-v1" + count + block.to_bytes(4, "big"),
-            hashlib.sha256,
-        ).digest()
-        block += 1
-        for offset in range(0, len(output), 4):
-            yield int.from_bytes(output[offset : offset + 4], "big")
+    start = hmac.new(key, b"packet-model-shuffle-v1" + count, hashlib.sha256)
+    for block in itertools.count():
+        code = start.copy()  # Setting up the key once for a packet is enough
+        code.update(block.to_bytes(4, "big"))
+        yield from struct.unpack("!8I", code.digest())

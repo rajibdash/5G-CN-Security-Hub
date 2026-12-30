@@ -8,11 +8,12 @@ Description: Tests for the telemetry baseline detector.
 import json
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 from security_hub.ml.detector import RobustBaselineDetector
 from security_hub.ml.monitor import TrustMonitor
-from security_hub.ml.train import load_jsonl
+from security_hub.ml.train import load_jsonl, train_validated
 
 
 def row(offset: float) -> dict[str, float]:
@@ -55,14 +56,14 @@ class MlTests(unittest.TestCase):
     def test_the_monitor_separates_normal_from_attacks(self) -> None:
         examples = Path(__file__).resolve().parents[2] / "examples"
         monitor = TrustMonitor(
-            RobustBaselineDetector.fit(load_jsonl(examples / "normal_telemetry.jsonl"))
+            train_validated(load_jsonl(examples / "normal_telemetry.jsonl"))
         )
         events = [
             json.loads(line)
             for line in (examples / "mixed_telemetry.jsonl").read_text().splitlines()
         ]
         for event in events:
-            result = monitor.assess("d", event["metrics"])
+            result = monitor.assess("d", event["metrics"], datetime.fromisoformat(event["occurred_at"]))
             with self.subTest(event=event["event_id"]):
                 if "normal" in event["event_id"]:
                     self.assertGreaterEqual(result["trust_score"], 0.9)
