@@ -2,7 +2,7 @@
 
 The Security Hub decides who may use the PS domain. This document describes what happens while it is down, frozen, or overloaded, which threats exist in that time, how fast access ends, and how fast devices get it back. Every number was measured on one computer with a lab model of the core.
 
-**What exists:** a [slice watchdog](../../src/security_hub/hub/slices.py) on another host, checks at restart in the [quarantine controller](../../src/security_hub/hub/quarantine.py), a role check in the [Hub client](../../src/security_hub/hub/service.py), tests, and three measuring scripts: [measure_outage.py](../../scripts/measure_outage.py), [measure_hub.py](../../scripts/measure_hub.py), and [measure_endurance.py](../../scripts/measure_endurance.py).
+**What exists:** a [slice watchdog](../../src/security_hub/hub/access/slices.py) on another host, checks at restart in the [quarantine controller](../../src/security_hub/hub/access/quarantine.py), a role check in the [Hub client](../../src/security_hub/hub/service.py), tests, and three measuring scripts: [measure_outage.py](../../scripts/measure/measure_outage.py), [measure_hub.py](../../scripts/measure/measure_hub.py), and [measure_endurance.py](../../scripts/measure/measure_endurance.py).
 
 ## 1. Short answer
 
@@ -58,7 +58,7 @@ sequenceDiagram
 
 ## 4. How fast access ends
 
-Measured with `python scripts/measure_outage.py`, five times each; the runs of all cases go at the same time, 12 at once. The device asked the Hub every second, and the Hub renewed slices every 5 seconds for a lease of 15 seconds.
+Measured with `python scripts/measure/measure_outage.py`, five times each; the runs of all cases go at the same time, 12 at once. The device asked the Hub every second, and the Hub renewed slices every 5 seconds for a lease of 15 seconds.
 
 | Hub | Filter locked, median and longest | Slice withdrawn, median and longest |
 | --- | --- | --- |
@@ -89,7 +89,7 @@ Every device has to show fresh evidence, so the time to bring all devices back g
 
 ## 6. Under high load
 
-Measured with `python scripts/measure_hub.py`: 1,000 devices and 64 clients at the same time, for 32 places in the Hub. One device in five was honest. The others had changed software, too little trust, too much risk, or a grant for another agent.
+Measured with `python scripts/measure/measure_hub.py`: 1,000 devices and 64 clients at the same time, for 32 places in the Hub. One device in five was honest. The others had changed software, too little trust, too much risk, or a grant for another agent.
 
 | Device | Allowed | Denied | Refused before a decision |
 | --- | --- | --- | --- |
@@ -101,7 +101,7 @@ Measured with `python scripts/measure_hub.py`: 1,000 devices and 64 clients at t
 
 2,788 requests failed, because the Hub was full or answered too late. Each was sent again, and none led to access. A dropped connection never counts as a decision.
 
-A [test](../../tests/test_service.py) does the same with nine kinds of device, four places, about 90 clients, and the maintenance running all the time. It checks:
+A [test](../../tests/hub/test_service.py) does the same with nine kinds of device, four places, about 90 clients, and the maintenance running all the time. It checks:
 
 - the refusal reason and final state of every device;
 - that a stand-in for the kernel filter never opened, for each device refused at its evidence;
@@ -111,7 +111,7 @@ During development, mutation testing changed each condition in the policy and th
 
 ### Many path reports at once
 
-When a low satellite takes over a cell, all its devices change at the same moment. Measured with `python scripts/measure_endurance.py`: 1,000 cleared devices, 8 reports at a time, and every tenth report without integrity protection.
+When a low satellite takes over a cell, all its devices change at the same moment. Measured with `python scripts/measure/measure_endurance.py`: 1,000 cleared devices, 8 reports at a time, and every tenth report without integrity protection.
 
 | Request | Median | 99 of 100 below | Longest |
 | --- | --- | --- | --- |

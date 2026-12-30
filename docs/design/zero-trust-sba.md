@@ -4,12 +4,12 @@ This document covers trust between the network functions (NFs) of a 5G core: who
 
 **What exists:**
 
-- The [decisions](../../src/security_hub/hub/sba.py) of an NRF, a service producer, an edge proxy, and the Hub, with a [demo](../../examples/run_zero_trust_sba_demo.py) and [tests](../../tests/test_sba.py).
-- The NRF, the producer, and the proxy as [services](../../src/security_hub/hub/sba_service.py) over [HTTP/2 and mutual TLS](../../src/security_hub/hub/http2.py), with [tests](../../tests/test_sba_service.py) over real connections.
-- [Signed web tokens](../../src/security_hub/hub/jws.py) and [certificates of network functions](../../src/security_hub/hub/nf_certificates.py) in the form that 3GPP specifies.
-- A [proxy that watches signaling](../../src/security_hub/hub/sba_proxy.py), limits each function's rate, and reports unusual behavior to the Hub.
-- An [eBPF/XDP filter](../../bpf/sba_segments.bpf.c) that lets network functions communicate only in allowed pairs, and its [controller](../../src/security_hub/hub/segment_filter.py). It was [tested](../../bpf/test_segments.py) in a Linux kernel.
-- A [benchmark](../../scripts/measure_sba.py) of latency against security over real HTTP/2 and TLS 1.3 connections ([section 9](#9-measured-latency-and-security)).
+- The [decisions](../../src/security_hub/hub/network_functions/sba.py) of an NRF, a service producer, an edge proxy, and the Hub, with a [demo](../../examples/run_zero_trust_sba_demo.py) and [tests](../../tests/network_functions/test_sba.py).
+- The NRF, the producer, and the proxy as [services](../../src/security_hub/hub/network_functions/sba_service.py) over [HTTP/2 and mutual TLS](../../src/security_hub/hub/network_functions/http2.py), with [tests](../../tests/network_functions/test_sba_service.py) over real connections.
+- [Signed web tokens](../../src/security_hub/hub/network_functions/jws.py) and [certificates of network functions](../../src/security_hub/hub/network_functions/nf_certificates.py) in the form that 3GPP specifies.
+- A [proxy that watches signaling](../../src/security_hub/hub/network_functions/sba_proxy.py), limits each function's rate, and reports unusual behavior to the Hub.
+- An [eBPF/XDP filter](../../bpf/sba_segments.bpf.c) that lets network functions communicate only in allowed pairs, and its [controller](../../src/security_hub/hub/network_functions/segment_filter.py). It was [tested](../../bpf/test_segments.py) in a Linux kernel.
+- A [benchmark](../../scripts/measure/measure_sba.py) of latency against security over real HTTP/2 and TLS 1.3 connections ([section 9](#9-measured-latency-and-security)).
 
 The network functions, the traffic, and the attacks are synthetic. No real network function is connected (status item N16).
 
@@ -179,7 +179,7 @@ A CCA cannot normally be used here: clause 13.3.8.1 says that the home network c
 
 ## 5. What each producer checks
 
-The checks run in this order, and the first failure ends the request. Each decision is written to the [audit log](../../src/security_hub/hub/audit.py) before the answer leaves, and without a record there is no access.
+The checks run in this order, and the first failure ends the request. Each decision is written to the [audit log](../../src/security_hub/hub/audit/audit_log.py) before the answer leaves, and without a record there is no access.
 
 | Check | Stops | Reason in the log | TS 33.501 |
 |---|---|---|---|
@@ -314,28 +314,40 @@ All numbers come from one laptop (Intel Core i5-8279U, macOS, Python 3.12, OpenS
 
 ### Latency of a request
 
-2,000 requests for each row, one at a time over one open HTTP/2 connection, both sides in one process:
+2,000 requests for each row, one at a time over one open HTTP/2 connection, both sides in one Python process:
 
 | Protection | Median | 95% | Added to the median |
 |---|---|---|---|
-| HTTP/2 without TLS or checks | 0.50 ms | 0.62 ms | - |
-| Mutual TLS only | 0.58 ms | 0.69 ms | +0.08 ms |
-| Mutual TLS and token | 0.86 ms | 1.00 ms | +0.36 ms |
-| All checks and audit log | 1.16 ms | 1.33 ms | +0.66 ms |
-| All checks, through the watching proxy | 2.95 ms | 3.30 ms | +2.45 ms |
+| HTTP/2 without TLS or checks | 0.52 ms | 0.75 ms | - |
+| Mutual TLS only | 0.59 ms | 0.82 ms | +0.07 ms |
+| Mutual TLS and token | 0.88 ms | 1.19 ms | +0.35 ms |
+| All checks and audit log | 1.18 ms | 1.70 ms | +0.66 ms |
+| All checks, through the watching proxy | 3.04 ms | 3.76 ms | +2.52 ms |
 
 The setup of a connection is not included. Most of the proxy's cost is the second HTTP/2 hop and the check of the consumer's proof, which has three more signatures: its certificate, the revocation list, and the proof itself.
 
-| One step alone | Median |
+| One step alone, in Python | Median |
 |---|---|
-| Check a token (ES256) and its claims | 139 µs |
-| Check a token and the consumer's proof | 694 µs |
-| Create the consumer's proof | 111 µs |
-| Write one audit record | 172 µs |
+| Check a token (ES256) and its claims | 142 µs |
+| Check a token and the consumer's proof | 710 µs |
+| Create the consumer's proof | 113 µs |
+| Write one audit record | 175 µs |
 | Count one request in the proxy | 1 µs |
-| Get a token from the NRF over HTTP/2 | 1.28 ms |
+| Issue a token, with its audit record | 319 µs |
+| Get a token from the NRF over HTTP/2 | 1.20 ms |
 
-**The language matters here.** With the usual compression of headers, the proxy took 6.6 ms, because Python needs over a millisecond to compress and read one proof. The services now send headers uncompressed, which HTTP/2 allows. A production proxy should be compiled code.
+### Python and C++
+
+The same C++ client sent the same requests to both versions, so only the server differs. Medians of 5 runs:
+
+| Version | Median, one at a time | 99% | Requests per second, 32 at once |
+|---|---|---|---|
+| Python, all checks | 1.10 ms | 2.14 ms | 1,127 |
+| C++, all checks | 0.26 ms | 0.56 ms | 5,113 |
+| Python, through the proxy | 3.18 ms | 4.34 ms | 325 |
+| C++, through the proxy | 0.75 ms | 1.21 ms | 1,538 |
+
+C++ answers about four times as fast. Behind the C++ proxy stands the C++ producer, so the last row shows both together. Signatures take the same time in both languages, because OpenSSL checks them; the difference comes from everything around them.
 
 ### Attacks
 
@@ -352,7 +364,7 @@ Each attack was sent over the network at each level. The benchmark stops with an
 | Token that the NRF issued by mistake | Gets through | Gets through | Gets through | Stopped | Stopped |
 | Isolated function with a valid token | Gets through | Gets through | Gets through | Stopped | Stopped |
 
-These eight attacks were chosen to test the checks, so "all stopped" is not a measure of security in general.
+The C++ producer and the C++ proxy also stopped all eight. These attacks were chosen to test the checks, so "all stopped" is not a measure of security in general.
 
 ### Detection of unusual behavior
 
@@ -396,17 +408,19 @@ The ranges cover three runs. The list held two allowed pairs. No network card wa
 
 ```sh
 python examples/run_zero_trust_sba_demo.py
-python -m unittest tests.test_sba tests.test_jws
+python -m unittest tests.network_functions.test_sba tests.network_functions.test_jws
 ```
 
 The services and the benchmark need the `sba` extra. The filter test needs Linux, root, `clang`, `bpftool`, and the `libbpf` headers:
 
 ```sh
 python -m pip install '.[sba]'
-python -m unittest tests.test_sba_service
-python scripts/measure_sba.py
+python -m unittest tests.network_functions.test_sba_service
+python scripts/measure/measure_sba.py  # with --native native/build also in C++
 sudo python3 bpf/test_segments.py
 ```
+
+The [C++ page](../../native/README.md) explains how to build and test the C++ version.
 
 The demo needs no other packages. It shows an allowed request, a stolen token, a proxy with and without proof, and the isolation of one AMF while the last one stays available.
 
@@ -429,6 +443,7 @@ The demo needs no other packages. It shows an allowed request, a stolen token, a
 | Isolation over the network, from the proxy to the producer | `test_forbidden_attempts_isolate_a_function_everywhere` |
 | An isolation survives a restart | `test_an_isolation_survives_a_restart` |
 | One function cannot take every connection | `test_one_function_cannot_take_every_connection` |
+| The C++ version refuses for the same reasons as the Python version | [test_sba_native.py](../../tests/network_functions/test_sba_native.py) |
 | The last function of a type needs an operator | `test_the_last_function_of_a_type_needs_an_operator` |
 
 ## 11. Done, not done, and further improvements
@@ -448,10 +463,12 @@ The demo needs no other packages. It shows an allowed request, a stolen token, a
 | Isolation from the proxy's report to the refusal at the producer | One test over the network, including the release |
 | Isolations that survive a restart | Tests with a store, also with one that fails for a while |
 | Limit on what the Hub may isolate by itself | Tests |
+| Producer and proxy in C++ (HTTP/2, TLS 1.3, tokens, proofs, limits, audit log) | The same attack tests as in Python, memory and undefined-behavior checks, and about 1.3 million random inputs, none of which was allowed |
+| Certificates with an unknown critical extension are refused | Found by comparing the two versions; tested in both |
 | Micro-segmentation with an XDP filter | Test in Linux kernel 7.3, between network namespaces |
-| Latency, attacks, and detection | [Benchmark](../../scripts/measure_sba.py), [section 9](#9-measured-latency-and-security) |
+| Latency, attacks, and detection | [Benchmark](../../scripts/measure/measure_sba.py), [section 9](#9-measured-latency-and-security) |
 
-To check the tests themselves, 51 protections were removed from the code, one at a time. The tests noticed 49. The other two change nothing, because another check gives the same result.
+To check the tests themselves, 51 protections were removed from the code, one at a time. The tests noticed 49. The other two change nothing, because another check gives the same result. The same was done with 49 protections of the C++ version. At first the tests noticed 26, so tests were added until they noticed all 49.
 
 ### Not done
 
@@ -462,6 +479,7 @@ To check the tests themselves, 51 protections were removed from the code, one at
 | N32 between networks | Roaming requests are checked, but passed on inside one program | - |
 | Object-level authorization | Nothing checks whether this AMF may read this subscriber | A source that knows which AMF serves which subscriber |
 | Earlier isolations after a restart of a producer or proxy | It is not told again, and accepts an older token until it expires | - |
+| The rest in C++ | The NRF and the edge to other networks exist in Python only. The C++ programs use IPv4 and one thread, and read keys only at the start. | - |
 | HTTP/3 | Not built or tested. TS 29.500 v20.0.0 specifies HTTP/2 and does not mention HTTP/3 | A 3GPP decision |
 | The filter in a real cluster | It handles IPv4 with fixed addresses. No container network, real network card, or IPv6 | A test cluster |
 | Detection on real signaling | All traffic is synthetic | Recorded signaling (Q11) |
@@ -477,14 +495,13 @@ In the suggested order:
 |---|---|---|
 | 1. Send earlier isolations to a producer or proxy when it starts | Closes a known gap with little work | A restarted producer refuses an older token of an isolated function |
 | 2. Test with an open-source 5G core | Shows whether other software accepts the tokens, certificates, and errors | An NF of that core gets a token here and uses a service |
-| 3. A proxy and token check in compiled code, for example C++ with nghttp2 and OpenSSL | They handle every request, and Python is too slow for a core | The same attack tests pass. The benchmark compares both. Fuzzing and memory checks find nothing. |
-| 4. Object-level authorization | A valid AMF can read any subscriber today | A request for a subscriber that another AMF serves is refused |
-| 5. Remember certificates that were already checked | Checking a proof takes about 0.55 ms more than a token alone | Lower latency, and a revoked certificate is still refused at once |
-| 6. Baselines that follow the time of day | Growth of 50% sends almost every window to review | Fewer reviews on recorded traffic, with the same detection |
-| 7. Detection of slow attempts over many windows | One forbidden attempt in 10 seconds is almost never noticed | The same simulation notices it, without isolating harmless traffic |
-| 8. IPv6 and container networks in the filter | Real clusters use them | The kernel test, repeated in a cluster |
-| 9. Keys in secure hardware, and regular replacement of the NRF's key | The NRF's key can create any token | A producer accepts the old and the new key during the change, and then only the new one |
-| 10. N32 with a second network | Roaming is only modeled | Two separate networks exchange requests through their SEPPs |
+| 3. Object-level authorization | A valid AMF can read any subscriber today | A request for a subscriber that another AMF serves is refused |
+| 4. Remember certificates that were already checked | Checking a proof takes about 0.55 ms more than a token alone | Lower latency, and a revoked certificate is still refused at once |
+| 5. Baselines that follow the time of day | Growth of 50% sends almost every window to review | Fewer reviews on recorded traffic, with the same detection |
+| 6. Detection of slow attempts over many windows | One forbidden attempt in 10 seconds is almost never noticed | The same simulation notices it, without isolating harmless traffic |
+| 7. IPv6 and container networks in the filter | Real clusters use them | The kernel test, repeated in a cluster |
+| 8. Keys in secure hardware, and regular replacement of the NRF's key | The NRF's key can create any token | A producer accepts the old and the new key during the change, and then only the new one |
+| 9. N32 with a second network | Roaming is only modeled | Two separate networks exchange requests through their SEPPs |
 
 A producer accepts tokens up to 2 seconds ahead of its clock, so a real deployment also needs synchronized clocks.
 

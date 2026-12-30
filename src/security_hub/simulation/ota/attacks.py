@@ -1,6 +1,10 @@
 """
 Author: Rajib Dash
 Description: Synthetic bit-flip attack planning.
+
+The attacker knows the packet format, but neither the keys nor the data. It changes a value and
+a second bit in the same column of the checksum, so that the checksum can still be right. The
+planner gets only the layout, never the bytes, so it cannot cheat.
 """
 
 from __future__ import annotations

@@ -3,6 +3,11 @@
 """
 Author: Rajib Dash
 Description: Shared checks for numbers and names that come from outside.
+
+Everything that arrives from outside passes through here first: names, scores, and times.
+Two mistakes are easy to make and hard to see. NaN passes most range checks, because every
+comparison with it is false. Two names can look the same in a log and still differ. The
+functions below refuse both, so that the other modules need not think about it.
 """
 
 import math

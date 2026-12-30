@@ -3,6 +3,10 @@
 """
 Author: Rajib Dash
 Description: This module implements the AI Agent running on the gNodeB / Edge UE.
+
+It measures the device's behavior, and asks ``core_gateway.py`` for access only while that
+looks normal. The gateway does not rely on this: a compromised device could leave the check
+out. It saves the network the requests of devices that already know they would fail.
 """
 
 from datetime import datetime, timezone

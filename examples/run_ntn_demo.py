@@ -8,7 +8,7 @@ Description: A device moves between a ground cell and satellites (TN-NTN). No ne
 import math
 from dataclasses import replace
 
-from security_hub.hub.ntn import (
+from security_hub.hub.satellite.ntn import (
     AccessPath,
     AccessPathMonitor,
     Beam,
@@ -18,7 +18,7 @@ from security_hub.hub.ntn import (
     RatType,
     SatelliteLink,
 )
-from security_hub.hub.orbit import LIGHT_KM_S, Place, RoundTrip, SatelliteState
+from security_hub.hub.satellite.orbit import LIGHT_KM_S, Place, RoundTrip, SatelliteState
 
 EARTH_KM, GRAVITY, ROTATION = 6_378.137, 398_600.4418, 7.292115e-5
 HOME = Place(48.0, 14.0)

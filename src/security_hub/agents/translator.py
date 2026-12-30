@@ -3,6 +3,9 @@
 """
 Author: Rajib Dash
 Description: Translate approved capabilities to read-only telemetry requests.
+
+An agent may ask for a capability, but never write a request itself. This module holds the
+short list of requests that exist. All of them only read.
 """
 
 from collections.abc import Mapping

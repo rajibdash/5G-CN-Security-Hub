@@ -1,0 +1,233 @@
+<h1 align="center">Scope and limitations</h1>
+
+This page defines what this repository is, what it is not, and what limits its results. Where another document can be read in a wider sense, this page counts. It describes the state of 30 December 2026.
+
+## Short answer
+
+- **Not every function of the design is built.** The Hub's own decisions are built and tested in a lab: which device, which AI agent, and which network function may do what. Most of the operational security around them is not.
+- **Nothing here was tested in a 5G network.** The data is synthetic, and the core, the devices, and the satellites are models.
+- **The security of the AI domain is not designed in full**, and that of the PS domain covers the entrance, not the inside. See [both domains](#the-ps-domain-and-the-ai-domain).
+- **The AI is small on purpose.** It consists of statistics that raise a warning. It never decides alone and never changes a network.
+- **Do not use it to protect a network.** It can serve as a reference for a design, a lab, or a proof of concept.
+
+Under [coverage](#coverage-of-the-design), "Lab" means that the code exists here and is tested, but only against stand-ins. The [status tracker](status.md) has the details for each ID.
+
+## Scope
+
+**In one sentence:** this repository designs a Security Hub for 5G core networks, and shows in a lab how the Hub decides which devices, AI agents, and network functions get access, and how it takes that access away again.
+
+### In scope
+
+| Area | What the repository delivers |
+| --- | --- |
+| Access of devices | Quarantine, evidence, trust limits, and withdrawal of access |
+| Access of AI agents on a device | A grant for each agent, and a Linux kernel filter that enforces it |
+| Trust between network functions | Tokens, certificates, a proxy, micro-segmentation, and isolation of a compromised function |
+| Ground and satellite handovers | Rules for protection, keys, orbit, and position |
+| Behavior when the Hub fails | How access ends without the Hub, and how it returns |
+| Proof of decisions | An audit log that shows later changes |
+| Effect of altered packets | A simulation that compares four kinds of protection |
+| Design documents | The architecture for 5G, with 4G, EN-DC, and 6G as design only |
+
+### Out of scope
+
+| Not part of this project | Who is responsible for it |
+| --- | --- |
+| Authentication of subscribers (5G-AKA, EAP-AKA′), SIM, and SUCI | The operator's core |
+| Handling of subscriber keys, subscriber data, or user traffic | The operator's core. The Hub must never receive them. |
+| An implementation of a 5G core, a base station, or a phone | Core and radio vendors, and open-source projects |
+| Radio transmission, jamming, or tests on live networks | A licensed lab |
+| Prevention of radio jamming | Radio planning. The Hub can only end access safely. |
+| Certification, or a statement of compliance with 3GPP, NIST, GSMA, ETSI, or ISO/IEC | An accredited body |
+| Protection of emergency services or other live systems | A tested and certified product |
+
+A function that is in scope of the design but not built is listed as "Missing" under [coverage](#coverage-of-the-design).
+
+## Limitations in depth
+
+The most important limits come first. The last column names the entry in the [status tracker](status.md).
+
+### Limits of the evidence
+
+| Limitation | Consequence | What would remove it | ID |
+| --- | --- | --- | --- |
+| All telemetry, reports, and traffic are generated | Detection and false-alarm rates say nothing about a real network | Authorized, labeled data of an operator | L1, Q11 |
+| No 5G core, radio, or device was ever connected | It is not known whether other products accept the interfaces | A test with an open-source core, then with an operator | L2, N4, N16 |
+| Trust limits such as 0.90 and 0.95 were chosen by the project | They cannot be defended as correct for any network | A decision by the operator, based on measured data | Q2 |
+| Every measurement comes from one computer | Speed and recovery times do not carry over to a real installation | The same measurements on several hosts, for days | I6 |
+| Nobody outside the project has reviewed the design or the code | Errors that the author does not see stay hidden | An independent security review | I9 |
+
+### Limits of the decisions
+
+| Limitation | Consequence | What would remove it | ID |
+| --- | --- | --- | --- |
+| No hardware evidence behind the attestation | A device whose verifier is deceived looks healthy | A hardware root of trust, and an agreed format | Q3, N5 |
+| Reports about a device's connection are believed | A network function that lies can keep a bad connection open | Several independent sources | L15, Q12 |
+| The position check has gaps | Short relays pass, and 16% to 47% of honest reports are refused, depending on the size of the beam | A second satellite or another method | L16, I10 |
+| Without the Hub, all access ends within seconds, also for open sessions | Unsuitable for emergency calls | A rule for outages that the service owner approves | Q5 |
+| A network function with a valid token can read every subscriber of that service | One compromised AMF can read the data of all subscribers | A check of which AMF serves which subscriber | N16 |
+| Quiet misuse is not noticed | Theft at a normal rate stays invisible | Better detection, tested on recorded traffic | L22 |
+| A restarted producer or proxy is not told about earlier isolations | It accepts an older token for up to 120 seconds | Sending the isolations again at the start | L21, N16 |
+
+### Limits of the software
+
+| Limitation | Consequence | What would remove it | ID |
+| --- | --- | --- | --- |
+| One active Hub, with a standby on the same host | The loss of that host ends all access until the Hub is back | Hub instances on several hosts | N1 |
+| Keys are files, and one lab authority signs every role | Whoever copies a key can act as its owner | Hardware storage and a managed authority | Q7, L12 |
+| At most 32 connections to the Hub | One client with a certificate can fill them | A design for many clients | L12 |
+| The kernel filters trust root | Whoever has root rights on the host can remove them | A verified boot chain | L13, Q3 |
+| The filter between network functions supports IPv4 and fixed addresses only | It does not fit a container cluster yet | IPv6 and support for container networks | N16 |
+| The C++ programs cover the producer and the proxy only | The NRF and roaming run in Python only | More work in C++ | L23 |
+| The interfaces cover a small part of 3GPP | A real network function will miss some operations | Subscriptions, heartbeat, and profile updates | L20 |
+| Post-quantum signatures are optional | The default is not safe against a future quantum computer | A decision on what moves first | Q10, N13 |
+
+### Limits of the simulation
+
+| Limitation | Consequence | ID |
+| --- | --- | --- |
+| It works on packets, not on radio waves | It does not show how likely an attack over the air is | L2, N10 |
+| It uses stand-ins for encryption by default | The published results do not test the 5G algorithms. The real 128-bit AES pair is optional. | L3 |
+| The satellites follow calculated orbits | Real delays, clock errors, and weather are missing | L15 |
+
+The [threat and risk analysis](design/threat-and-risk-analysis.md) rates each threat and shows which ones are not handled.
+
+## Coverage of the design
+
+This part compares the code with the [main design](design/security-hub-design.md).
+
+The rows follow the [recommended technologies](design/security-hub-design.md#security-technology-recommendations) of the main design.
+
+### Device and identity
+
+| Function | State | What exists | What is missing |
+| --- | --- | --- | --- |
+| Certificates and revocation | Lab | A lab authority, certificates with roles, revocation lists | A managed authority, and automatic renewal |
+| Attestation and secure boot | Partly | The Hub checks a signed attestation result | Evidence from device hardware (Q3) |
+| Keys in an HSM, a TPM, or a secure element | Missing | Keys are files | Any hardware protection |
+| Protection software on the device (EDR, MTD) | Missing | A kernel filter controls only the network access of AI agents | Detection of malware or of a changed system |
+
+### Access and transport
+
+| Function | State | What exists | What is missing |
+| --- | --- | --- | --- |
+| Quarantine before access | Lab | States, policy, evidence, and a model of the slice change | A real NSSAAF, AMF, and SMF (N4, N5) |
+| Micro-segmentation | Lab | An XDP filter for pairs of network functions | IPv6, container networks, and a real cluster |
+| Mutual TLS | Lab | TLS 1.3 with a certificate on both sides, everywhere in the lab | IPsec for N2, N3, and N4 is only read from a report |
+| Rate limits | Partly | Limits in the proxy, the services, and the Hub | Protection of the radio access and the AMF against signaling floods |
+| Intrusion detection (IDS, IPS, NDR) | Missing | The proxy counts requests of each network function | Inspection of NGAP, PFCP, GTP-U, or Diameter |
+| Ground and satellite handovers | Lab | Checks of protection, keys, orbit, and position | Reports from a real network (N14, N15) |
+
+### 5G core and services
+
+| Function | State | What exists | What is missing |
+| --- | --- | --- | --- |
+| Zero trust between network functions | Lab | Tokens, certificates, a proxy, roaming rules, and isolation (N16) | Real network functions, and N32 as a network connection |
+| API security | Partly | Function, service, slice, network, and time of each request | Whether this function may read this subscriber, and checks against the 3GPP schemas |
+| API exposure through the NEF (CAPIF, WAF) | Missing | - | All of it |
+| User plane (UPF, N4) | Missing | A simulation shows why integrity protection matters | Any check of PFCP or GTP-U |
+| 4G, EN-DC, IMS, and mission-critical services | Missing | Described in the design | All of it |
+| Container and platform security | Missing | The project's own container runs without rights or a network | Protection of the platform that a core runs on |
+
+### Hub and operations
+
+| Function | State | What exists | What is missing |
+| --- | --- | --- | --- |
+| Policy decisions | Lab | One policy file, with a recorded reason for each decision | Limits that an operator agreed to (Q2) |
+| Audit log | Lab | Linked records, a witness on another host, and syslog export | Write-once storage, and a second copy of the records |
+| Analysis of behavior | Partly | Simple statistics, see [below](#the-ai-part) | Calibration with real data (Q11) |
+| Correlation of events (SIEM) | Missing | Export only, and a comparison of the same metrics across functions | Joining events from different sources into one incident |
+| Automatic response (SOAR) | Partly | Two fixed reactions: quarantine a device, isolate a network function | Playbooks, tickets, and approval steps |
+| Administrator access (PAM, MFA) | Missing | A certificate with the role `operator` | Personal logins, a second factor, and sessions that are recorded |
+| Screen for operators | Missing | - | All of it |
+| High availability | Partly | A second Hub on the same host, and watchdogs on other hosts | Several Hub instances on different hosts (N1) |
+
+### Governance and recovery
+
+| Function | State | What exists | What is missing |
+| --- | --- | --- | --- |
+| Secure software supply | Partly | Pinned build steps, checksums, code scanning, and dependency updates | An SBOM, and signed packages |
+| Vulnerability and configuration management | Missing | - | For the operator's systems, all of it |
+| Backup and recovery | Partly | Restart rules, tested on one computer | Backups, and a tested recovery after a loss |
+| Independent review | Missing | Tests that attack the code, by this project only | A review by others (I9) |
+
+## The PS domain and the AI domain
+
+The **PS domain** is the packet-switched core with its data networks. The **AI domain** is a proposal in 3GPP's 6G studies: a separate part of the core for intents and for communication between AI agents. The [poster](poster.md#where-the-ai-domain-fits) shows its connections. The security of the two is not equally far:
+
+- **PS domain:** the entrance is designed and built in the lab. The security inside it, above all in the UPF, is not.
+- **AI domain:** there is no complete security design yet. The documents describe its structure and general rules, not the threats and controls of each connection.
+
+### PS domain
+
+| Question | State | What exists | What is missing |
+| --- | --- | --- | --- |
+| Which device may enter? | Lab | Quarantine, evidence, and a slice change in a model of the core | A real core |
+| Which AI agent may enter? | Lab | A grant for each agent and network, a kernel filter on the device, and a second check in the Hub | Enforcement of the grant in the network, for example in the UPF. A device that ignores its filter is stopped only by losing its slice. |
+| Which destinations may an agent reach? | Missing | The grant names one network, but the filter does not tell networks apart (L19) | Rules for addresses and services |
+| Is the session set up correctly? | Missing | Described in the design | Checks of the SMF's decisions and of the PFCP rules in the UPF |
+| Is the traffic itself normal? | Missing | - | Counters of each session from the UPF, and detection of GTP-U abuse |
+| Can a device reach another device, or another slice? | Missing | - | Isolation between sessions and slices, and a test of it |
+
+### AI domain
+
+The numbers are those of the connections in the poster.
+
+| Connection | Main threat | What exists | What is missing |
+| --- | --- | --- | --- |
+| Device to AI gateway (1) | A false or compromised agent sends intents | The clearance demo checks a device for a slice named "AI domain". It is not connected to any gateway. | Identity of the agent, not only the device, at the gateway |
+| Application to AI gateway (2) | An outside application asks for too much | - | Authorization for each application, and limits |
+| Agent to agent (3) | A manipulated agent misleads others, or passes on its rights | Grants can only be narrowed when they are passed on | Signed messages between agents, groups, and protection against replay |
+| Gateway to AI handlers, and support functions (4, 5) | Hidden instructions in an intent or in data (prompt injection) | Only fixed capabilities are accepted, and a plan is never executed | Checks for free text and language models, which the package does not use |
+| AI handlers to network functions (6, 7) | An AI decision changes the network | A translator that knows only read requests | Tokens for the translator like those of network functions, limits for each action, and approval by a person |
+| Models to network functions (8) | A changed or poisoned model | The repository's own model is checked | Signed models, their origin, and a way back to the last good one |
+| Data for AI services (9) | Subscriber data leaks, or training data is poisoned | A rule not to use such data | Purpose, consent, and origin of each data set |
+| Operations systems (10) | A path around the core's protection | - | Rules for this connection |
+| Hub to AI gateway (H) | The Hub's decision is ignored or forged | An idea of this project, in no 3GPP document | An agreed interface (Q8) |
+
+### Between the two domains
+
+An AI agent often needs both. Nothing yet describes how trust that is lost in one domain ends access in the other, which domain decides first, or how a request is followed across both in one audit record.
+
+The final 6G interfaces are not known (N11, Q8). The threats, the controls, and a lab model with its own interface do not depend on them and can be worked out here.
+
+## The AI part
+
+| Part | What it is | What it may do |
+| --- | --- | --- |
+| Telemetry baseline | Medians and robust distances for six metrics | Mark an event for a person |
+| Behavior of a device | Running mean and variance (`River`) | Lower the device's trust score |
+| Trust monitor | The telemetry baseline, turned into a score | Send trust and risk to the Hub, whose fixed policy decides |
+| Signaling of network functions | A comparison of the request rate with normal windows | Ask for a review. Only refused requests can lead to isolation, and only for types that the operator listed. |
+| Simulation model | The same robust distances, trained on simulator runs | Judge a finished simulation report |
+| Agents for intents, placement, and translation | Fixed rules, no learning | Write a plan that cannot be executed |
+
+There is no neural network and no language model in the package. This is a choice: an access decision has to be predictable, and a simple model can be checked. There is also a gap: without real telemetry, nobody knows how many attacks these statistics find or how often they are wrong in a real network. Quiet misuse is not noticed even in the [simulation](design/zero-trust-sba.md#detection-of-unusual-behavior).
+
+So the accurate statement is: **"AI supports the decisions of the Hub with warnings."** The statement "AI secures the 5G core" would be wrong.
+
+## Who can use this repository
+
+| Reader | Useful for | Not useful for |
+| --- | --- | --- |
+| Security architects of an operator | Discussing a design, comparing it with their own controls, and planning a proof of concept | A purchase or a rollout |
+| University or research lab | Running, attacking, and extending every part on one computer | Statements about a live network |
+| Vendor of a core, a proxy, or a device | Trying out interfaces and test cases, such as stolen tokens or isolation | A certified or interoperable product |
+| Private 5G lab with an open-source core | The next test: connecting one network function to the lab NRF | Production traffic |
+| Public safety, railway, or other critical service | Reading the design questions, above all what happens when the Hub is down (Q5) | Any use that people's safety depends on |
+
+What can be said to a customer today:
+
+> This is a published design with a tested lab prototype. It shows how devices, AI agents, and network functions can be checked before each access, and how access ends when trust is lost. It has not been connected to a 5G core, and it has had no independent review. We suggest a proof of concept with one enforcement point in your lab.
+
+## Before a first deployment
+
+Each step gives a result that the next one needs:
+
+1. **Open-source core in a lab.** One of its network functions gets a token here and uses a service. This shows whether other software accepts the interfaces.
+2. **One enforcement point.** An operator chooses one, and settles the trust limits and the behavior during an outage (Q1, Q2, Q5).
+3. **Real telemetry.** Measure false alarms and missed attacks (Q11).
+4. **Managed keys and identities**, in hardware where possible (Q3, Q7).
+5. **Independent security review** (I9), then a limited field trial.
+
+The questions (Q), investigations (I), and items (N) are in the [status tracker](status.md).

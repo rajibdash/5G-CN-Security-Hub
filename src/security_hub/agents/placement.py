@@ -3,6 +3,9 @@
 """
 Author: Rajib Dash
 Description: Task-property-based inference placement policy.
+
+Analysis inside a network function answers quickly, but takes computing power from it. This
+policy decides between that and a shared place. ``intent.py`` puts the choice in its plan.
 """
 
 from security_hub.models import (

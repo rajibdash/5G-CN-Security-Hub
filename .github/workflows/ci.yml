@@ -44,7 +44,7 @@ jobs:
           cmp "$RUNNER_TEMP/model.json" src/security_hub/ml/pretrained/ota-simulation-anomaly-v2.json
       - name: Recreate the example telemetry
         run: |
-          python scripts/generate_telemetry.py
+          python scripts/data/generate_telemetry.py
           git diff --exit-code examples
 
   types:
@@ -56,6 +56,11 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install '.[clearance,sba]' 'pyright[nodejs]==1.1.414' ruff markdown-it-py pygments pypdf
       - run: ruff check .
+      - name: Look for known vulnerabilities in the installed packages
+        run: |
+          python -m pip freeze --exclude security-hub-ai > "$RUNNER_TEMP/packages.txt"
+          python -m pip install pip-audit
+          pip-audit -r "$RUNNER_TEMP/packages.txt" --no-deps --disable-pip
       - run: pyright
 
   clearance:
@@ -83,8 +88,8 @@ jobs:
           docker run --rm -v "$PWD:/source:ro" python:3.15-slim sh -ec '
             cp -r /source /work && cd /work
             python -m pip install --quiet --root-user-action=ignore ".[clearance]"
-            python -m unittest tests.test_service tests.test_nr_aes tests.test_clearance tests.test_grants
-            python scripts/measure_crypto.py' | tee costs.md
+            python -m unittest tests.hub.test_service tests.simulation.test_nr_aes tests.clearance.test_clearance tests.agents.test_grants
+            python scripts/measure/measure_crypto.py' | tee costs.md
           grep -q "^| X25519MLKEM768, ECDSA P-256 certificates |" costs.md
           grep -q "^| X25519MLKEM768, ML-DSA-65 certificates |" costs.md
 
@@ -101,6 +106,41 @@ jobs:
       - name: Test the filter between network functions in this kernel
         run: sudo python3 bpf/test_segments.py
 
+  native:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: release
+            compiler: g++
+            options: ""
+          - name: memory-checks
+            compiler: clang++
+            options: -DSANITIZE=ON -DFUZZ=ON
+    name: native (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install the compilers and libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy g++ clang libclang-rt-dev cmake libssl-dev libnghttp2-dev nlohmann-json3-dev
+      - run: python -m pip install '.[sba]'
+      - name: Build the C++ programs, with every warning as an error
+        run: |
+          cmake -S native -B native/build -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} -DCMAKE_CXX_FLAGS=-Werror ${{ matrix.options }}
+          cmake --build native/build --parallel 4
+      - name: Attack the C++ programs over the network
+        run: |
+          test -x native/build/sba-native  # Without it, the tests would be skipped
+          python -m unittest -v tests.network_functions.test_sba_native
+      - name: Give the parsers random input for a minute
+        if: matrix.name == 'memory-checks'
+        run: native/build/sba-fuzz -max_total_time=60 -print_final_stats=1
+
   delivery:
     runs-on: ubuntu-latest
     steps:
@@ -109,7 +149,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install build
-      - run: python scripts/build_delivery.py
+      - run: python scripts/release/build_delivery.py
       - name: Verify the customer package
         run: |
           mkdir "$RUNNER_TEMP/delivery"
@@ -154,7 +194,7 @@ jobs:
       - name: Check the tools that the release workflow needs on this machine
         run: gh --version && docker buildx version
       - run: python -m pip install build
-      - run: python scripts/build_delivery.py
+      - run: python scripts/release/build_delivery.py
       - name: Test the container image on ARM
         run: |
           unzip -q dist/security-hub-delivery.zip -d "$RUNNER_TEMP/delivery"

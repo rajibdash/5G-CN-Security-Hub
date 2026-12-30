@@ -63,8 +63,8 @@ This is also the inventory that a move to post-quantum algorithms starts from. "
 | Certificates and revocation lists | ECDSA P-256 with SHA-256, or ML-DSA-65 | FIPS 186-5, FIPS 204 | At risk unless ML-DSA is used | [certificates.py](../../src/security_hub/clearance/certificates.py) |
 | Clearance requests | ECDSA P-256, optionally with ML-DSA-65 | FIPS 186-5, FIPS 204 | At risk unless ML-DSA is enrolled | [device_agent.py](../../src/security_hub/clearance/device_agent.py) |
 | Agent grants and attestation results | Ed25519, optionally with ML-DSA-65 | RFC 8032, FIPS 204 | At risk unless the hybrid key is used | [keys.py](../../src/security_hub/keys.py) |
-| Audit records | HMAC-SHA-256 chain | RFC 2104, FIPS 180-4 | Low | [audit.py](../../src/security_hub/hub/audit.py) |
-| Software and agent code | SHA-256 | FIPS 180-4 | Low | [on_device.py](../../src/security_hub/hub/on_device.py) |
+| Audit records | HMAC-SHA-256 chain | RFC 2104, FIPS 180-4 | Low | [audit_log.py](../../src/security_hub/hub/audit/audit_log.py) |
+| Software and agent code | SHA-256 | FIPS 180-4 | Low | [on_device.py](../../src/security_hub/hub/device/on_device.py) |
 | Simulated radio encryption | 128-NEA2 (AES-128 in counter mode), or an HMAC-based stand-in | TS 33.501 Annex D | Lower margin with a 128-bit key | [nr_aes.py](../../src/security_hub/simulation/ota/nr_aes.py) |
 | Simulated radio integrity | 128-NIA2 (AES-128 in CMAC mode), or an HMAC-based stand-in | TS 33.501 Annex D | Lower margin; the tag has 32 bits | [nr_aes.py](../../src/security_hub/simulation/ota/nr_aes.py) |
 
@@ -132,14 +132,14 @@ An earlier version of the design used `Npcf_PolicyAuthorization` for this step. 
 | Evidence needed again | Re-authentication started by the AAA server (4.2.9.3) | The core asks the device again |
 | Trust lost | Revocation started by the AAA server (4.2.9.4) | The slice is removed and its data sessions are released |
 
-The Hub talks to the NSSAAF, never straight to the AMF. [`slices.py`](../../src/security_hub/hub/slices.py) defines this connection and includes a small model of the core's rules for testing. The model does not perform the EAP dialogue. If the core does not confirm a withdrawal, the Hub repeats it at every later call and does not clear the device again until it succeeds.
+The Hub talks to the NSSAAF, never straight to the AMF. [`slices.py`](../../src/security_hub/hub/access/slices.py) defines this connection and includes a small model of the core's rules for testing. The model does not perform the EAP dialogue. If the core does not confirm a withdrawal, the Hub repeats it at every later call and does not clear the device again until it succeeds.
 
 ## 7. Repeat the checks
 
 ```sh
 python -m pip install -e '.[clearance]'
-python -m unittest tests.test_nr_aes tests.test_hub tests.test_service tests.test_grants
-python scripts/measure_crypto.py
+python -m unittest tests.simulation.test_nr_aes tests.hub.test_audit tests.hub.test_service tests.agents.test_grants
+python scripts/measure/measure_crypto.py
 security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing --algorithms nr-aes
 ```
 

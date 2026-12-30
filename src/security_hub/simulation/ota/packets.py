@@ -1,6 +1,10 @@
 """
 Author: Rajib Dash
 Description: Packet fixtures, checksums, and bit operations.
+
+The packets are IPv4 and UDP with three numbers as content: position, velocity, and
+acceleration. The checksum functions matter most, because the attack in ``attacks.py`` works by
+keeping the checksum right.
 """
 
 from __future__ import annotations

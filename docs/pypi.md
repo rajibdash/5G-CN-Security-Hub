@@ -18,6 +18,12 @@ The device clearance and Hub service modules need two more packages:
 python -m pip install 'security-hub-ai[clearance]'
 ```
 
+The services between network functions (HTTP/2, tokens, and a watching proxy) need the `sba` extra:
+
+```sh
+python -m pip install 'security-hub-ai[sba]'
+```
+
 ## Commands
 
 | Command | What it does |
@@ -36,6 +42,7 @@ Add `--help` to any command to see its options. Example input files are in the [
 - [Poster: the design on one page](https://github.com/rajibdash/5G-CN-Security-Hub/blob/main/docs/poster.md)
 - [AI agent and model guide](https://github.com/rajibdash/5G-CN-Security-Hub/blob/main/docs/guides/ai-agents.md)
 - [Deployment guide](https://github.com/rajibdash/5G-CN-Security-Hub/blob/main/docs/guides/deployment.md)
+- [What the design covers, and who can use it](https://github.com/rajibdash/5G-CN-Security-Hub/blob/main/docs/scope.md)
 - [What is done and what is not yet](https://github.com/rajibdash/5G-CN-Security-Hub/blob/main/docs/status.md)
 - [Changelog](https://github.com/rajibdash/5G-CN-Security-Hub/blob/main/CHANGELOG.md)
 - [Report a security problem](https://github.com/rajibdash/5G-CN-Security-Hub/blob/main/SECURITY.md)

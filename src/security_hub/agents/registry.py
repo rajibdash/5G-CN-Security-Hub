@@ -3,6 +3,10 @@
 """
 Author: Rajib Dash
 Description: Find agents by what their grant allows them to do.
+
+One agent can look for another that is able to do a task. The danger is an agent that claims
+abilities it does not have. So the registry reads the abilities from the grant, not from
+what the agent says.
 """
 
 from __future__ import annotations

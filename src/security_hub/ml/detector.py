@@ -3,6 +3,11 @@
 """
 Author: Rajib Dash
 Description: Dependency-free robust baseline anomaly detector.
+
+Each metric has a normal value and a normal spread, learned from good telemetry. The score of
+an event is its most unusual metric, measured in spreads. No library is needed, and a person
+can check every number in the model file. ``train.py`` creates models, ``score.py`` and
+``monitor.py`` use them.
 """
 
 from __future__ import annotations

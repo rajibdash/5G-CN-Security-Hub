@@ -3,6 +3,12 @@
 """
 Author: Rajib Dash
 Description: Lab certificate authority for devices and Hub clients.
+
+It takes the place of an operator's certificate authority in the demos and tests. The
+certificates are real X.509 and work in real TLS connections. Only the authority is a
+throwaway: its key is in memory and gone when the program ends.
+
+``hub/network_functions/nf_certificates.py`` uses it for network functions.
 """
 
 from __future__ import annotations

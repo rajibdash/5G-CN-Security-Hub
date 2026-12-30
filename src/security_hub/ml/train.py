@@ -3,6 +3,9 @@
 """
 Author: Rajib Dash
 Description: Train the telemetry baseline from JSONL input.
+
+The command ``security-hub-train-baseline``. The telemetry must come from normal operation:
+an attack in the training data would become part of what is normal.
 """
 
 from __future__ import annotations

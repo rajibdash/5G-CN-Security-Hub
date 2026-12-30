@@ -3,6 +3,9 @@
 """
 Author: Rajib Dash
 Description: Cross-NF advisory analysis agent.
+
+The second of two steps: one unusual function may be a local fault, but several at the same
+time point to something in the network. It gets its input from ``local_inference.py``.
 """
 
 from collections.abc import Iterable

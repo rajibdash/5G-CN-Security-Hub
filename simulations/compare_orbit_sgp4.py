@@ -14,7 +14,7 @@ from sgp4.propagation import gstime
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from security_hub.hub.orbit import SatelliteState  # noqa: E402
+from security_hub.hub.satellite.orbit import SatelliteState  # noqa: E402
 
 EARTH_RADIUS_KM, GRAVITY = 6378.135, 398600.8  # WGS 72, as SGP4 uses them
 ROTATION = 7.292115e-5

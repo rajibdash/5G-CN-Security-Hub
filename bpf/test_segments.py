@@ -24,8 +24,8 @@ from security_hub.hub import (  # noqa: E402
     NfTrustController,
     NfTrustPolicy,
 )
-from security_hub.hub.jws import HmacKey  # noqa: E402
-from security_hub.hub.segment_filter import SegmentFilter  # noqa: E402
+from security_hub.hub.network_functions.jws import HmacKey  # noqa: E402
+from security_hub.hub.network_functions.segment_filter import SegmentFilter  # noqa: E402
 
 SOURCE = Path(__file__).with_name("sba_segments.bpf.c")
 PINS = Path("/sys/fs/bpf/security_hub_segments")

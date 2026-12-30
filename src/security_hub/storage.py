@@ -3,6 +3,14 @@
 """
 Author: Rajib Dash
 Description: State that survives a restart, in SQLite files on one host.
+
+Without these files, a restart would help an attacker: a blocked device would be unknown
+again, a used token could be used twice, and an isolated function would be back. Each class
+stores one such fact. A file that cannot be read or written raises OSError, and the callers
+then refuse access instead of guessing.
+
+Used by ``hub/access/quarantine.py``, ``hub/network_functions/sba.py``,
+``clearance/core_gateway.py``, and ``agents/revocations.py``.
 """
 
 from __future__ import annotations

@@ -3,6 +3,9 @@
 """
 Author: Rajib Dash
 Description: The 5G algorithms 128-NEA2 and 128-NIA2 for the packet model (clearance extra).
+
+These are the algorithms of a real 5G radio link, checked against published test vectors of
+3GPP. They show that the results do not depend on the stand-ins in ``adapters.py``.
 """
 
 from __future__ import annotations

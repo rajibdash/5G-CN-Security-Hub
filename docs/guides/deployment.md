@@ -2,7 +2,7 @@
 
 This guide covers installing, checking, and removing the Security Hub prototype from the delivery package.
 
-> **Deploy in a lab only.** The package contains command-line tools that work on synthetic data. It installs no background service and does not connect to a 5G Core. One demo starts a Hub service that only this computer can reach. Do not use it to admit, block, or quarantine real devices.
+> **Deploy in a lab only.** The [scope page](../scope.md) lists what is missing for a real deployment. The package contains command-line tools that work on synthetic data. It installs no background service and does not connect to a 5G Core. One demo starts a Hub service that only this computer can reach. Do not use it to admit, block, or quarantine real devices.
 
 ## What gets deployed
 
@@ -17,6 +17,7 @@ This guide covers installing, checking, and removing the Security Hub prototype 
 | Hub service demo (optional) | `examples/run_hub_service_demo.py` | Only during installation |
 | Satellite handover demo | `examples/run_ntn_demo.py` | No |
 | Zero trust between network functions demo | `examples/run_zero_trust_sba_demo.py` | No |
+| Proxy and token check in C++ (optional, [built by you](../../native/README.md)) | `sba-native` | Yes, it accepts connections; by default only from this computer |
 | Device clearance demo (optional) | `examples/run_clearance_demo.py` | Only during installation |
 
 ## Requirements
@@ -85,12 +86,12 @@ The simulation prints one JSON result. With the included scenario, expect:
 - **Keys:** `--demo-context` uses fixed, public keys. For other lab runs, pass lab-only keys with `--context-file` and restrict who can read that file.
 - **Data:** do not load subscriber data, credentials, or live network telemetry.
 - **Hub service:** the Hub must run for devices to keep their access. Without it, a cleared device's socket filter locks within about five seconds. Do not use this for emergency communication.
-- **Slice watchdog:** run a `SliceWatchdog` behind its own `HubServer` on a host that the Hub's administrators do not control, with a certificate for the role `watchdog`. Give the Hub `QuarantineController(slices=RemoteSlices(HubClient(..., server_role="watchdog", timeout_s=2)))`. It then withdraws every slice about 15 seconds after the Hub stops renewing it. The core adapter behind it must accept calls from several threads. `scripts/measure_outage.py` shows an example. Call its `close` when the server has stopped.
+- **Slice watchdog:** run a `SliceWatchdog` behind its own `HubServer` on a host that the Hub's administrators do not control, with a certificate for the role `watchdog`. Give the Hub `QuarantineController(slices=RemoteSlices(HubClient(..., server_role="watchdog", timeout_s=2)))`. It then withdraws every slice about 15 seconds after the Hub stops renewing it. The core adapter behind it must accept calls from several threads. `scripts/measure/measure_outage.py` shows an example. Call its `close` when the server has stopped.
 - **Second watchdog:** to survive the loss of one watchdog host, run two on different hosts and pass `slices=SeveralWatchdogs([RemoteSlices(...), RemoteSlices(...)])`. Give both the same core adapter. A watchdog that loses its connection to the Hub withdraws all slices, even if the other still hears the Hub.
 - **Changing devices:** call `HubService.enroll(allowed_slices, agent_devices)` to replace the lists while the Hub runs. Pass the complete lists each time. Cleared devices that the change affects return to quarantine.
 - **Server roles:** a `HubClient` accepts only a server whose certificate states the role `hub`. For a witness or a watchdog, pass `server_role="witness"` or `"watchdog"`.
 - **A frozen Hub:** a Hub that hangs keeps its lock, so the standby cannot take over. Let a supervisor kill a Hub that stops answering. Access ends in the meantime all the same.
-- **Standby:** let your start-up code take an `ActiveLock` before it opens the audit log and the device states. A second Hub on the same host then waits until the first one stops. Give clients its address with `HubClient(standby=...)`. After a takeover, monitors and the network have to report again, and devices have to show fresh evidence. `scripts/measure_hub.py` shows an example. The lock is released when the process ends, or by calling `release`.
+- **Standby:** let your start-up code take an `ActiveLock` before it opens the audit log and the device states. A second Hub on the same host then waits until the first one stops. Give clients its address with `HubClient(standby=...)`. After a takeover, monitors and the network have to report again, and devices have to show fresh evidence. `scripts/measure/measure_hub.py` shows an example. The lock is released when the process ends, or by calling `release`.
 - **Stolen device key:** start the Hub with a revocation list, even an empty one, because it cannot load one later otherwise. When a key is stolen, revoke the certificate, copy the new revocation list to the Hub, call `load_revocations`, and block the device as an operator (`/v1/block`). Renew the list before it expires, after 24 hours by default; an expired list makes the Hub refuse everyone. The separate clearance gateway does not read the list; call its `revoke_device`.
 - **Origin:** checksums detect damaged files but do not prove who made the package. Get the ZIP from a trusted source. `BUILD_INFO.json` records the version and source commit.
 

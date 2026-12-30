@@ -3,6 +3,18 @@
 """
 Author: Rajib Dash
 Description: Lab Hub service over mutual TLS. The only module that uses the network.
+
+This is the front door of the Hub and joins its folders. A request takes this way:
+
+1. ``HubServer`` accepts a TLS connection and checks the client's certificate.
+2. ``_Handler`` limits the size and reads the JSON. The name and the role come from the
+   certificate, never from the request.
+3. ``HubService.handle`` checks that this role may use this path, and calls one of the
+   actions. They decide with ``access``, ``device``, and ``satellite``.
+4. Every decision is in the audit log before the answer leaves.
+
+``HubClient`` is the other end, for devices, monitors, and operators. ``HubGateway``,
+``HubRevocations``, and ``HubEventSink`` wrap it for their users.
 """
 
 from __future__ import annotations
@@ -26,11 +38,11 @@ from security_hub.agents.revocations import MemoryRevocations, Revocations
 from security_hub.checks import is_name, is_number, require_name
 from security_hub.files import parse_json
 
-from .ntn import AccessPath, AccessPathMonitor, RepeatedReport
-from .on_device import PsDomainGateway
-from .policy import AccessContext, AccessDecision, AccessOutcome
-from .quarantine import DeviceState, QuarantineController
-from .witness import HUB_ROLE, Refused
+from .satellite.ntn import AccessPath, AccessPathMonitor, RepeatedReport
+from .device.on_device import PsDomainGateway
+from .access.policy import AccessContext, AccessDecision, AccessOutcome
+from .access.quarantine import DeviceState, QuarantineController
+from .audit.witness import HUB_ROLE, Refused
 
 MAXIMUM_BODY = 64 * 1024
 MAXIMUM_CONNECTIONS = 32

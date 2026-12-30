@@ -3,6 +3,14 @@
 """
 Author: Rajib Dash
 Description: Short-lived, narrowing, revocable agent grants for lab use.
+
+An AI agent acts by itself, so it must not hold a lasting password. It gets a grant instead:
+a sealed text that names the agent, one service, what it may do, on which targets, and until
+when. An agent can pass on a part of its grant to another agent, but never more than it has.
+
+The path of a grant: ``issue`` or ``delegate`` -> the agent carries it -> ``verify`` at the
+service -> ``GovernanceAgent.authorize``. ``revoke`` ends it early, with all grants derived
+from it.
 """
 
 from __future__ import annotations

@@ -3,6 +3,10 @@
 """
 Author: Rajib Dash
 Description: Shared data models for events, intents, plans, and decisions.
+
+These classes have no behavior. The agents exchange them, so that every agent speaks of the
+same things. Two rules are built into the defaults: an identity is not verified unless a
+credential was checked, and a plan can never be executed without a person.
 """
 
 from __future__ import annotations

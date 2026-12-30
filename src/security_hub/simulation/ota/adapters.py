@@ -1,6 +1,13 @@
 """
 Author: Rajib Dash
 Description: Socket-free packet-model protection and receive adapter.
+
+This is where an attack succeeds or fails. ``protect`` is the sender, ``transmit_and_receive``
+the receiver. With encryption alone, a flipped bit in the encrypted packet becomes the same
+flipped bit in the data. Only an integrity tag or an authentication tag notices that.
+
+The algorithms here are stand-ins that behave like the real ones for this question.
+``nr_aes.py`` replaces them with those of 5G.
 """
 
 from __future__ import annotations

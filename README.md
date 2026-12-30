@@ -69,8 +69,13 @@ Hub is intended for environments such as a __Mission Critical Communication Netw
 __Cryptographic identification of the device or its agent__ is one input to each access decision. It adds to, and does not replace,
 baseline subscriber authentication, authorization, and ongoing security monitoring.
 
-The work covers designing and validating the system architecture, coordinating interfaces between components, planning large-scale
-testing, and applying rigorous security controls to protect critical information assets.
+| In scope | Out of scope |
+| --- | --- |
+| Which devices, on-device AI agents, and network functions get access, and how access ends | Subscriber authentication, subscriber keys, and user traffic |
+| A design, a lab prototype, tests, simulations, and measurements on synthetic data | A 5G core, a radio, or a product for a live network |
+| Alignment with 3GPP and NIST as a design aim | Certification or a statement of compliance |
+
+The [scope page](docs/scope.md) defines the limits in detail, with the consequence of each limitation.
 
 ### Vision, Objectives, and Goals
 
@@ -104,18 +109,21 @@ operations connected when it matters most.
 
 ### AI and Cryptographic Risk
 
-Cybersecurity experts are increasingly examining how advanced AI models could speed up vulnerability discovery and weaken existing
-encryption systems.
+AI affects the security of a network in two separate ways. It can help attackers and defenders to find software errors faster, and
+AI agents are themselves new users that need limited rights. Neither one breaks encryption.
 
-For businesses, this makes two actions important: monitoring __cryptographic risks__ related to advanced AI models, and preparing
-as early as possible for the transition to post-quantum security standards.
+The known risk for today's public-key algorithms is a large quantum computer. Data that is recorded today can be decrypted later, so
+data that must stay secret for many years needs post-quantum algorithms first.
 
 ### RSA-2048 Risk
 
-__For example,__ recent news reports claim that an AI breakthrough poses an immediate practical threat to __RSA-2048__. Such claims
-need independent verification. RSA-2048 is used in many digital security systems, including some banking connections, website
-authentication, software updates, and encrypted communications, so a practical and verified method for breaking it would have
-significant implications for cybersecurity and digital infrastructure.
+This project does not rely on any claim that __RSA-2048__ has been broken. The established facts are enough to act:
+
+- Shor's algorithm breaks RSA and elliptic curves on a sufficiently large quantum computer.
+- NIST published the replacements in August 2024: ML-KEM (FIPS 203), ML-DSA (FIPS 204), and SLH-DSA (FIPS 205).
+- NIST's transition plan, [IR 8547 of October 2026](https://csrc.nist.gov/pubs/ir/8547/final), deprecates RSA and elliptic curves after 2030 and disallows them after 2035.
+
+The code here does not use RSA. It uses elliptic curves, which have the same weakness against a quantum computer.
 
 ### Cryptographic Agility
 
@@ -128,10 +136,9 @@ cryptography (PQC).
 
 ### PQC Migration
 
-Cryptographic agility and migration to PQC are both needed because frontier Super Intelligence (SI) models, developed by frontier AI
-labs in the US, are contributing to mathematical research that challenges the assumptions underlying today's cryptographic security.
-Some of this work is claimed to be a disruptive breakthrough. An agile system can move to PQC without a redesign if such claims prove
-correct.
+Migration takes years, because devices, certificates, and protocols have to change together. Agility makes it possible to do this step
+by step. In this repository, ML-DSA-65 signatures and an ML-KEM-768 key exchange can already be required next to the classical ones. The
+[algorithm inventory](docs/design/security-algorithms.md) shows what is still classical.
 
 ## Background
 
@@ -196,6 +203,7 @@ python -m unittest discover -s tests
 | See a device leave quarantine and its agents reach the PS domain | `python examples/run_hub_demo.py` |
 | See which ground and satellite handovers are accepted | `python examples/run_ntn_demo.py` |
 | See how network functions check each other, and how one is isolated | `python examples/run_zero_trust_sba_demo.py` |
+| Run the proxy and the token check in C++ | See [native](native/README.md) |
 | Train a telemetry baseline | `security-hub-train-baseline examples/normal_telemetry.jsonl baseline-model.json` |
 | Score new telemetry with it | `security-hub-score-telemetry baseline-model.json examples/mixed_telemetry.jsonl` |
 | Run the bit-flip simulation | `security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing` |
@@ -212,13 +220,14 @@ This is a research prototype, not a production security product. See the [AI age
 | May the device leave quarantine? | `hub` | Applies the access policy, tracks the device, and records each decision |
 | May an agent on the device reach the PS domain? | `hub` | Keeps agents locked until the device is cleared, then checks each agent's grant on the device and in the network |
 | What may an AI agent do? | `agents` | Checks identity, grants, and an allowlist; results are advice for a person |
+| May one network function use another? | `hub` | Checks the token, certificate, service, and slice of each request, and isolates a compromised function |
 | Is a device's connection safe after it moves between ground and satellite? | `hub` | Checks encryption, keys, links from orbit, the satellite, and the position |
 | Is network behavior unusual? | `ml` | Learns a baseline and scores telemetry or simulation reports |
 | What happens when bits are flipped in transit? | `simulation` | Compares four kinds of protection on synthetic packets |
 
 `run_hub_service_demo.py` runs the Hub as a lab service: a device and a monitor connect over mutual TLS, each with its own certificate. A second Hub on the same host can take over when the first one stops; several hosts are not supported yet (N1 in the [status tracker](docs/status.md#partially-done)).
 
-**Which languages?** The decisions are written in Python, where clarity matters more than speed. The on-device socket filter runs inside the Linux kernel, so it is written in [C as an eBPF program](bpf/ps_domain_filter.bpf.c). Nothing here needs C++.
+**Which languages?** The decisions are written in Python, where clarity matters more than speed. The on-device socket filter runs inside the Linux kernel, so it is written in [C as an eBPF program](bpf/ps_domain_filter.bpf.c). The proxy and the token check handle every request between network functions, so they also exist in [C++](native/README.md), about four times as fast as in Python on the same computer.
 
 ## Ground and Satellite Networks (TN-NTN)
 
@@ -291,7 +300,7 @@ When the network changes between the nonce and the evidence (a bad handover, a s
 
 ## Project Status
 
-The [status tracker](docs/status.md) lists every item with an ID, so progress can be followed over time:
+Not every function of the design is built, and nothing was tested in a 5G network. The [scope page](docs/scope.md) compares the design with the code and says who can use it. The [status tracker](docs/status.md) lists every item with an ID, so progress can be followed over time:
 
 | Section | What it lists |
 | --- | --- |
@@ -317,6 +326,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 | [Project poster](docs/poster.md) | One-page visual summary of the problem, architecture, flows, results, and status |
 | [Complete design document](docs/design/security-hub-design.md) | Main design: layered controls, network flows, zero-trust access, and vulnerability review |
 | [Full PDF edition](docs/security-hub-framework-design-for-5g-core-networks.pdf) | Consolidated, print-formatted documentation authored by Rajib Dash |
+| [Scope and limitations](docs/scope.md) | Which functions of the design are built, partly built, or missing, what the AI part is, and who can use this repository |
 | [Customer delivery guide](DELIVERY.md) | Package contents, installation, demonstrations, and limitations |
 | [Deployment guide](docs/guides/deployment.md) | Direct and container installation, checks, safe operation, and removal |
 | [AI agents and ML baseline](docs/guides/ai-agents.md) | How to use the package, what each agent does, and its safety boundaries |
@@ -334,6 +344,8 @@ The [documentation index](docs/README.md) helps you choose where to start.
 | [TN-NTN security](docs/design/ntn-security.md) | Checks for handovers between ground and satellite networks, simulation results, and open-source verification tasks |
 | [Defense in depth](docs/design/defense-in-depth.md) | Controls of each layer, what holds when one fails, devices with and without AI agents, and network changes during a clearance |
 | [Zero trust for the service-based architecture](docs/design/zero-trust-sba.md) | Trust between network functions: tokens, proxies, roaming, micro-segmentation, and isolating a compromised function |
+| [The C++ programs](native/README.md) | Files, build, settings, tests, and limits of the proxy and the token check in C++ |
+| [Threat and risk analysis](docs/design/threat-and-risk-analysis.md) | Every threat with its risk, prevention, detection, reaction, and proof, and the weaknesses of this code |
 | [Hub outage and overload](docs/design/hub-outage-security.md) | Threats while the Hub is down, how fast access ends, how fast it returns, and tests under high load |
 | [Agentic AI identity framework](docs/design/agentic-ai-identity-framework.md) | Design and implementation guide for agent identity and access management |
 | [AI infusion in the 6G Core](docs/design/6g-core-ai-infusion.md) | Detailed, diagrammed design based on the supplied 6G Core AI Infusion presentation |
@@ -381,6 +393,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── ota-bit-flip-simulation-design.md                   # Simulation contracts and examples
 │   │   ├── security-algorithms.md                              # Security algorithms for on-device agents and 5G SA
 │   │   ├── security-hub-design.md                              # Main design document and diagrams
+│   │   ├── threat-and-risk-analysis.md                         # Threats, risks, detection, and reaction
 │   │   └── zero-trust-sba.md                                   # Zero trust between network functions
 │   ├── guides/
 │   │   ├── ai-agents.md                                        # AI agent and ML implementation guide
@@ -393,6 +406,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── pypi.md                                                 # Project page shown on PyPI
 │   ├── reference-synthesis.md                                  # Summary of the reference material
 │   ├── results.md                                              # Measured simulation results
+│   ├── scope.md                                                # Scope, limitations, and who can use it
 │   ├── security-hub-framework-design-for-5g-core-networks.pdf  # PDF edition
 │   └── status.md                                               # Status tracker
 ├── examples/
@@ -405,23 +419,49 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── run_hub_service_demo.py                                 # Hub service over mutual TLS (clearance extra)
 │   ├── run_ntn_demo.py                                         # Ground and satellite handover demo
 │   └── run_zero_trust_sba_demo.py                              # Zero trust between network functions demo
+├── native/                                                     # The proxy and the token check in C++
+│   ├── bench/
+│   │   └── bench.cpp                                           # Load client for the benchmark
+│   ├── fuzz/
+│   │   └── fuzz.cpp                                            # Random input for everything that reads text
+│   ├── include/
+│   │   └── sba/
+│   │       ├── audit.hpp
+│   │       ├── checks.hpp
+│   │       ├── crypto.hpp
+│   │       ├── http2.hpp
+│   │       ├── services.hpp
+│   │       └── text.hpp
+│   ├── src/
+│   │   ├── audit.cpp                                           # Audit log, readable by the Python version
+│   │   ├── checks.cpp                                          # Decisions of the producer and the proxy
+│   │   ├── crypto.cpp                                          # Tokens, certificates, and revocation
+│   │   ├── http2.cpp                                           # HTTP/2 over mutual TLS
+│   │   ├── main.cpp                                            # Reads the settings and starts a program
+│   │   ├── services.cpp                                        # Paths and errors of 3GPP
+│   │   └── text.cpp                                            # Strict JSON, base64, and queries
+│   ├── CMakeLists.txt                                          # Build of the C++ programs
+│   └── README.md                                               # Files, build, settings, and limits
 ├── references/
 │   ├── industry/                                               # Vendor and industry publications (PDF)
 │   ├── research/                                               # Academic papers and surveys (PDF)
 │   ├── standards-and-guidance/                                 # Standards and government guidance (PDF)
 │   └── README.md                                               # Index of every reference PDF
 ├── scripts/
-│   ├── build_delivery.py                                       # Builds the customer delivery ZIP
-│   ├── build_pdf.py                                            # Builds the PDF edition
-│   ├── generate_telemetry.py                                   # Recreates the example telemetry
-│   ├── measure_crypto.py                                       # Measures the cost of the algorithms
-│   ├── measure_endurance.py                                    # Many path reports at once, a silent watchdog, and a long run
-│   ├── measure_hub.py                                          # Load, overload, cut-off time, and takeover of the lab Hub
-│   ├── measure_ntn.py                                          # Attacks the satellite position check
-│   ├── measure_outage.py                                       # What ends, and when, while the Hub is down
-│   ├── measure_sba.py                                          # Latency, attacks, and detection between network functions
-│   ├── release_notes.py                                        # Checks a version tag and prints its notes
-│   └── run_evidence.py                                         # Recreates docs/results.md
+│   ├── data/                                                   # Creates the example data and the results
+│   │   ├── generate_telemetry.py                               # Recreates the example telemetry
+│   │   └── run_evidence.py                                     # Recreates docs/results.md
+│   ├── measure/                                                # Measures speed, load, and attacks
+│   │   ├── measure_crypto.py                                   # Measures the cost of the algorithms
+│   │   ├── measure_endurance.py                                # Many path reports at once, a silent watchdog, and a long run
+│   │   ├── measure_hub.py                                      # Load, overload, cut-off time, and takeover of the lab Hub
+│   │   ├── measure_ntn.py                                      # Attacks the satellite position check
+│   │   ├── measure_outage.py                                   # What ends, and when, while the Hub is down
+│   │   └── measure_sba.py                                      # Latency, attacks, and detection between network functions
+│   └── release/                                                # Builds and describes a version
+│       ├── build_delivery.py                                   # Builds the customer delivery ZIP
+│       ├── build_pdf.py                                        # Builds the PDF edition
+│       └── release_notes.py                                    # Checks a version tag and prints its notes
 ├── simulations/
 │   ├── README.md                                               # How to run the simulations, and the tools not run
 │   ├── compare_orbit_sgp4.py                                   # Orbit calculation against SGP4
@@ -450,25 +490,35 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   ├── device_agent.py                                 # Edge clearance agent
 │       │   └── post_quantum.py                                 # ML-DSA-65 signatures
 │       ├── hub/                                                # Lab version of the Hub and its service
+│       │   ├── access/                                         # Quarantine, policy, and slices of a device
+│       │   │   ├── __init__.py
+│       │   │   ├── attestation.py                              # Signed attestation results
+│       │   │   ├── policy.py                                   # Access policy
+│       │   │   ├── quarantine.py                               # Quarantine flow
+│       │   │   └── slices.py                                   # Allowed slices, the slice watchdog, and a lab core
+│       │   ├── audit/                                          # The record of all decisions
+│       │   │   ├── __init__.py
+│       │   │   ├── audit_log.py                                # Tamper-evident audit log
+│       │   │   └── witness.py                                  # Keeps audit hashes on another host
+│       │   ├── device/                                         # AI agents on a device
+│       │   │   ├── __init__.py
+│       │   │   ├── on_device.py                                # On-device agents and the PS domain
+│       │   │   └── socket_filter.py                            # Controls the eBPF filter
+│       │   ├── network_functions/                              # Zero trust between network functions
+│       │   │   ├── __init__.py
+│       │   │   ├── http2.py                                    # HTTP/2 with mutual TLS (sba extra)
+│       │   │   ├── jws.py                                      # Signed web tokens
+│       │   │   ├── nf_certificates.py                          # Certificates of network functions (sba extra)
+│       │   │   ├── sba.py                                      # Tokens, proxies, and isolation of network functions
+│       │   │   ├── sba_proxy.py                                # Proxy that watches signaling between functions
+│       │   │   ├── sba_service.py                              # NRF, producer, and proxy over HTTP/2 (sba extra)
+│       │   │   └── segment_filter.py                           # Controls the XDP filter between functions
+│       │   ├── satellite/                                      # Ground and satellite paths
+│       │   │   ├── __init__.py
+│       │   │   ├── ntn.py                                      # Checks of ground and satellite paths
+│       │   │   └── orbit.py                                    # Satellite orbits and position checks
 │       │   ├── __init__.py
-│       │   ├── attestation.py                                  # Signed attestation results
-│       │   ├── audit.py                                        # Tamper-evident audit log
-│       │   ├── http2.py                                        # HTTP/2 with mutual TLS (sba extra)
-│       │   ├── jws.py                                          # Signed web tokens
-│       │   ├── nf_certificates.py                              # Certificates of network functions (sba extra)
-│       │   ├── ntn.py                                          # Checks of ground and satellite paths
-│       │   ├── on_device.py                                    # On-device agents and the PS domain
-│       │   ├── orbit.py                                        # Satellite orbits and position checks
-│       │   ├── policy.py                                       # Access policy
-│       │   ├── quarantine.py                                   # Quarantine flow
-│       │   ├── sba.py                                          # Tokens, proxies, and isolation of network functions
-│       │   ├── sba_proxy.py                                    # Proxy that watches signaling between functions
-│       │   ├── sba_service.py                                  # NRF, producer, and proxy over HTTP/2 (sba extra)
-│       │   ├── segment_filter.py                               # Controls the XDP filter between functions
-│       │   ├── service.py                                      # Hub service and client over mutual TLS
-│       │   ├── slices.py                                       # Allowed slices, the slice watchdog, and a lab core
-│       │   ├── socket_filter.py                                # Controls the eBPF filter
-│       │   └── witness.py                                      # Keeps audit hashes on another host
+│       │   └── service.py                                      # Hub service and client over mutual TLS
 │       ├── ml/                                                 # Detectors, training, and the packaged model
 │       │   ├── pretrained/
 │       │   │   └── ota-simulation-anomaly-v2.json              # Validated OTA simulation model
@@ -501,27 +551,48 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       ├── models.py                                           # Shared data models
 │       └── storage.py                                          # State that survives a restart
 ├── tests/
-│   ├── __init__.py
-│   ├── test_agents.py                                          # Agents
-│   ├── test_checks.py                                          # Shared checks
-│   ├── test_clearance.py                                       # Device clearance (clearance extra)
-│   ├── test_commands.py                                        # Command-line input and errors
-│   ├── test_docs.py                                            # Documentation links and indexes
-│   ├── test_grants.py                                          # Agent grants
-│   ├── test_hub.py                                             # Policy, quarantine, audit, and PS access
-│   ├── test_jws.py                                             # Signed web tokens
-│   ├── test_ml.py                                              # Telemetry detector
-│   ├── test_nr_aes.py                                          # Real 5G algorithms (clearance extra)
-│   ├── test_ntn.py                                             # Ground and satellite handovers
-│   ├── test_ota_cli.py                                         # OTA CLI, end to end
-│   ├── test_ota_ml.py                                          # OTA model and agent
-│   ├── test_ota_packets.py                                     # Packets and bit operations
-│   ├── test_ota_simulation.py                                  # OTA runner and reports
-│   ├── test_readme.py                                          # README contents and structure
-│   ├── test_repository.py                                      # Repository verification agents
-│   ├── test_sba.py                                             # Zero trust between network functions
-│   ├── test_sba_service.py                                     # Network functions over HTTP/2 (sba extra)
-│   └── test_service.py                                         # Hub service (clearance extra)
+│   ├── agents/
+│   │   ├── __init__.py
+│   │   ├── test_agents.py                                      # Agents
+│   │   └── test_grants.py                                      # Agent grants
+│   ├── clearance/
+│   │   ├── __init__.py
+│   │   └── test_clearance.py                                   # Device clearance (clearance extra)
+│   ├── hub/
+│   │   ├── __init__.py
+│   │   ├── lab.py                                              # The Hub that these tests share
+│   │   ├── test_audit.py                                       # Audit log and its witness
+│   │   ├── test_ntn.py                                         # Ground and satellite handovers
+│   │   ├── test_ps_domain.py                                   # On-device agents and the PS domain
+│   │   ├── test_quarantine.py                                  # Policy, quarantine, and restarts
+│   │   ├── test_service.py                                     # Hub service (clearance extra)
+│   │   └── test_slices.py                                      # Slices and their watchdogs
+│   ├── ml/
+│   │   ├── __init__.py
+│   │   ├── test_ml.py                                          # Telemetry detector
+│   │   └── test_ota_ml.py                                      # OTA model and agent
+│   ├── network_functions/
+│   │   ├── __init__.py
+│   │   ├── test_jws.py                                         # Signed web tokens
+│   │   ├── test_sba.py                                         # Zero trust between network functions
+│   │   ├── test_sba_native.py                                  # The C++ programs against the same tests
+│   │   └── test_sba_service.py                                 # Network functions over HTTP/2 (sba extra)
+│   ├── repository/
+│   │   ├── __init__.py
+│   │   ├── test_docs.py                                        # Documentation links and indexes
+│   │   ├── test_readme.py                                      # README contents and structure
+│   │   └── test_repository.py                                  # Repository verification agents
+│   ├── shared/
+│   │   ├── __init__.py
+│   │   ├── test_checks.py                                      # Shared checks
+│   │   └── test_commands.py                                    # Command-line input and errors
+│   ├── simulation/
+│   │   ├── __init__.py
+│   │   ├── test_nr_aes.py                                      # Real 5G algorithms (clearance extra)
+│   │   ├── test_ota_cli.py                                     # OTA CLI, end to end
+│   │   ├── test_ota_packets.py                                 # Packets and bit operations
+│   │   └── test_ota_simulation.py                              # OTA runner and reports
+│   └── __init__.py
 ├── .gitignore
 ├── CHANGELOG.md                                                # Changes and moved files
 ├── DELIVERY.md                                                 # Customer delivery guide

@@ -10,11 +10,12 @@ See `docs/guides/ai-agents.md` for the integration and safety boundaries.
 ## Contents
 
 - `packages/`: Python wheel and source distribution.
-- `bpf/`: socket filter for on-device agents, with its Linux test.
+- `bpf/`: socket filter for on-device agents and XDP filter between network functions, with their Linux tests.
+- `native/`: source of the proxy and the token check in C++. The package holds no compiled program; `native/README.md` explains the build. The tests and the benchmark are in the source distribution and the repository.
 - `deploy/`: installer and container recipe; see `docs/guides/deployment.md`.
 - `examples/`: synthetic input and the Hub, satellite handover, zero-trust, and device clearance demos.
 - `simulations/`: the SGP4, ProVerif, and ns-3 checks of the satellite rules. The ns-3 program is licensed under GPL-2.0-only.
-- `docs/` and `README.md`: design and usage documentation. Start with `docs/README.md`.
+- `docs/` and `README.md`: design and usage documentation. Start with `docs/README.md`; `docs/scope.md` lists what is built and what is missing.
 - `CHANGELOG.md`: changes in each version, including moved files.
 - `BUILD_INFO.json`: package version and source commit.
 - `SECURITY.md`: how to report a vulnerability.
@@ -49,8 +50,9 @@ security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacin
 The simulation writes local artifacts under `artifacts/ota`. The model
 inside the wheel and the fixed demo keys are for the synthetic packet model only. The wheel
 has no mandatory third-party runtime dependencies. The separate experimental
-device agent and gateway modules require the optional `clearance` extra and
-network access to install its dependencies; they are not production security
+device agent and gateway modules require the optional `clearance` extra, and
+the services between network functions the optional `sba` extra. Both need
+network access to install their dependencies; they are not production security
 controls.
 
 On systems with `sha256sum`, verify the package files from the extracted root
@@ -63,7 +65,7 @@ From a repository checkout, install the `build` package and run:
 
 ```sh
 python -m pip install build
-python scripts/build_delivery.py
+python scripts/release/build_delivery.py
 ```
 
 The result is `dist/security-hub-delivery.zip`. CI builds and tests the ZIP

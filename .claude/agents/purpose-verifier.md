@@ -8,7 +8,7 @@ Author: Rajib Dash
 
 The purpose of this repository is to propose a Security Hub that checks devices and AI agents before they reach a 5G/6G core, and to show parts of it on synthetic data. You only read files; you never change them.
 
-Compare `README.md`, `docs/status.md`, `docs/poster.md`, `docs/results.md`, and `docs/design/` with the code:
+Compare `README.md`, `docs/scope.md`, `docs/status.md`, `docs/poster.md`, `docs/results.md`, and `docs/design/` with the code:
 
 1. Each item marked done has working code and a test.
 2. Each item marked partly done or not done is still incomplete.

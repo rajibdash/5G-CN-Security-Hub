@@ -7,29 +7,47 @@
 - Upgrade the Hub and its devices together. The answer to `/v1/state` has a new field, and a device with this version does not open its socket filter without it.
 - Each agent now needs an allowed connection before the socket filter opens for it. A cleared device alone is not enough.
 - A program that has its own socket filter class needs `withdraw_all`, and its `set_cleared` gets the age of the answer as a second argument. One that has its own gateway class needs `cleared_agents`.
+- Imports from `security_hub.hub` stay the same. Imports of a module inside it change, because the modules are now in folders:
+
+| Before | Now |
+| --- | --- |
+| `security_hub.hub.attestation`, `policy`, `quarantine`, `slices` | `security_hub.hub.access.` and the same name |
+| `security_hub.hub.on_device`, `socket_filter` | `security_hub.hub.device.` and the same name |
+| `security_hub.hub.ntn`, `orbit` | `security_hub.hub.satellite.` and the same name |
+| `security_hub.hub.audit` | `security_hub.hub.audit.audit_log` |
+| `security_hub.hub.witness` | `security_hub.hub.audit.witness` |
+
+`security_hub.hub.service` did not move.
 
 ### Changed
 
 - A grant that is revoked or ends also closes the open connections of its agent, at the device's next question to the Hub. Other agents on the device go on.
 - After a new clearance, every agent has to connect again.
 - Slice withdrawals are sent while the device states are unlocked, so a slow watchdog no longer holds up other devices with each one. After a missing answer, new clearances are refused at once until the watchdog answers again.
+- The scripts are in folders by purpose: `scripts/data`, `scripts/measure`, and `scripts/release`. The tests follow the folders of the code.
+- Every source file starts with what it is for and how it fits into the design.
 - The filter's lease counts from when the device asked, not from when the answer came.
 
 ### Added
 
 - `SeveralWatchdogs`: slice watchdogs on different hosts, so that one of them may fail together with the Hub.
 - `HubService.enroll` replaces the lists of slices and agent devices while the Hub runs. Only the devices that the change affects return to quarantine.
-- `scripts/measure_endurance.py` measures many path reports at once, a silent watchdog, and a long run.
-- A design for [zero trust between network functions](docs/design/zero-trust-sba.md), with a lab model in `security_hub.hub.sba`, a demo, and tests. It covers tokens, proxies, roaming, micro-segmentation, and isolating a compromised function.
-- A lab proxy that watches signaling (`security_hub.hub.sba_proxy`), and an XDP filter that separates network functions (`bpf/sba_segments.bpf.c`).
-- An NRF, a producer, and a proxy that run over HTTP/2 and mutual TLS (`security_hub.hub.sba_service`), with the paths, tokens, certificates, and errors of 3GPP as far as the lab uses them. They need the new optional extra `sba`.
+- `scripts/measure/measure_endurance.py` measures many path reports at once, a silent watchdog, and a long run.
+- A design for [zero trust between network functions](docs/design/zero-trust-sba.md), with a lab model in `security_hub.hub.network_functions.sba`, a demo, and tests. It covers tokens, proxies, roaming, micro-segmentation, and isolating a compromised function.
+- A lab proxy that watches signaling (`security_hub.hub.network_functions.sba_proxy`), and an XDP filter that separates network functions (`bpf/sba_segments.bpf.c`).
+- An NRF, a producer, and a proxy that run over HTTP/2 and mutual TLS (`security_hub.hub.network_functions.sba_service`), with the paths, tokens, certificates, and errors of 3GPP as far as the lab uses them. They need the new optional extra `sba`.
+- The proxy and the token check [in C++](native/README.md), with the same tests as the Python version, a fuzz test, and a comparison in the benchmark.
+- A [scope page](docs/scope.md): what is in scope and what is not, the limitations and their consequences, what the design recommends, what is built or missing, what the AI part is, and who can use the project.
+- A [threat and risk analysis](docs/design/threat-and-risk-analysis.md). CI also checks the packages for known vulnerabilities.
 - Isolations of network functions can be stored, so that they survive a restart of the NRF.
-- `scripts/measure_sba.py` measures what the checks between network functions cost and stop. It needs the `sba` extra.
+- `scripts/measure/measure_sba.py` measures what the checks between network functions cost and stop. It needs the `sba` extra.
 - The poster is also available as a [JPEG](docs/poster.jpg).
 
 ### Fixed
 
 - A bootstrap agent that restarts removes the agents that an earlier one left in the filter. Before, they kept their access.
+- The `sba` extra requires `h2` 4.4.1 and `hpack` 4.2.0. Older versions have known vulnerabilities, one of which lets a crafted header take very long to read.
+- A certificate with a critical extension that the check does not know is refused, as RFC 5280 requires.
 - A failed change of the filter is tried again, also when its result is not known.
 - A watchdog that refuses the Hub's certificate role counts as a refusal, not as a missing answer.
 
@@ -64,7 +82,7 @@
 - A [defense-in-depth document](docs/design/defense-in-depth.md) for each layer, with what happens when the network changes during a clearance.
 - `QuarantineController.return_for_clearance`.
 - `SliceWatchdog.close` stops its threads.
-- `SliceWatchdog` and `RemoteSlices`: a watchdog on another host withdraws every slice about 15 seconds after the Hub stops renewing it. A [design document](docs/design/hub-outage-security.md) describes the threats while the Hub is down, and `scripts/measure_outage.py` measures them.
+- `SliceWatchdog` and `RemoteSlices`: a watchdog on another host withdraws every slice about 15 seconds after the Hub stops renewing it. A [design document](docs/design/hub-outage-security.md) describes the threats while the Hub is down, and `scripts/measure/measure_outage.py` measures them.
 - A test and a measurement under overload: with twice as many clients as the Hub accepts, no check is skipped.
 - [Simulations](simulations/README.md) of the satellite rules with SGP4, ProVerif, and ns-3, with their results in the TN-NTN design and further satellite challenges.
 - `AuditLog.records` yields the verified records.
@@ -76,12 +94,12 @@
 - `tls_context(post_quantum=True)` requires a key exchange that combines X25519 with ML-KEM-768. It needs Python 3.15 and OpenSSL 3.5.
 - `AuditWitness` keeps the newest hash of the audit log on another host.
 - `QuarantineController(slices=...)` allows and revokes the production slice. `LabCore` models the 3GPP rules for tests.
-- `scripts/measure_crypto.py` measures the size and time of the algorithms.
-- Security for handovers between ground and satellite networks (TN-NTN): a [design document](docs/design/ntn-security.md), `AccessPathMonitor`, the Hub route `/v1/path`, a demo, and `scripts/measure_ntn.py`.
+- `scripts/measure/measure_crypto.py` measures the size and time of the algorithms.
+- Security for handovers between ground and satellite networks (TN-NTN): a [design document](docs/design/ntn-security.md), `AccessPathMonitor`, the Hub route `/v1/path`, a demo, and `scripts/measure/measure_ntn.py`.
 - Certificate revocation: `LabCertificateAuthority.revoke` and `tls_context(revoked=...)`. Operators can block a device with `/v1/block`.
 - Post-quantum certificates with ML-DSA-65, where the installed `cryptography` version supports them.
 - A second Hub on the same host takes over when the first one stops (`ActiveLock`, `HubClient(standby=...)`).
-- `scripts/measure_hub.py` measures load, the time to cut off a device, and the takeover.
+- `scripts/measure/measure_hub.py` measures load, the time to cut off a device, and the takeover.
 - The simulation report assessment names runs whose packets had no integrity protection.
 
 ### Security

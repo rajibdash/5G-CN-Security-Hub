@@ -1,6 +1,9 @@
 """
 Author: Rajib Dash
 Description: Local report persistence and sanitized event export.
+
+A complete report stays on this computer. What leaves it, through ``HubEventSink``, contains
+totals only: no keys, no packets, and no flipped positions.
 """
 
 from __future__ import annotations

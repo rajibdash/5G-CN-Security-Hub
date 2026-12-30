@@ -17,13 +17,18 @@ src/security_hub/
   agents/       governance, grants, intent planning, placement, local inference, analysis,
                 translation, simulation report assessment, repository verification
   clearance/    device agent, behavioral baseline, and core gateway (clearance extra)
-  hub/          access policy, quarantine, on-device agent access, audit log, and
-                checks of ground and satellite paths
+  hub/          the Hub service, and one folder for each task:
+    access/             attestation, policy, quarantine, and slices
+    device/             on-device agents and the socket filter
+    satellite/          checks of ground and satellite paths
+    network_functions/  zero trust between network functions (sba extra for the services)
+    audit/              audit log and its witness
   ml/           fixed telemetry features, robust baseline detectors, training and
                 scoring CLIs, and the pretrained simulation model
   simulation/   isolated OTA packet-model simulation and its CLI
 tests/          unit and safety-boundary tests
-examples/       synthetic inputs, the Hub demo, and the device clearance demo
+examples/       synthetic inputs and five demos
+native/         the proxy and the token check in C++
 ```
 
 ## Train and use a baseline
@@ -38,7 +43,7 @@ security-hub-train-baseline examples/normal_telemetry.jsonl baseline-model.json
 security-hub-score-telemetry baseline-model.json examples/mixed_telemetry.jsonl
 ```
 
-The second command prints one result per event. `mixed_telemetry.jsonl` holds four normal events and four simulated attacks that were not used for training. `scripts/generate_telemetry.py` recreates both files.
+The second command prints one result per event. `mixed_telemetry.jsonl` holds four normal events and four simulated attacks that were not used for training. `scripts/data/generate_telemetry.py` recreates both files.
 
 Training needs at least 20 events. Each line holds one event with all six finite, non-negative metrics:
 
@@ -105,7 +110,7 @@ Six read-only agents inspect the repository, print a JSON report, and exit with 
 | Agent | What it checks |
 | --- | --- |
 | `secret-scan` | Private keys and access tokens in tracked files |
-| `code-safety` | Code that runs input as code, uses a shell, or reaches a network outside the Hub service |
+| `code-safety` | Code that runs input as code, uses a shell, or reaches a network outside the Hub service and the HTTP/2 module |
 | `purpose` | Agent output stays advisory, unverified devices are denied, and each protection mode behaves as documented |
 | `model-integrity` | The packaged model loads and gives the right result on new simulator runs |
 | `supply-chain` | Workflow permissions, pinned actions, container user, and runtime dependencies |
@@ -114,6 +119,8 @@ Six read-only agents inspect the repository, print a JSON report, and exit with 
 These agents follow fixed rules, so the same input always gives the same result. For reviews that need judgment, `.claude/agents/` defines three AI reviewers for Claude Code: `security-reviewer`, `purpose-verifier`, and `model-reviewer`. They can only read files. A person starts them and decides what to do with their findings; CI does not run them.
 
 ## Are these AI agents?
+
+Mostly not in the sense of a language model. The [scope page](../scope.md#the-ai-part) lists what each part may do.
 
 - **Statistical models:** `RobustBaselineDetector`, `OtaSimulationDetector`, and `BehavioralBaseline` learn from data.
 - **Fixed rules:** authorization, grants, placement, quarantine, and the verification agents. These decisions must be predictable, so they do not use a model.
@@ -137,6 +144,8 @@ This map covers the current components. The [status tracker](../status.md) lists
 | `AccessPolicy`, `QuarantineController` | Decide whether a device is allowed, held, or refused, and track its state. |
 | `AttestationPolicy` | Verify that a signed attestation result is for this device, request, and software. |
 | `HubService` | Run these decisions as a lab service over mutual TLS. |
+| `LabNrf`, `LabProducer`, `LabScp` | Give a network function a token, check each request, and forward requests while counting them. |
+| `NfTrustController` | Decide when a network function is isolated, within the operator's limits. |
 | `AgentRegistry` | Find agents by the capabilities that their grant proves. |
 | `TrustMonitor` | Turn telemetry measured by the network into trust and risk scores. |
 | `AuditLog` | Record decisions so that later changes can be detected. |

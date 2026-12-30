@@ -28,7 +28,7 @@ from security_hub.hub import (  # noqa: E402
     QuarantineController,
     agent_subject,
 )
-from security_hub.hub.socket_filter import SocketFilter  # noqa: E402
+from security_hub.hub.device.socket_filter import SocketFilter  # noqa: E402
 
 SOURCE = Path(__file__).with_name("ps_domain_filter.bpf.c")
 PINS = Path("/sys/fs/bpf/security_hub_test")

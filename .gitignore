@@ -12,9 +12,15 @@ __pycache__/
 /artifacts/
 /baseline-model.json
 
-# C and C++ build output, for the planned eBPF filter
+# Compiled eBPF filters
 *.o
 *.so
+
+# C++ build output
+/native/build/
+
+# Settings of an editor on one computer
+/.vscode/
 
 # Local Claude Code settings
 .claude/settings.local.json

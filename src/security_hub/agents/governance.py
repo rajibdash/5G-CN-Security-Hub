@@ -3,6 +3,9 @@
 """
 Author: Rajib Dash
 Description: Deterministic, deny-by-default authorization agent.
+
+The other agents ask here before they do anything. The answer depends only on fixed rules,
+never on a model, because the output of a model can be influenced by its input.
 """
 
 from security_hub.models import AuthorizationDecision, DecisionOutcome, Principal

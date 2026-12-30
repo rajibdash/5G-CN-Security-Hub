@@ -3,6 +3,10 @@
 """
 Author: Rajib Dash
 Description: Advisory analysis of OTA packet-model simulation reports.
+
+Two independent judgements are combined. The trained model compares the rates of a run with
+those of protected runs. A fixed rule asks whether any check ever rejected an altered packet.
+The rule finds unprotected runs in which the attack failed by chance, which the model misses.
 """
 
 from __future__ import annotations

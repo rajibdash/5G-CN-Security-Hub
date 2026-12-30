@@ -23,8 +23,8 @@ from security_hub.hub import (
     SbaError,
     verify_audit_log,
 )
-from security_hub.hub.jws import HmacKey
-from security_hub.hub.sba import known_keys, sign_proof
+from security_hub.hub.network_functions.jws import HmacKey
+from security_hub.hub.network_functions.sba import known_keys, sign_proof
 
 HOME, SERVICE, SLICE = "001-01", "nudm-sdm", "1"
 NRF, AMF_1, AMF_2, UDM, SCP = (

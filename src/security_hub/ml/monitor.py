@@ -3,6 +3,10 @@
 """
 Author: Rajib Dash
 Description: Network-side trust and risk scores, measured from telemetry.
+
+It connects the detector with the Hub: ``detector.py`` finds how unusual a device is, and this
+module turns that into the trust and risk scores that ``hub/service.py`` accepts from a
+monitor. A device cannot send its own scores.
 """
 
 from __future__ import annotations

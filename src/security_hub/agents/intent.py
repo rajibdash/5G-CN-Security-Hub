@@ -3,6 +3,9 @@
 """
 Author: Rajib Dash
 Description: Intent coordination agent producing non-executable plans.
+
+An operator says what should be achieved, and this agent proposes how. The result is a text
+for a person to review. Nothing in this repository executes it.
 """
 
 from security_hub.agents.governance import GovernanceAgent

@@ -3,6 +3,10 @@
 """
 Author: Rajib Dash
 Description: Shared JSON loading and error reporting for the command-line tools.
+
+The configuration, the models, and all messages between hosts are JSON, and this is the one
+place that reads it strictly. ``command`` wraps the ``main`` function of each command-line
+tool, so that an operator sees one clear line instead of a traceback.
 """
 
 from __future__ import annotations

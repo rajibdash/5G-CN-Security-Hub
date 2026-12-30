@@ -2,7 +2,7 @@
 
 A device can reach the 5G core through a cell on the ground, a **terrestrial network (TN)**, or through a satellite, a **non-terrestrial network (NTN)**. This document describes what changes for security when a device moves between the two, what the Security Hub checks, and how to verify it with open-source 5G software.
 
-**What exists:** a [path monitor](../../src/security_hub/hub/ntn.py), its [orbit and position calculations](../../src/security_hub/hub/orbit.py), a [demo](../../examples/run_ntn_demo.py), tests, and [simulations](#11-simulation-results) with SGP4, ProVerif, and ns-3. All input is simulated. Nothing here has been connected to a satellite, a radio, or a 5G core.
+**What exists:** a [path monitor](../../src/security_hub/hub/satellite/ntn.py), its [orbit and position calculations](../../src/security_hub/hub/satellite/orbit.py), a [demo](../../examples/run_ntn_demo.py), tests, and [simulations](#11-simulation-results) with SGP4, ProVerif, and ns-3. All input is simulated. Nothing here has been connected to a satellite, a radio, or a 5G core.
 
 ## 1. Short answer
 
@@ -129,7 +129,7 @@ The check was attacked with 2,000 random satellite passes for each case:
 | A relay adds 30 microseconds | 40.2% | Does not match: 59.9% |
 | A relay adds 100 microseconds | 0% | Does not match |
 
-To repeat it, run `python scripts/measure_ntn.py`. It takes about ten seconds.
+To repeat it, run `python scripts/measure/measure_ntn.py`. It takes about ten seconds.
 
 **What this means:**
 
@@ -175,7 +175,7 @@ The Hub itself may also be reached over the satellite. The longest one-way delay
 | MEO | 198 ms | 1.2 s | 2.2 s |
 | GEO | 272 ms | 1.7 s | 2.7 s |
 
-The device asked the Hub every second. Each row shows the longest of five to ten attempts, with a stand-in for the kernel filter, so slightly longer times are possible. If the Hub cannot be reached at all, the [socket filter](../../bpf/ps_domain_filter.bpf.c) in the device's kernel locks by itself when its lease ends, after five seconds by default. The lease must therefore stay longer than one request plus the interval. To repeat the measurement, run `python scripts/measure_hub.py`.
+The device asked the Hub every second. Each row shows the longest of five to ten attempts, with a stand-in for the kernel filter, so slightly longer times are possible. If the Hub cannot be reached at all, the [socket filter](../../bpf/ps_domain_filter.bpf.c) in the device's kernel locks by itself when its lease ends, after five seconds by default. The lease must therefore stay longer than one request plus the interval. To repeat the measurement, run `python scripts/measure/measure_hub.py`.
 
 ## 8. What 3GPP says
 
@@ -267,7 +267,7 @@ ProVerif checks whether an attacker can learn a secret in a protocol model. The 
 | Xn handover, followed by a new key from the core | No | Accepted after the new key |
 | No new key | Yes | Refused |
 
-A [test](../../tests/test_ntn.py) runs the same five cases through the Hub and compares its decisions with the results that ProVerif 2.05 gave for this model. It also fails if the list of queries in the model changes. The test does not run ProVerif itself. The model is simple. Peltonen, Sasse, and Basin modelled the four 5G handover protocols in much more detail with Tamarin ([WiSec 2021, summary](https://ssg.aalto.fi/wp-content/uploads/2021/06/demo_day_2021_aleksi_peltonen.pdf)). [5G Handover: When Forward Security Breaks](https://www.scitepress.org/Papers/2023/121284/121284.pdf) describes how forward security of the handover keys is lost. Running those models is left open.
+A [test](../../tests/hub/test_ntn.py) runs the same five cases through the Hub and compares its decisions with the results that ProVerif 2.05 gave for this model. It also fails if the list of queries in the model changes. The test does not run ProVerif itself. The model is simple. Peltonen, Sasse, and Basin modelled the four 5G handover protocols in much more detail with Tamarin ([WiSec 2021, summary](https://ssg.aalto.fi/wp-content/uploads/2021/06/demo_day_2021_aleksi_peltonen.pdf)). [5G Handover: When Forward Security Breaks](https://www.scitepress.org/Papers/2023/121284/121284.pdf) describes how forward security of the handover keys is lost. Running those models is left open.
 
 ### Jamming, simulated with ns-3
 

@@ -3,6 +3,9 @@
 """
 Author: Rajib Dash
 Description: NF-local anomaly inference agent.
+
+The first of two steps: this agent looks at one network function only. Its findings go to
+``network_analysis.py``, which compares several functions.
 """
 
 from security_hub.ml.detector import RobustBaselineDetector

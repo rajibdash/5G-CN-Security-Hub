@@ -8,6 +8,8 @@ This document proposes a Network Security Hub that assesses and clears devices b
 
 ## Security technology recommendations
 
+These are recommendations for an operator's network, not a list of what this repository contains. The [scope page](../scope.md) compares them with the code.
+
 | Layer | Recommended technologies |
 | --- | --- |
 | Device and identity | PKI, certificate lifecycle management, HSM/TPM/secure element, secure boot, remote attestation, EDR/MTD where supported |
@@ -74,7 +76,7 @@ The architecture should be implemented with layered security technologies rather
 
 ## Current Best Thinking
 
-The goal is an end-to-end security architecture for public safety, mission-critical communications, and telecom infrastructure. The scope covers 4G/LTE, 5G, RAN, EPC/5GC, IMS, OSS/BSS, and Non-Terrestrial Networks (NTN).
+The goal is an end-to-end security architecture for public safety, mission-critical communications, and telecom infrastructure. The scope of this design, which is wider than the [scope of the code](../scope.md#scope), covers 4G/LTE, 5G, RAN, EPC/5GC, IMS, OSS/BSS, and Non-Terrestrial Networks (NTN).
 
 - **Path to 6G:** the same security infrastructure should scale and extend to __6G security__, because 6G targets AI-based network operation across cluster deployments.
 - **Larger attack surface:** AI-based access and operation add attack surfaces across existing network services and applications. Security policies must therefore adapt to changes in network state and AI-agent behaviour. This also applies to hybrid models that use vendor- or operator-specific information for authorization.

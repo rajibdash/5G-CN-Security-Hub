@@ -7,6 +7,10 @@ or 'AI Domain Ingress Gateway'. It validates the cryptographic
 signature, isolates devices with invalid signatures, prevents replay
 attacks via nonces, checks token freshness, limits each device to its
 allowed slices, and enforces minimum AI trust scores.
+
+The other side is ``device_agent.py``, which creates the requests. The checks run from cheap
+to costly, and the first failure ends the request. The score that a device reports about
+itself is never enough: the network's own score counts too, and the lower one decides.
 """
 
 from datetime import datetime, timezone

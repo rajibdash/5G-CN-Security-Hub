@@ -1,6 +1,9 @@
 """
 Author: Rajib Dash
 Description: Command-line entry point for the OTA packet-model simulation.
+
+The command ``security-hub-run-ota``: read a scenario, run it with ``runner.py``, save the
+report, and let the agent in ``agents/ota_simulation.py`` comment on it.
 """
 
 from __future__ import annotations

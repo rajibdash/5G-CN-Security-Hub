@@ -3,6 +3,9 @@
 """
 Author: Rajib Dash
 Description: Score telemetry JSONL with a trained baseline; advisory output only.
+
+The command ``security-hub-score-telemetry``. It reads events, prints a score for each, and
+changes nothing. It needs a model from ``train.py``.
 """
 
 from __future__ import annotations

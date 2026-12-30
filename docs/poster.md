@@ -157,7 +157,7 @@ flowchart TB
 Compute and sensing resources can also support the AI domain. Source A shows them connected through the PS domain.
 
 - **Authority:** the AI domain asks for network services. The network functions still carry them out.
-- **Hub role:** the clearance prototype models admission to this domain. The link from the Hub to the AI gateway is this project's proposal, not part of the 3GPP studies.
+- **Hub role:** the clearance prototype checks a device for a slice of this domain, without a connection to an AI gateway. The [scope page](scope.md#the-ps-domain-and-the-ai-domain) lists what its security still lacks. The link from the Hub to the AI gateway is this project's proposal, not part of the 3GPP studies.
 
 The [6G Core design](design/6g-core-ai-infusion.md#22-separate-logical-ai-subsystem-sv-183) compares this domain with AI built into network functions.
 
@@ -314,6 +314,8 @@ These priorities come from the published 5G vulnerability survey reviewed in the
 | Checks for handovers between ground and satellite networks ([TN-NTN](design/ntn-security.md)) | Lab version runs on simulated orbits |
 | Simulations with SGP4, ProVerif, and ns-3 ([simulations](../simulations/README.md)) | Run; the key and orbit rules held, and jamming cannot be prevented |
 | Security while the Hub is down or overloaded ([outage](design/hub-outage-security.md)) | Lab version measured on one computer |
+| Zero trust between network functions ([design](design/zero-trust-sba.md)) | Lab version runs over HTTP/2, in Python and partly in C++; not tested with a real core |
+| Correlation of events, administrator access, user-plane checks, and 4G | Not built; see the [scope page](scope.md) |
 | Real slice change and hardware attestation | Design only |
 | Managed agent credentials | Design only |
 | 6G AI domain and other 6G extensions | Design only, based on studies that are still changing |

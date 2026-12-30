@@ -44,10 +44,11 @@ Three independent tools support these rules. SGP4 confirms the orbit calculation
 
 When the Hub itself is down, access still ends: the device's filter locks within 5 seconds, and a watchdog outside the Hub withdraws the slice within about 16 seconds. Under twice the load that the Hub accepts, no check was skipped. All of this was measured on one computer with a lab model of the core.
 
-The zero-trust demonstration covers network functions. Each request needs a short-lived token that works for one function, service, and slice, and a stolen token is refused. The Hub can have a compromised function isolated, but it never cuts off the last function of its type without an operator. Unusual signaling asks for a review, but quiet misuse goes unnoticed. The network functions are lab models.
+The zero-trust demonstration covers network functions. Each request needs a short-lived token that works for one function, service, and slice, and a stolen token is refused. The Hub can have a compromised function isolated, but it never cuts off the last function of its type without an operator. Unusual signaling asks for a review, but quiet misuse goes unnoticed. The network functions are lab models. The proxy and the token check also exist in C++; on the same computer, they answered about four times as fast and stopped the same attacks.
 
 ## Limits of this work
 
+- Many functions of the design have no code, for example the correlation of events, administrator access, and protection of the user plane. The [scope page](scope.md) lists them.
 - The design has not been deployed or tested in an operator network, and the Hub integrations are proposals rather than standardized 3GPP interfaces.
 - The prototype uses synthetic data. Its models are not calibrated for real traffic and must not drive production decisions.
 - The simulation covers packets only. It does not model radio waveforms, a real NR protocol stack, or an attacker's ability to intercept a transmission.

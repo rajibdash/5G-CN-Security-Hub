@@ -3,6 +3,10 @@
 """
 Author: Rajib Dash
 Description: Revoked grant ids, kept in memory or in a file that several processes share.
+
+A grant is valid by itself until it ends, so a service has to ask whether it was revoked.
+``MemoryRevocations`` is enough for one process, ``SharedRevocations`` for several on one
+host. ``HubRevocations`` in ``hub/service.py`` does the same over the network.
 """
 
 from __future__ import annotations
