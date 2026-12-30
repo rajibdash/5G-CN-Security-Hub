@@ -20,6 +20,10 @@
 - `SeveralWatchdogs`: slice watchdogs on different hosts, so that one of them may fail together with the Hub.
 - `HubService.enroll` replaces the lists of slices and agent devices while the Hub runs. Only the devices that the change affects return to quarantine.
 - `scripts/measure_endurance.py` measures many path reports at once, a silent watchdog, and a long run.
+- A design for [zero trust between network functions](docs/design/zero-trust-sba.md), with a lab model in `security_hub.hub.sba`, a demo, and tests. It covers tokens, proxies, roaming, micro-segmentation, and isolating a compromised function.
+- A lab proxy that watches signaling (`security_hub.hub.sba_proxy`), and an XDP filter that separates network functions (`bpf/sba_segments.bpf.c`).
+- `scripts/measure_sba.py` measures what the checks between network functions cost and stop. It needs the `h2` package.
+- The poster is also available as a [JPEG](docs/poster.jpg).
 
 ### Fixed
 

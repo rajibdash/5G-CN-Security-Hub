@@ -1,6 +1,6 @@
 # Defense in Depth for the Security Hub
 
-This document covers each layer between an on-device AI agent and a packet data network: the controls in that layer, what they stop, and what still holds when that layer fails. It also covers what happens when the network changes while a device is being cleared.
+This document covers each layer between an on-device AI agent and a packet data network: the controls in that layer, what they stop, and what still holds when that layer fails. It also covers what happens when the network changes while a device is being cleared. Trust between network functions is covered in [Zero trust for the service-based architecture](zero-trust-sba.md).
 
 "Lab" means the control exists in this repository and is tested, but only against stand-ins, not a real network. "Not here" means the control belongs to another system, and this repository only checks a report about it or names it as a gap.
 

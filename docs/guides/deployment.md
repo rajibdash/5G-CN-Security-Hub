@@ -16,6 +16,7 @@ This guide covers installing, checking, and removing the Security Hub prototype 
 | Hub demo: quarantine and on-device agents | `examples/run_hub_demo.py` | No |
 | Hub service demo (optional) | `examples/run_hub_service_demo.py` | Only during installation |
 | Satellite handover demo | `examples/run_ntn_demo.py` | No |
+| Zero trust between network functions demo | `examples/run_zero_trust_sba_demo.py` | No |
 | Device clearance demo (optional) | `examples/run_clearance_demo.py` | Only during installation |
 
 ## Requirements

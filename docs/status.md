@@ -2,7 +2,7 @@
 
 This page tracks what the repository has built, what is missing, and what is blocked on a design decision. It compares the design documents with the code.
 
-**Last checked:** 29 December 2026
+**Last checked:** 30 December 2026
 
 **In the code:** every open item has a `TODO:` comment with its ID in the source file and the test file where the work belongs. To list them, run `git grep "TODO:"`. A test checks that the comments and this page match.
 
@@ -50,6 +50,7 @@ This page tracks what the repository has built, what is missing, and what is blo
 | D25 | Defense in depth for each layer, and what happens when the network changes during a clearance, with a test for six kinds of change | [Defense in depth](design/defense-in-depth.md), [test_ntn.py](../tests/test_ntn.py) |
 | D26 | A revoked or ended grant closes the open connections of its agent at the device's next question to the Hub, without touching other agents. The operator's lists of slices and agent devices can change while the Hub runs; only the devices that the change affects return to quarantine. This was limitation L18. | [on_device.py](../src/security_hub/hub/on_device.py), [service.py](../src/security_hub/hub/service.py) |
 | D27 | Slice withdrawals are sent while the device states are unlocked, so a slow watchdog no longer holds up other devices with each one. A new clearance can still wait once for the client's timeout when the watchdog falls silent. This was question I11. | [quarantine.py](../src/security_hub/hub/quarantine.py), [measure_endurance.py](../scripts/measure_endurance.py) |
+| D28 | Design for zero trust between network functions, checked against TS 33.501 and the 3GPP studies TR 33.894 and TR 33.794. It covers direct requests, proxies, roaming, micro-segmentation, API security, eBPF, a compromised function, and measured costs. | [Zero trust for the service-based architecture](design/zero-trust-sba.md) |
 | P4 | Commands to train a telemetry baseline and score new telemetry | [train.py](../src/security_hub/ml/train.py), [score.py](../src/security_hub/ml/score.py) |
 | P5 | Records for completed, failed, and cancelled simulation runs, each with a code hash | [runner.py](../src/security_hub/simulation/ota/runner.py) |
 | P7 | Results from five independent runs of 5,000 packets per scenario | [Simulation results](results.md) |
@@ -74,6 +75,7 @@ The lab versions below use default limits that this project chose. The open ques
 | N8 | Agent revocation and discovery | Revoking a grant also stops everything delegated from it: on one host [through a file](../src/security_hub/agents/revocations.py), on others through the Hub. A [registry](../src/security_hub/agents/registry.py) finds agents by the capabilities their grant proves. | One session across several agent protocols (Q7) |
 | N13 | Post-quantum migration | Clearance requests, grants, and attestation results can carry an [ML-DSA-65 signature](../src/security_hub/clearance/post_quantum.py) next to the classical one. Both are then required. TLS can [require a hybrid key exchange](../src/security_hub/hub/service.py) with ML-KEM-768 on Python 3.15. Certificates for TLS can use ML-DSA-65 where the installed `cryptography` version supports it; CI tests this. The [inventory](design/security-algorithms.md#3-algorithms-used-in-this-repository) exists. | A choice of what moves first, and of the certificate format (Q10) |
 | N14 | Path reports for TN-NTN handovers | The Hub judges [path reports](../src/security_hub/hub/ntn.py) and withdraws access after a bad one. All reports are simulated. | Reports from the AMF, SMF, and LMF of a real network (Q1, Q12) |
+| N16 | Zero trust between network functions | A [lab model](../src/security_hub/hub/sba.py) of the NRF, a producer, and the SEPP checks each request for function, service, slice, network, and time. A proxy needs the consumer's own proof. The Hub can have a function isolated, automatically only for the types that the operator lists and never the last one of a type. A [proxy](../src/security_hub/hub/sba_proxy.py) reports unusual signaling. An [XDP filter](../bpf/sba_segments.bpf.c), tested in a Linux kernel, drops packets between functions that may not communicate. [Latency, attacks, and detection](design/zero-trust-sba.md#9-measured-latency-and-security) are measured over HTTP/2 and mutual TLS. | Real network functions and signed web tokens (Q1), the filter in a real cluster, training on real signaling (Q11), stored isolations, and the operator's choice of types (Q13) |
 
 ## Not done
 
@@ -105,6 +107,7 @@ These questions cannot be settled inside this repository. Until someone answers 
 | Q10 | What has to move to post-quantum algorithms first? | ML-DSA-65 is optional for requests, grants, and attestation, and ML-KEM-768 for the TLS key exchange. Certificates are classical by default, and the audit log uses HMAC-SHA-256. | How long each kind of data must stay secret, the target algorithms, and the same inventory for the operator's systems | Operator and vendors |
 | Q11 | Which data can train the models? | Generated telemetry and simulator runs. | Authorized, representative telemetry with labeled anomalies | Operator |
 | Q12 | Which network functions report how a device is connected? | One trusted report holds everything: access type, protection, origin of the key, satellite, and position. No 5G interface delivers this together. | The source of each field, above all the origin of the key and the protection of the feeder link; which position method is trusted for geostationary satellites | Operator, core and satellite vendors |
+| Q13 | Which network functions may the Hub isolate by itself? | None by default. For the types on the operator's list, two bad reports in a row are enough, unless it is the last available function of its type. | NF types, trust limits, the number of spare functions, and who reviews at any hour | Network operator |
 
 ## Needs investigation
 
@@ -139,6 +142,9 @@ These questions need a measurement, a test, or a closer reading of a specificati
 - **L16. The position check has gaps.** Positions up to about 10 km away and short relays pass, about 16% of honest reports are refused with a beam of 100 km radius and about 47% with 500 km, and a single geostationary satellite cannot be checked at all.
 - **L17. The slice watchdog is a lab design.** It sits where TS 23.502 allows an AAA proxy, but no real core knows such a lease. If every watchdog fails together with the Hub, slices stay open. With several watchdogs, one that loses only the Hub ends all access. Each restart of the watchdog gives every known device one more lease.
 - **L19. The filter tells agents apart, not networks.** When one grant of an agent ends, all its connections end, also those to other networks, and it has to connect again.
+- **L20. The model of the network functions is only a model.** Only the benchmark sends its requests over a network connection, and only on one computer. Isolations are kept in memory, so a restarted lab NRF forgets them.
+- **L21. Isolation is not always immediate.** 3GPP tokens cannot be revoked. A producer that misses the notice accepts an existing token until it expires, at most 120 seconds in the lab. A partner network gets no notice.
+- **L22. The proxy misses quiet misuse.** In the simulation, theft at a normal rate was never noticed, and one forbidden attempt in 10 seconds almost never. A wrong setting that causes refusals isolated a healthy function in every run, if the operator allowed automatic isolation for its type.
 
 ## Suggested order
 

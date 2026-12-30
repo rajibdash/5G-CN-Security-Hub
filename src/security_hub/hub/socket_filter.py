@@ -16,7 +16,27 @@ from pathlib import Path
 from security_hub.checks import is_number
 
 
-class SocketFilter:
+class PinnedMaps:
+    """The maps of a loaded eBPF program. A failed command raises OSError."""
+
+    def __init__(self, maps: str | Path, bpftool: str) -> None:
+        self._maps = Path(maps)
+        self._bpftool = bpftool
+
+    def _run(self, action: str, name: str, *arguments: str) -> bytes:
+        """Run bpftool on one map and return its JSON output."""
+        command = [
+            self._bpftool, "-j", "map", action, "pinned", str(self._maps / name), *arguments
+        ]
+        try:
+            return subprocess.run(
+                command, check=True, capture_output=True, timeout=10
+            ).stdout
+        except (OSError, subprocess.SubprocessError) as error:
+            raise OSError(f"cannot use the filter: {error}") from error
+
+
+class SocketFilter(PinnedMaps):
     """Write the two maps of a loaded filter. A failed command raises OSError.
 
     The network opens for ``lease_s`` seconds at a time. If the bootstrap agent stops
@@ -28,8 +48,7 @@ class SocketFilter:
     ) -> None:
         if not is_number(lease_s) or not 0 < lease_s <= 60:
             raise ValueError("lease_s must be above 0 and at most 60")
-        self._maps = Path(maps)
-        self._bpftool = bpftool
+        super().__init__(maps, bpftool)
         self._lease_ns = int(lease_s * 1e9)
 
     def set_cleared(self, cleared: bool, age_s: float = 0.0) -> None:
@@ -70,18 +89,6 @@ class SocketFilter:
     def _change(self, name: str, key: bytes, value: bytes) -> None:
         """Write one map entry."""
         self._run("update", name, "key", "hex", *_hex(key), "value", "hex", *_hex(value))
-
-    def _run(self, action: str, name: str, *arguments: str) -> bytes:
-        """Run bpftool on one map and return its JSON output."""
-        command = [
-            self._bpftool, "-j", "map", action, "pinned", str(self._maps / name), *arguments
-        ]
-        try:
-            return subprocess.run(
-                command, check=True, capture_output=True, timeout=10
-            ).stdout
-        except (OSError, subprocess.SubprocessError) as error:
-            raise OSError(f"cannot change the socket filter: {error}") from error
 
 
 def _hex(value: bytes) -> list[str]:
