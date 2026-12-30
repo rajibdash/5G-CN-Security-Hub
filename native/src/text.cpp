@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <chrono>
 #include <set>
 #include <vector>
 
@@ -64,12 +65,36 @@ std::string percent_decode(std::string_view text) {
       result.push_back(text[i]);
     }
   }
+  try {
+    Json(result).dump();  // Fails if the bytes are not UTF-8
+  } catch (const Json::exception&) {
+    throw BadInput("not a valid query");
+  }
   return result;
 }
 
 }  // namespace
 
 std::string decode_base64url(std::string_view text) { return decode(text, true); }
+
+std::string encode_base64url(std::string_view value) {
+  constexpr std::string_view letters =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  std::string result;
+  result.reserve((value.size() * 4 + 2) / 3);
+  unsigned buffer = 0;
+  int bits = 0;
+  for (const char c : value) {
+    buffer = (buffer << 8 | static_cast<unsigned char>(c)) & 0xffff;
+    bits += 8;
+    while (bits >= 6) {
+      bits -= 6;
+      result.push_back(letters[buffer >> bits & 63]);
+    }
+  }
+  if (bits) result.push_back(letters[buffer << (6 - bits) & 63]);
+  return result;
+}
 
 std::string decode_base64(std::string_view text) {
   if (text.empty() || text.size() % 4) throw BadInput("not valid base64");
@@ -99,11 +124,12 @@ Json parse_json(std::string_view text) {
 
 Fields parse_query(std::string_view text) {
   Fields result;
+  if (text.empty()) return result;
   while (true) {
     const auto end = text.find('&');
     const auto pair = text.substr(0, end);
     const auto equals = pair.find('=');
-    if (equals == std::string_view::npos || equals + 1 == pair.size())
+    if (equals == std::string_view::npos || equals == 0 || equals + 1 == pair.size())
       throw BadInput("not a valid query");
     if (!result.emplace(percent_decode(pair.substr(0, equals)),
                         percent_decode(pair.substr(equals + 1))).second)
@@ -133,12 +159,17 @@ std::string read_slice(std::string_view text) {
       value.size() != 1U + value.count("sd"))
     throw BadInput("expected one slice");
   std::string result = value["sst"].dump();
-  if (!value.contains("sd")) return result;
+  if (!value.contains("sd")) {
+    slice_claim(result);  // Refuses numbers and texts that are no slice
+    return result;
+  }
   if (!value["sd"].is_string()) throw BadInput("expected one slice");
   std::string part = value["sd"].get<std::string>();
   std::transform(part.begin(), part.end(), part.begin(),
                  [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
-  return result + "-" + part;
+  result += "-" + part;
+  slice_claim(result);
+  return result;
 }
 
 Json slice_claim(const std::string& slice) {
@@ -159,6 +190,70 @@ Json slice_claim(const std::string& slice) {
     throw BadInput("a slice must look like 1 or 1-0000a1");
   result["sd"] = part;
   return result;
+}
+
+bool is_digits(std::string_view text) {
+  return !text.empty() && std::all_of(text.begin(), text.end(),
+                                      [](char c) { return c >= '0' && c <= '9'; });
+}
+
+std::string read_plmn(const Json& value) {
+  if (!value.is_object() || value.size() != 2 || !value.contains("mcc") ||
+      !value.contains("mnc") || !value["mcc"].is_string() || !value["mnc"].is_string())
+    throw BadInput("expected a network");
+  const auto country = value["mcc"].get<std::string>(), network = value["mnc"].get<std::string>();
+  if (country.size() != 3 || network.size() < 2 || network.size() > 3 || !is_digits(country) ||
+      !is_digits(network))
+    throw BadInput("expected a network");
+  return country + "-" + network;
+}
+
+Json plmn_claim(const std::string& plmn) {
+  return {{"mcc", plmn.substr(0, 3)}, {"mnc", plmn.substr(4)}};
+}
+
+double read_time(std::string_view text) {
+  const auto fail = [] { return BadInput("expected a date and time"); };
+  // Read exactly this many digits, and then one certain character if there is one
+  const auto number = [&](std::size_t digits, char end) {
+    if (text.size() < digits + (end ? 1 : 0) || !is_digits(text.substr(0, digits)) ||
+        (end && text[digits] != end))
+      throw fail();
+    int value = 0;
+    std::from_chars(text.data(), text.data() + digits, value);
+    text.remove_prefix(digits + (end ? 1 : 0));
+    return value;
+  };
+  const int year = number(4, '-'), month = number(2, '-'), day = number(2, 'T');
+  const int hour = number(2, ':'), minute = number(2, ':'), second = number(2, '\0');
+  const std::chrono::year_month_day date{std::chrono::year(year),
+                                         std::chrono::month(static_cast<unsigned>(month)),
+                                         std::chrono::day(static_cast<unsigned>(day))};
+  if (year < 1 || !date.ok() || hour > 23 || minute > 59 || second > 59) throw fail();
+  double fraction = 0;
+  if (text.starts_with('.')) {
+    text.remove_prefix(1);
+    const auto end = text.find_first_not_of("0123456789");
+    const std::size_t digits = std::min(end, text.size());
+    if (digits > 9) throw fail();  // number() refuses none at all
+    double unit = 1;
+    for (std::size_t i = 0; i < digits; ++i) unit *= 10;
+    fraction = number(digits, '\0') / unit;
+  }
+  long long offset = 0;
+  if (text == "Z") {
+    text = {};
+  } else {
+    if (!text.starts_with('+') && !text.starts_with('-')) throw fail();
+    const int sign = text.front() == '+' ? 1 : -1;
+    text.remove_prefix(1);
+    const int hours = number(2, ':'), minutes = number(2, '\0');
+    if (!text.empty() || hours > 23 || minutes > 59) throw fail();
+    offset = sign * (hours * 3'600 + minutes * 60);
+  }
+  const long long days = std::chrono::sys_days(date).time_since_epoch().count();
+  const long long whole = days * 86'400 + hour * 3'600 + minute * 60 + second - offset;
+  return static_cast<double>(whole) + fraction;
 }
 
 }  // namespace sba

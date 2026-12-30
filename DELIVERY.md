@@ -11,9 +11,9 @@ See `docs/guides/ai-agents.md` for the integration and safety boundaries.
 
 - `packages/`: Python wheel and source distribution.
 - `bpf/`: socket filter for on-device agents and XDP filter between network functions, with their Linux tests.
-- `native/`: source of the proxy and the token check in C++. The package holds no compiled program; `native/README.md` explains the build. The tests and the benchmark are in the source distribution and the repository.
+- `native/`: source of the NRF, the UDM, and the proxy in C++. The package holds no compiled program; `native/README.md` explains the build. The tests and the benchmark are in the source distribution and the repository.
 - `deploy/`: installer and container recipe; see `docs/guides/deployment.md`.
-- `examples/`: synthetic input and the Hub, satellite handover, zero-trust, and device clearance demos.
+- `examples/`: synthetic input and the Hub, agents, AI domain, satellite handover, zero-trust, and device clearance demos.
 - `simulations/`: the SGP4, ProVerif, and ns-3 checks of the satellite rules. The ns-3 program is licensed under GPL-2.0-only.
 - `docs/` and `README.md`: design and usage documentation. Start with `docs/README.md`; `docs/scope.md` lists what is built and what is missing.
 - `CHANGELOG.md`: changes in each version, including moved files.

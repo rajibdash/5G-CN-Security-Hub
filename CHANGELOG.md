@@ -32,15 +32,23 @@
 - Slice withdrawals are sent while the device states are unlocked, so a slow watchdog no longer holds up other devices with each one. After a missing answer, new clearances are refused at once until the watchdog answers again.
 - `NetworkAnalysisAgent` compares only findings that lie within 5 minutes. Before, it ignored the time.
 - The packet simulation and its model training need half the time. The results are the same, but the code hash in the reports is new.
-- The poster shows how network functions trust each other and how a person decides about an incident.
+- The poster shows how network functions trust each other, how a person decides about an incident, and what stops an AI agent that turns against the network.
 - The example telemetry covers two weeks with quiet nights and weekends.
 - The scripts are in folders by purpose: `scripts/data`, `scripts/measure`, and `scripts/release`. The tests follow the folders of the code.
+- `PsDomainGateway` takes `agent_stopped`, so that an agent that the guardrails stopped also loses its open connections.
+- The main design has one 5G-EIR, as 3GPP has, and shows that the UDM, and not the AMF or SMF, uses the UDR.
 - Every source file starts with what it is for and how it fits into the design.
 - The filter's lease counts from when the device asked, not from when the answer came.
 
 ### Added
 
 - Agents that work together from a question to a decision: `TelemetryStore`, `InvestigationAgent`, `IncidentAgent`, and the `IncidentDesk`, with `examples/run_agents_demo.py`. Only an operator can block or isolate.
+- A [security design](docs/design/ps-and-ai-domain-security.md) for all functions of the 5G SA core, the PS domain, and the AI domain, with 31 attacks by AI agents on devices and at edge sites.
+- `AiDomainGate`: checks what AI agents ask of the network through the AI domain, with `examples/run_ai_domain_demo.py`.
+- The NRF and the UDM in C++.
+- `SubscriberRegister`: the UDM checks which AMF serves a subscriber, and limits how many an SMF may ask about. A valid token alone does not open every subscriber.
+- A producer or proxy that registers again after a restart hears of every isolation again.
+- [Who is responsible](docs/guides/ai-agents.md#who-is-responsible-for-what) for each step of a security procedure.
 - `Guardrails` for agents: an emergency stop, a budget, an automatic stop after refusals, and checks of input and output.
 - `SlowAttemptDetector` notices rare refused requests by adding them up over many windows.
 - `train_validated`: training with a daily profile, the influence of the load, an alarm limit from separate data, and a test on new data. It refuses data that contains many unusual events, and a large change against the previous model.
@@ -51,7 +59,7 @@
 - A design for [zero trust between network functions](docs/design/zero-trust-sba.md), with a lab model in `security_hub.hub.network_functions.sba`, a demo, and tests. It covers tokens, proxies, roaming, micro-segmentation, and isolating a compromised function.
 - A lab proxy that watches signaling (`security_hub.hub.network_functions.sba_proxy`), and an XDP filter that separates network functions (`bpf/sba_segments.bpf.c`).
 - An NRF, a producer, and a proxy that run over HTTP/2 and mutual TLS (`security_hub.hub.network_functions.sba_service`), with the paths, tokens, certificates, and errors of 3GPP as far as the lab uses them. They need the new optional extra `sba`.
-- The proxy and the token check [in C++](native/README.md), with the same tests as the Python version, a fuzz test, and a comparison in the benchmark.
+- The proxy [in C++](native/README.md), with the same tests as the Python version, a fuzz test, and a comparison in the benchmark.
 - A [scope page](docs/scope.md): what is in scope and what is not, the limitations and their consequences, what the design recommends, what is built or missing, what the AI part is, and who can use the project.
 - A [threat and risk analysis](docs/design/threat-and-risk-analysis.md). CI also checks the packages for known vulnerabilities.
 - Isolations of network functions can be stored, so that they survive a restart of the NRF.

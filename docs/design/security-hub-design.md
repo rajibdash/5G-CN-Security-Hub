@@ -110,7 +110,7 @@ These are logical reference architectures, not deployment inventories or exhaust
 - **Arrows:** interaction paths, not a message sequence. User traffic is bidirectional.
 - **Short node labels:** function acronyms and roles; full names appear below each view.
 
-The 5G architecture is split into two complementary views to keep the access/session path separate from supporting services. Neither view places the Security Hub in the user-data path.
+The 5G architecture is split into two complementary views to keep the access/session path separate from supporting services. Neither view places the Security Hub in the user-data path. How AI agents could attack this core through the proposed 6G AI domain is covered in [its own document](ps-and-ai-domain-security.md).
 
 ### 5G SA Core network
 
@@ -203,10 +203,13 @@ The SA diagrams above are **intentionally simplified** for readability. They sho
 The following 5GC network elements are not shown in the first two diagrams because they were omitted for visual clarity or because they are supporting functions that can be added in expanded views:
 
 - **SMSF** — Short Message Service Function, support for SMS-based services
-- **5G-EIR-BE** — 5G Equipment Identity Register back-end
-- **5G-EIR-FE** — 5G Equipment Identity Register front-end
+- **5G-EIR** — 5G Equipment Identity Register, which tells whether a device is stolen or blocked
+- **NSSAAF** — Network Slice-specific and SNPN Authentication and Authorization Function. **The Hub acts through it:** the Hub is the AAA server behind the NSSAAF, and decides whether a device may use a slice.
+- **NSACF** — Network Slice Admission Control Function, which limits how many devices and sessions a slice has
+- **NWDAF** — Network Data Analytics Function, the core's own analytics
+- **SCP and SEPP** — proxies inside a network and between networks, see [zero trust](zero-trust-sba.md)
 
-These functions are valid parts of the 5G core ecosystem and may be relevant in deployments, but they were kept out of the main access/session diagrams to avoid overcrowding.
+TS 23.501 names more functions. [Security of the SA core, the PS domain, and the AI domain](ps-and-ai-domain-security.md#2-each-function-of-the-5g-sa-core) goes through all of them, with the threat, the protection that 3GPP offers, and what this repository covers.
 
 #### Diagram 3. Expanded 5G core supporting-services view including omitted functions
 
@@ -223,13 +226,21 @@ flowchart TB
     NSSF["NSSF<br/>Slice<br/>selection"]
     PCF["PCF<br/>Policy"]
     CHF["CHF<br/>Charging"]
-    EIRBE["5G-EIR-BE<br/>Backend"]
-    EIRFE["5G-EIR-FE<br/>Frontend"]
+    EIR["5G-EIR<br/>Equipment<br/>identity"]
+    NSSAAF["NSSAAF<br/>Slice<br/>authentication"]
+    NSACF["NSACF<br/>Slice limits"]
+    NWDAF["NWDAF<br/>Analytics"]
     AF5["AF<br/>Application"]
+    Hub["Security Hub<br/>as AAA server"]
 
-    EIRBE <-->|"equipment<br/>identity query"| EIRFE
-    EIRFE <-->|"policy /<br/>screening"| AMF
-    SMSF <-->|"SMS policy /<br/>procedures"| AMF
+    EIR <-->|"N17"| AMF
+    SMSF <-->|"N20"| AMF
+    NSSAAF <-->|"N58"| AMF
+    NSSAAF <-->|"N59"| UDM
+    Hub <-.->|"proposed"| NSSAAF
+    NSACF <-->|"N80"| AMF
+    NSACF <-->|"N81"| SMF
+    NWDAF <-->|"N23"| PCF
     NRF <-->|"Nnrf"| AMF
     NSSF <-->|"N22"| AMF
     AMF <-->|"N12"| AUSF
@@ -243,13 +254,13 @@ flowchart TB
     NEF <-->|"N37"| UDR
 ```
 
-*Expanded supporting-services view: this adds SMSF and 5G-EIR front-end/back-end functions without changing the main access/session view.*
+*Expanded supporting-services view: this adds the SMSF, 5G-EIR, NSSAAF, NSACF, and NWDAF without changing the main access/session view. The dotted link is this project's proposal.*
 
 ##### Why these functions were not in the first diagram
 
 - **SMSF** is an auxiliary service-support function rather than a primary access/session controller.
-- **5G-EIR-BE / 5G-EIR-FE** are specialized equipment-identity functions and would have made the main SA diagram too dense.
-- The README keeps the first SA diagram focused on the most common access/session path and uses the supporting-services diagram for identity, discovery, policy, and exposure functions.
+- The **5G-EIR, NSSAAF, NSACF, and NWDAF** serve special purposes and would have made the main SA diagram too dense.
+- This page keeps the first SA diagram focused on the most common access/session path and uses the supporting-services diagram for identity, discovery, policy, and exposure functions.
 
 #### 5G SA flow details
 
@@ -323,8 +334,12 @@ flowchart LR
 | PCF | Diagram 1, Diagram 2, Diagram 3, text | Policy control. |
 | CHF | Diagram 2, Diagram 3, text | Charging. |
 | AF | Diagram 2, Diagram 3, text | Application function. |
-| 5G-EIR-BE | Diagram 3, text | Equipment identity register back-end. |
-| 5G-EIR-FE | Diagram 3, text | Equipment identity register front-end. |
+| 5G-EIR | Diagram 3, text | Equipment identity register. |
+| NSSAAF | Diagram 3, text | Slice authentication. The Hub acts through it. |
+| NSACF | Diagram 3, text | Limits of each slice. |
+| NWDAF | Diagram 3, text | Analytics of the core. |
+| SCP, SEPP | Text, [zero trust](zero-trust-sba.md) | Proxies inside and between networks. |
+| All others | [Table of all functions](ps-and-ai-domain-security.md#2-each-function-of-the-5g-sa-core) | With threat and state. |
 
 ### 4G/LTE EPC Core network
 
@@ -415,7 +430,7 @@ MME/eNodeB establish the radio and S1 bearer resources, and S11 bearer updates c
 
 PCRF supplies policy and charging-control rules over **Gx / Diameter** to the PCEF in PGW. When authorized QoS needs a dedicated bearer, PGW initiates bearer creation along this control path:
 
-**PGW → S5/S8 → SGW → S10/S11 → MME → S1-MME → eNodeB**, with NAS bearer signaling to UE.
+**PGW → S5/S8 → SGW → S11 → MME → S1-MME → eNodeB**, with NAS bearer signaling to UE.
 
 ##### IMS voice and multimedia
 
@@ -706,6 +721,7 @@ flowchart TB
     SMF["SMF"]
     UPF["UPF"]
     DN["Data network"]
+    UDM["UDM"]
     UDR["UDR"]
 
     UE <-->|"Uu / radio"| RAN
@@ -713,8 +729,9 @@ flowchart TB
     RAN <-->|"N2 / NGAP"| AMF
     RAN <-->|"N3 / GTP-U"| UPF
     AMF <-->|"N11"| SMF
-    AMF <-->|"SBI / data"| UDR
-    SMF <-->|"SBI / data"| UDR
+    AMF <-->|"N8"| UDM
+    SMF <-->|"N10"| UDM
+    UDM <-->|"N35"| UDR
     SMF <-->|"N4 / PFCP"| UPF
     UPF <-->|"N6"| DN
 ```

@@ -1,5 +1,5 @@
 # Author: Rajib Dash
-# Description: Build the proxy and the token check in C++, and their fuzz test.
+# Description: Build the proxy, the UDM, and the NRF in C++, and their fuzz test.
 cmake_minimum_required(VERSION 3.22)
 project(sba_native CXX)
 
@@ -19,7 +19,7 @@ find_library(NGHTTP2_LIBRARY nghttp2 REQUIRED)
 find_path(JSON_INCLUDE nlohmann/json.hpp REQUIRED)
 
 add_library(sba STATIC src/text.cpp src/crypto.cpp src/checks.cpp src/audit.cpp src/http2.cpp
-  src/services.cpp)
+  src/subscribers.cpp src/nrf.cpp src/services.cpp src/udm_service.cpp src/nrf_service.cpp)
 target_include_directories(sba PUBLIC include)
 target_include_directories(sba SYSTEM PUBLIC ${NGHTTP2_INCLUDE} ${JSON_INCLUDE})
 target_link_libraries(sba PUBLIC OpenSSL::SSL OpenSSL::Crypto ${NGHTTP2_LIBRARY})

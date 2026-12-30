@@ -2,11 +2,12 @@
 
 """
 Author: Rajib Dash
-Description: Zero trust between network functions: tokens, a proxy, and an isolation.
+Description: Zero trust between network functions: tokens, a proxy, subscribers, and isolation.
 """
 
 import secrets
 import tempfile
+import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -21,10 +22,12 @@ from security_hub.hub import (
     NfTrustController,
     NfTrustPolicy,
     SbaError,
+    SubscriberRegister,
     verify_audit_log,
 )
 from security_hub.hub.network_functions.jws import HmacKey
-from security_hub.hub.network_functions.sba import known_keys, sign_proof
+from security_hub.hub.network_functions.sba import Consumer, known_keys, sign_proof
+from security_hub.hub.network_functions.subscribers import AmfRegistration, AuthEvent, network_name
 
 HOME, SERVICE, SLICE = "001-01", "nudm-sdm", "1"
 NRF, AMF_1, AMF_2, UDM, SCP = (
@@ -45,6 +48,27 @@ def show(label: str, request: Callable[[], object]) -> None:
 def pairs(nrf: LabNrf) -> str:
     """Return which function may connect to which."""
     return ", ".join(sorted(f"{NAMES[a]} to {NAMES[b]}" for a, b in nrf.segments())) or "none"
+
+
+def subscribers() -> None:
+    """Show that a valid token alone does not open every subscriber."""
+    register, now, supi = SubscriberRegister(), time.time(), "imsi-001010000000001"
+    ausf, amf_1, amf_2, smf = (
+        Consumer(str(uuid.uuid4()), kind, HOME) for kind in ("AUSF", "AMF", "AMF", "SMF")
+    )
+
+    def take_over(amf: Consumer) -> None:
+        claimed = AmfRegistration(amf.instance_id, (HOME, "010041"))
+        register.register(supi, "amf-3gpp-access", claimed, amf, now)()
+
+    show("AMF 1 takes a subscriber that nobody authenticated", lambda: take_over(amf_1))
+    event = AuthEvent(ausf.instance_id, True, now, network_name(HOME))
+    show("The AUSF confirms an authentication", lambda: register.confirm(supi, event, ausf, now)())
+    show("AMF 1 takes the subscriber now", lambda: take_over(amf_1))
+    show("AMF 1 reads it", lambda: register.read(supi, "am-data", amf_1, now))
+    show("AMF 2 reads the same subscriber", lambda: register.read(supi, "am-data", amf_2, now))
+    show("AMF 2 takes it over with the same confirmation", lambda: take_over(amf_2))
+    show("An SMF reads what only an AMF needs", lambda: register.read(supi, "am-data", smf, now))
 
 
 def main() -> None:
@@ -89,6 +113,8 @@ def main() -> None:
             "The proxy with proof from AMF 1",
             lambda: udm.handle(SCP, token, SERVICE, SLICE, proof=proof),
         )
+
+        subscribers()
 
         print(f"Allowed pairs: {pairs(nrf)}")
         hub = NfTrustController(

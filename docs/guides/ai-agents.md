@@ -10,6 +10,44 @@ This package is a runnable, defensive reference implementation of the AI-infusio
 - Do not use this package to process subscriber secrets, authentication vectors, private keys, raw prompts, or unrestricted subscriber identifiers.
 - The included telemetry is synthetic. Train against authorized, representative, labeled-as-benign baseline windows, validate false-positive/negative behavior, and use operator-approved thresholds before operational evaluation.
 
+## Who is responsible for what
+
+The word "agent" stands for five different things here. They are kept apart, because an agent that is watched must never judge itself.
+
+| Category | Members | Task | May change something? |
+| --- | --- | --- | --- |
+| **Agents that are controlled** | AI agents on a device and at an edge site | Use the network for their owner | Only through a check, and only for a limited time |
+| **Guards** | `BootstrapAgent` on the device; `PsDomainGateway`, `AiDomainGate`, and `QuarantineController` in the network | Let an agent or a device in, or cut it off | Yes, by fixed rules |
+| **Observers** | `TrustMonitor`, `LocalInferenceAgent`, `NetworkAnalysisAgent`, `SlowAttemptDetector`, `IncidentAgent` | Judge telemetry, compare, join signs, propose | No |
+| **Coordinators** | `InvestigationAgent`, `IntentCoordinatorAgent`, `PlacementPolicy`, `CapabilityTranslatorAgent`, `AgentRegistry` | Turn a question into steps that only read | No |
+| **Rules for all of them** | `GrantAuthority`, `GovernanceAgent`, `Guardrails` | Rights, limits, and the emergency stop | Yes: they can stop an agent |
+
+A sixth group, the [verification agents](#repository-verification-agents), checks this repository and not a network.
+
+**During a security procedure,** each step has one responsible part. No step is left to a learning model alone:
+
+| Step | Responsible | Supported by | Must not |
+| --- | --- | --- | --- |
+| 1. Let a device in | `QuarantineController` with the access policy | `TrustMonitor` gives trust and risk | The device must not report its own trust |
+| 2. Start an agent on it | `BootstrapAgent` | The operator's list of approved code | Open the network by itself |
+| 3. Let the agent use the network | `PsDomainGateway` | `GrantAuthority`, `GovernanceAgent` | Trust the check on the device |
+| 4. Let the agent change something through the AI domain | `AiDomainGate`; a person for great impact | `Guardrails`, and the network's view of where a device is | Trust the AI domain |
+| 5. Notice an attack | `LocalInferenceAgent`, `SlowAttemptDetector`, and the guards' refusals | The proxy between network functions | Act on it |
+| 6. Judge it | `IncidentAgent` | `NetworkAnalysisAgent`, `InvestigationAgent` | Propose a block on one source alone |
+| 7. Decide | **A person** at the `IncidentDesk` | The proposal, with its reasons | Be replaced by an agent |
+| 8. Cut off | `QuarantineController` for a device, `NfTrustController` and the NRF for a function | Kernel filter, slice watchdog | Wait for an agent |
+| 9. Let it back in | **A person**, then new evidence | `QuarantineController` | Restore old rights |
+| 10. Prove it | `AuditLog` and `AuditWitness` | - | Allow access without a record |
+
+**Some reactions do not wait for a person,** because waiting would be worse. They all take access away, and none gives it:
+
+- A device that loses trust goes back to quarantine at once, or is blocked if its trust is very low.
+- An agent with too many refusals is stopped, and a change that it made ends when its reason ends.
+- Access ends by itself when the Hub falls silent.
+- A network function is isolated after two bad windows, but only if the operator has put its type on a list.
+
+The [measurements](../measurements.md#agents) show how good the observers are: they find forbidden attempts, but not quiet theft, and they cannot tell a wrong setting from an attack.
+
 ## Layout
 
 ```text
@@ -23,14 +61,15 @@ src/security_hub/
     device/             on-device agents and the socket filter
     satellite/          checks of ground and satellite paths
     network_functions/  zero trust between network functions (sba extra for the services)
+    ai_domain/          AI agents that act on the network through the AI domain
     audit/              audit log and its witness
     response/           incident desk, where a person decides
   ml/           fixed telemetry features, robust baseline detectors, slow attempts,
                 training and scoring CLIs, and the pretrained simulation model
   simulation/   isolated OTA packet-model simulation and its CLI
 tests/          unit and safety-boundary tests
-examples/       synthetic inputs and six demos
-native/         the proxy and the token check in C++
+examples/       synthetic inputs and seven demos
+native/         the network functions in C++
 ```
 
 ## How the agents work together
@@ -58,6 +97,7 @@ Run `python examples/run_agents_demo.py` to see the whole path. It needs no extr
 | Two independent sources noticed the same function or device | High priority, and proposes a block or an isolation |
 | The same sign at three or more places | Asks to look for a shared cause, because an attack on all at once is less likely than a fault |
 | Only a high request rate, or a service used for the first time | Never enough for a proposal |
+| Refusals of an AI agent at the gate of the AI domain | Counts as one source against its device. A refusal that a messenger could have caused does not count. |
 
 **Only a person ends an incident.** The desk accepts a decision from a name on the operator list, with a grant for exactly this action and target. An agent's grant is refused. The decision is in the audit log before anything is blocked.
 
@@ -69,7 +109,7 @@ Rights say what an agent may do. The [guardrails](../../src/security_hub/agents/
 | --- | --- |
 | Emergency stop | An operator stops one agent, or all of them |
 | Budget | 30 requests a minute for each agent |
-| Automatic stop | After 5 refusals in 10 minutes, until an operator lets the agent work again |
+| Automatic stop | After 5 refusals in 10 minutes, until an operator lets the agent work again. The gate of the AI domain and the PS domain gateway use the same stop. |
 | Input | Names may hold only letters, digits, and `.` `_` `:` `/` `-`, so a sentence with instructions does not fit |
 | Output | A result that could be executed, or that holds a subscriber number, a key, or a token, is held back |
 | Trace | If a refusal cannot be recorded, the request fails |
@@ -133,6 +173,10 @@ To test the filter, use a Linux computer with cgroup v2, `clang`, `bpftool`, and
 ```sh
 sudo python3 bpf/test_filter.py
 ```
+
+## AI domain demo: agents that want to change the network
+
+Run `python examples/run_ai_domain_demo.py`. It needs no extra packages. An assistant on a phone and a planner at an edge site send good requests. Then the translator, the planner, and the assistant are compromised one after the other. The demo shows what stops each of them, how their changes end, and how a person approves a change with great impact. The [design](../design/ps-and-ai-domain-security.md) lists 31 attacks with their tests.
 
 ## Hub service demo
 
@@ -199,11 +243,13 @@ This map covers the current components. The [status tracker](../status.md) lists
 | `AccessPathMonitor` | Check how a device is connected after a handover between ground and satellite networks. |
 | `GrantAuthority` | Issue, narrow, verify, and revoke short-lived agent grants. |
 | `BootstrapAgent` | Keep other on-device agents locked until the device is cleared and the network has allowed their connection. |
+| `AiDomainGate` | Check every request that AI agents send to the network through the AI domain. |
 | `PsDomainGateway` | Decide again, on the network side, whether an on-device agent may reach the PS domain. |
 | `AccessPolicy`, `QuarantineController` | Decide whether a device is allowed, held, or refused, and track its state. |
 | `AttestationPolicy` | Verify that a signed attestation result is for this device, request, and software. |
 | `HubService` | Run these decisions as a lab service over mutual TLS. |
 | `LabNrf`, `LabProducer`, `LabScp` | Give a network function a token, check each request, and forward requests while counting them. |
+| `SubscriberRegister` | Know which AMF serves which subscriber, and refuse all others. |
 | `NfTrustController` | Decide when a network function is isolated, within the operator's limits. |
 | `AgentRegistry` | Find agents by the capabilities that their grant proves. |
 | `TrustMonitor` | Turn telemetry measured by the network into trust and risk scores. |

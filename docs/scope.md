@@ -6,8 +6,8 @@ This page defines what this repository is, what it is not, and what limits its r
 
 - **Not every function of the design is built.** The Hub's own decisions are built and tested in a lab: which device, which AI agent, and which network function may do what. Most of the operational security around them is not.
 - **Nothing here was tested in a 5G network.** The data is synthetic, and the core, the devices, and the satellites are models.
-- **The security of the AI domain is not designed in full**, and that of the PS domain covers the entrance, not the inside. See [both domains](#the-ps-domain-and-the-ai-domain).
-- **The AI is small on purpose.** It consists of statistics that raise a warning. It never decides alone and never changes a network.
+- **The PS domain is protected at its entrance, not inside.** For the AI domain, the way from an AI agent to the PS domain is designed and tested in a lab, and the rest is not. See [both domains](#the-ps-domain-and-the-ai-domain).
+- **The AI is small on purpose.** It consists of statistics that raise a warning. It never decides alone and never changes a network. Who is responsible for each step is in the [AI agents guide](guides/ai-agents.md#who-is-responsible-for-what).
 - **Do not use it to protect a network.** It can serve as a reference for a design, a lab, or a proof of concept.
 
 Under [coverage](#coverage-of-the-design), "Lab" means that the code exists here and is tested, but only against stand-ins. The [status tracker](status.md) has the details for each ID.
@@ -22,7 +22,8 @@ Under [coverage](#coverage-of-the-design), "Lab" means that the code exists here
 | --- | --- |
 | Access of devices | Quarantine, evidence, trust limits, and withdrawal of access |
 | Access of AI agents on a device | A grant for each agent, and a Linux kernel filter that enforces it |
-| Trust between network functions | Tokens, certificates, a proxy, micro-segmentation, and isolation of a compromised function |
+| Trust between network functions | Tokens, certificates, a proxy, micro-segmentation, a check of which function serves which subscriber, and isolation of a compromised function |
+| AI agents that act on the network | A gate that checks each request from the proposed 6G AI domain |
 | Ground and satellite handovers | Rules for protection, keys, orbit, and position |
 | Behavior when the Hub fails | How access ends without the Hub, and how it returns |
 | Proof of decisions | An audit log that shows later changes |
@@ -65,10 +66,10 @@ The most important limits come first. The last column names the entry in the [st
 | Reports about a device's connection are believed | A network function that lies can keep a bad connection open | Several independent sources | L15, Q12 |
 | The position check has gaps | Short relays pass, and 16% to 47% of honest reports are refused, depending on the size of the beam | A second satellite or another method | L16, I10 |
 | Without the Hub, all access ends within seconds, also for open sessions | Unsuitable for emergency calls | A rule for outages that the service owner approves | Q5 |
-| A network function with a valid token can read every subscriber of that service | One compromised AMF can read the data of all subscribers | A check of which AMF serves which subscriber | N16 |
+| An AMF that is faster than the right one can take over a subscriber just after an authentication | A compromised AMF can read some subscribers that it does not serve | A binding of the authentication to one AMF, which 3GPP does not have | L25, N16 |
+| An AI agent within its rights and limits can have a bad intention | It looks like any other agent | Narrow limits, and detection on real traffic | L26, N11 |
 | Quiet misuse is not noticed | Theft at a normal rate stays invisible | Better detection, tested on recorded traffic | L22 |
 | The agents cannot tell a wrong setting from an attack | They propose to isolate a healthy function, so a person has to decide each time | More sources, such as the record of planned changes | L22 |
-| A restarted producer or proxy is not told about earlier isolations | It accepts an older token for up to 120 seconds | Sending the isolations again at the start | L21, N16 |
 
 ### Limits of the software
 
@@ -79,7 +80,8 @@ The most important limits come first. The last column names the entry in the [st
 | At most 32 connections to the Hub | One client with a certificate can fill them | A design for many clients | L12 |
 | The kernel filters trust root | Whoever has root rights on the host can remove them | A verified boot chain | L13, Q3 |
 | The filter between network functions supports IPv4 and fixed addresses only | It does not fit a container cluster yet | IPv6 and support for container networks | N16 |
-| The C++ programs cover the producer and the proxy only | The NRF and roaming run in Python only | More work in C++, first the NRF | L23 |
+| The C++ programs cover the NRF, the UDM, and the proxy | Roaming and the gate for AI agents run in Python only | More work in C++, if a measurement shows a need | L23 |
+| The gate for AI agents is a library | It has no network interface | Final interfaces of the AI domain (Q8) | N11 |
 | The interfaces cover a small part of 3GPP | A real network function will miss some operations | Subscriptions, heartbeat, and profile updates | L20 |
 | Post-quantum signatures are optional | The default is not safe against a future quantum computer | A decision on what moves first | Q10, N13 |
 
@@ -124,9 +126,10 @@ The rows follow the [recommended technologies](design/security-hub-design.md#sec
 | Function | State | What exists | What is missing |
 | --- | --- | --- | --- |
 | Zero trust between network functions | Lab | Tokens, certificates, a proxy, roaming rules, and isolation (N16) | Real network functions, and N32 as a network connection |
-| API security | Partly | Function, service, slice, network, and time of each request | Whether this function may read this subscriber, and checks against the 3GPP schemas |
+| API security | Partly | Function, service, slice, network, and time of each request, and whether an AMF serves this subscriber | The same question for other functions than the UDM, and checks against the 3GPP schemas |
 | API exposure through the NEF (CAPIF, WAF) | Missing | - | All of it |
 | User plane (UPF, N4) | Missing | A simulation shows why integrity protection matters | Any check of PFCP or GTP-U |
+| All other functions of the SA core | Missing | [Named with their threats](design/ps-and-ai-domain-security.md#2-each-function-of-the-5g-sa-core) | Code for the PCF, CHF, NWDAF, 5G-EIR, and others |
 | 4G, EN-DC, IMS, and mission-critical services | Missing | Described in the design | All of it |
 | Container and platform security | Missing | The project's own container runs without rights or a network | Protection of the platform that a core runs on |
 
@@ -158,11 +161,11 @@ The rows follow the [recommended technologies](design/security-hub-design.md#sec
 
 | Expected of a telco product | Here | Gap |
 | --- | --- | --- |
-| Forms of 3GPP: HTTP/2, TLS 1.3, tokens, errors | Built for the NRF, producer, and proxy (TS 29.500, TS 29.510) | A small part of the operations. The Hub's own interface is HTTP/1.1 with JSON and follows no standard. |
+| Forms of 3GPP: HTTP/2, TLS 1.3, tokens, errors | Built for the NRF, UDM, and proxy (TS 29.500, TS 29.503, TS 29.510) | A small part of the operations. The Hub's own interface is HTTP/1.1 with JSON and follows no standard. |
 | Published interface description (OpenAPI) | None | A description of each path, and tests against the files that 3GPP publishes |
 | Interworking with other vendors | Only tested with itself | Tests with at least one open-source core |
 | Availability of 99.999%, about 5 minutes a year | One active Hub, with a standby on the same host | Several instances with shared state, updates without interruption, and proof over months |
-| Load | 5,205 requests per second for the C++ producer with one thread; 32 connections to the Hub | Several threads, and scaling over many hosts |
+| Load | 5,237 requests per second for the C++ producer with one thread; 32 connections to the Hub | Several threads, and scaling over many hosts |
 | Overload control | A limit for each function, with status 429 or 503 and `Retry-After` | The load and overload headers of TS 29.500, and priorities of messages |
 | Versions and upgrades | One version, `v1`, `v2` in the path | Negotiation of optional features, and rules for old clients |
 | Operation | An audit log, and syslog export | Metrics, traces, alarms for the operator's systems, and configuration while running |
@@ -175,7 +178,7 @@ Most of this cannot be reached by more code in this repository. It needs a secon
 The **PS domain** is the packet-switched core with its data networks. The **AI domain** is a proposal in 3GPP's 6G studies: a separate part of the core for intents and for communication between AI agents. The [poster](poster.md#where-the-ai-domain-fits) shows its connections. The security of the two is not equally far:
 
 - **PS domain:** the entrance is designed and built in the lab. The security inside it, above all in the UPF, is not.
-- **AI domain:** there is no complete security design yet. The documents describe its structure and general rules, not the threats and controls of each connection.
+- **AI domain:** the way from an agent to the PS domain has a [design with 31 attacks](design/ps-and-ai-domain-security.md) and a tested gate. Messages between agents, models, training data, and operations systems have only general rules.
 
 ### PS domain
 
@@ -194,11 +197,11 @@ The numbers are those of the connections in the poster.
 
 | Connection | Main threat | What exists | What is missing |
 | --- | --- | --- | --- |
-| Device to AI gateway (1) | A false or compromised agent sends intents | The clearance demo checks a device for a slice named "AI domain". It is not connected to any gateway. | Identity of the agent, not only the device, at the gateway |
+| Device to AI gateway (1) | A false or compromised agent sends intents | Each request is signed by the agent and checked by the gate in front of the PS domain | The same check at the AI gateway itself |
 | Application to AI gateway (2) | An outside application asks for too much | - | Authorization for each application, and limits |
 | Agent to agent (3) | A manipulated agent misleads others, or passes on its rights | Grants can only be narrowed when they are passed on | Signed messages between agents, groups, and protection against replay |
-| Gateway to AI handlers, and support functions (4, 5) | Hidden instructions in an intent or in data (prompt injection) | Only fixed capabilities are accepted, and a plan is never executed | Checks for free text and language models, which the package does not use |
-| AI handlers to network functions (6, 7) | An AI decision changes the network | A translator that knows only read requests | Tokens for the translator like those of network functions, limits for each action, and approval by a person |
+| Gateway to AI handlers, and support functions (4, 5) | Hidden instructions in an intent or in data (prompt injection); a compromised handler changes requests | Only fixed actions and names are accepted, and a changed request loses its signature | Checks for free text and language models, which the package does not use |
+| AI handlers to network functions (6, 7) | An AI decision changes the network | The gate: limits for each action, host, and the whole network; changes that end by themselves; approval by a person | A network interface, and a real PCF or SMF behind it |
 | Models to network functions (8) | A changed or poisoned model | The repository's own model is checked | Signed models, their origin, and a way back to the last good one |
 | Data for AI services (9) | Subscriber data leaks, or training data is poisoned | A rule not to use such data | Purpose, consent, and origin of each data set |
 | Operations systems (10) | A path around the core's protection | - | Rules for this connection |
@@ -206,9 +209,9 @@ The numbers are those of the connections in the poster.
 
 ### Between the two domains
 
-An AI agent often needs both. Nothing yet describes how trust that is lost in one domain ends access in the other, which domain decides first, or how a request is followed across both in one audit record.
+An AI agent often needs both. The PS domain decides last, and does not believe the AI domain. Trust that is lost in one ends access in the other: an agent that is stopped at the gate also loses its open connections, and a device that loses its clearance also loses the changes that its agents asked for. Both write to the same audit log.
 
-The final 6G interfaces are not known (N11, Q8). The threats, the controls, and a lab model with its own interface do not depend on them and can be worked out here.
+The final 6G interfaces are not known (N11, Q8), so the form of the requests is this project's own.
 
 ## The AI part
 
@@ -223,6 +226,7 @@ The final 6G interfaces are not known (N11, Q8). The threats, the controls, and 
 | Signaling of network functions | A comparison of the request rate with normal windows | Ask for a review. Only refused requests can lead to isolation, and only for types that the operator listed. |
 | Simulation model | The same robust distances, trained on simulator runs | Judge a finished simulation report |
 | Agents for intents, placement, and translation | Fixed rules, no learning | Write a plan that cannot be executed |
+| Gate for AI agents of others | Fixed rules, no learning | Lend a small change to an agent, or ask a person |
 
 There is no neural network and no language model in the package. This is a choice: an access decision has to be predictable, and a simple model can be checked. There is also a gap: without real telemetry, nobody knows how many attacks these statistics find or how often they are wrong in a real network. Quiet misuse is not noticed even in the [simulation](measurements.md#agents).
 

@@ -21,6 +21,7 @@ struct Deleter {
 using Certificate = std::unique_ptr<X509, Deleter<X509_free>>;
 using RevocationList = std::unique_ptr<X509_CRL, Deleter<X509_CRL_free>>;
 using PublicKey = std::unique_ptr<EVP_PKEY, Deleter<EVP_PKEY_free>>;
+using PrivateKey = PublicKey;  // OpenSSL has one type for both
 
 // A refused request. The text is the reason, as it appears in the audit log.
 struct Refused : std::runtime_error {
@@ -48,10 +49,14 @@ Token read_token(std::string_view text);
 // Return whether the key has signed the token with ES256.
 bool is_signed_by(const Token& token, EVP_PKEY* key);
 
+// Return a token that the key has signed with ES256.
+std::string sign_token(const Json& claims, EVP_PKEY* key, const std::string& kid);
+
 // Return whether a key can be used with ES256.
 bool is_p256(EVP_PKEY* key);
 
 PublicKey load_public_key(const std::string& path);
+PrivateKey load_private_key(const std::string& path);
 Certificate load_certificate(const std::string& path);
 std::string read_file(const std::string& path);
 

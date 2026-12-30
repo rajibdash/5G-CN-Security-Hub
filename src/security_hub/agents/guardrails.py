@@ -96,6 +96,11 @@ class Guardrails:
             self._stopped.discard(agent)
             self._refusals.pop(agent, None)
 
+    def is_stopped(self, agent: str) -> bool:
+        """Return whether an agent may do nothing now. Asking does not count as a request."""
+        with self._lock:
+            return EVERYONE in self._stopped or agent in self._stopped
+
     def before(self, principal: Principal, inputs: Mapping[str, str]) -> None:
         """Check a request before anything is read.
 

@@ -8,7 +8,6 @@
 namespace sba {
 namespace {
 
-constexpr double kClockSkew = 2;  // The clocks of two hosts are never exactly equal
 constexpr long long kLatest = 1LL << 53;  // Far beyond any date, and safe to subtract
 
 std::optional<long long> whole_number(const Json& claims, const char* name) {
@@ -31,10 +30,6 @@ void check_time(const Json& claims, double now, long long longest, const std::st
   if (*expires - *issued > longest) throw Refused(label + "_lasts_too_long");
 }
 
-Json plmn_claim(const std::string& plmn) {
-  return {{"mcc", plmn.substr(0, 3)}, {"mnc", plmn.substr(4)}};
-}
-
 bool contains(const Json& list, const Json& value) {
   return list.is_array() && std::find(list.begin(), list.end(), value) != list.end();
 }
@@ -47,8 +42,9 @@ bool covers(const Json& scope, const std::string& service) {
 
 }  // namespace
 
-Response answer(int status, const Json& value) {
-  return {status, {{"content-type", "application/json"}}, value.dump()};
+Response answer(int status, const Json& value, Fields headers) {
+  headers["content-type"] = "application/json";
+  return {status, std::move(headers), value.dump()};
 }
 
 Response problem(int status, const std::string& cause, Fields headers) {
@@ -72,8 +68,14 @@ Response refusal(const std::string& reason, const std::string& api, const std::s
   if (reason == "service_not_allowed")
     return problem(403, "", {{"www-authenticate", realm + ", error=\"insufficient_scope\"" +
                                                       ", scope=\"" + service + "\""}});
-  if (reason == "too_many_requests")
+  if (reason == "too_many_requests" || reason == "too_many_subscribers")
     return problem(429, "NF_CONGESTION_RISK", {{"retry-after", "1"}});
+  if (reason == "no_room_for_subscribers")
+    return problem(503, "NF_CONGESTION", {{"retry-after", "1"}});
+  if (reason == "reauthentication_required")  // TS 29.503 table 6.2.7.3-1
+    return problem(403, "REAUTHENTICATION_REQUIRED");
+  if (reason == "not_the_registered_amf" || reason == "guami_of_another_network")
+    return problem(403, "INVALID_GUAMI");
   if (reason == "token_of_another_function")
     return problem(403, has_proof ? "TOKEN_CCA_MISMATCH" : "ACCESS_TOKEN_CLAIM_MISMATCH");
   if (mismatch.contains(reason)) return problem(403, "ACCESS_TOKEN_CLAIM_MISMATCH");
@@ -81,15 +83,19 @@ Response refusal(const std::string& reason, const std::string& api, const std::s
 }
 
 ProducerCheck::ProducerCheck(ProducerPolicy policy, const ProofVerifier& proofs)
-    : policy_(std::move(policy)), proofs_(proofs) {
+    : policy_(std::move(policy)), callers_(policy_.self.type, policy_.proxies, proofs) {
   if (policy_.slices.empty() || policy_.nrf_keys.empty())
     throw std::runtime_error("a producer needs a slice and a key of the NRF");
   for (const auto& slice : policy_.slices) slice_claim(slice);
 }
 
-std::string ProducerCheck::check(const ProducerRequest& request, double now) {
+double SteadyTime::at(double now) {
   if (!std::isfinite(now)) throw Refused("clock_not_valid");
-  now = latest_ = std::max(latest_, now);
+  return latest_ = std::max(latest_, now);
+}
+
+std::string ProducerCheck::check(const ProducerRequest& request, double now, const Rule& rule) {
+  now = time_.at(now);
   if (request.token.empty()) throw Refused("token_missing");
   Token token;
   try {
@@ -116,12 +122,15 @@ std::string ProducerCheck::check(const ProducerRequest& request, double now) {
   const auto service = policy_.services.find(request.service);
   if (service == policy_.services.end() || !covers(claim("scope"), request.service))
     throw Refused("service_not_allowed");
-  if (!policy_.slices.contains(request.slice) ||
-      !contains(claim("producerSnssaiList"), slice_claim(request.slice)))
+  // Without a slice in the request, the token must be for any slice of this producer
+  const Json allowed = claim("producerSnssaiList");
+  if (std::none_of(policy_.slices.begin(), policy_.slices.end(), [&](const auto& own) {
+        return (!request.slice || *request.slice == own) && contains(allowed, slice_claim(own));
+      }))
     throw Refused("slice_not_allowed");
   const Json subject = claim("sub");
   if (!subject.is_string()) throw Refused("token_of_another_function");
-  const Identity who = consumer(request, now);
+  const Identity who = callers_.consumer(request.caller, request.proof, now);
   if (subject != who.id || claim("consumerPlmnId") != plmn_claim(who.plmn))
     throw Refused("token_of_another_function");
   // Roaming is not supported here, so the consumer must belong to this network
@@ -129,19 +138,22 @@ std::string ProducerCheck::check(const ProducerRequest& request, double now) {
     throw Refused("consumer_type_not_allowed");
   if (isolated_.contains(request.caller.id) || isolated_.contains(who.id))
     throw Refused("function_isolated");
+  // May it do this to this object? The token cannot answer that
+  if (rule) rule(who, now);
   return who.id;
 }
 
-Identity ProducerCheck::consumer(const ProducerRequest& request, double now) const {
-  if (!policy_.proxies.contains(request.caller.id)) {
-    if (request.proof) throw Refused("proxy_not_trusted");
-    return request.caller;
+Identity CallerCheck::consumer(const Identity& caller, const std::optional<std::string>& proof,
+                               double now) const {
+  if (!proxies_.contains(caller.id)) {
+    if (proof) throw Refused("proxy_not_trusted");
+    return caller;
   }
-  if (!request.proof) throw Refused("proof_missing");
-  auto [who, claims] = proofs_.verify(*request.proof);
+  if (!proof) throw Refused("proof_missing");
+  auto [who, claims] = proofs_.verify(*proof);
   if (claims.value("sub", Json()) != who.id) throw Refused("proof_for_another_function");
-  check_time(claims, now, policy_.longest_proof_s, "proof");
-  if (!contains(claims.value("aud", Json()), policy_.self.type))
+  check_time(claims, now, longest_proof_s_, "proof");
+  if (!contains(claims.value("aud", Json()), own_type_))
     throw Refused("proof_for_another_audience");
   return who;
 }

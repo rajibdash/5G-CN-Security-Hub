@@ -2,10 +2,10 @@
 
 """
 Author: Rajib Dash
-Description: NRF, producer, and SCP as HTTP/2 services with 3GPP paths and errors (sba extra).
+Description: NRF and SCP as HTTP/2 services with 3GPP paths and errors (sba extra).
 
-Paths and fields follow TS 29.510 (NRF), TS 29.500 (headers, errors), and TS 29.503 (UDM),
-as far as this lab uses them. They cover a small part of these interfaces.
+Paths and fields follow TS 29.510 (NRF) and TS 29.500 (headers, errors), as far as this lab
+uses them. They cover a small part of these interfaces. ``udm_service.py`` has the UDM.
 
 The classes ending in ``Service`` translate between HTTP and the decisions in ``sba.py`` and
 ``sba_proxy.py``. They decide nothing themselves. The other classes work in the opposite
@@ -18,13 +18,13 @@ import json
 import queue
 import re
 import threading
-from collections.abc import Callable, Mapping
-from urllib.parse import parse_qs, urlencode, urlsplit
+from collections.abc import Callable, Collection, Mapping
+from urllib.parse import unquote_to_bytes, urlencode
 
 from security_hub.files import parse_json
 
 from .http2 import Http2Client, Request, Response
-from .sba import LabNrf, LabProducer, NfIdentity, SbaError, slice_claim, unverified_claim
+from .sba import LabNrf, NfIdentity, SbaError, slice_claim, unverified_claim
 from .sba_proxy import LabScp, SignalingBaseline, SignalingReport, judge
 
 PROOF = "3gpp-sbi-client-credentials"
@@ -33,12 +33,16 @@ _INSTANCE = re.compile(r"/nnrf-nfm/v1/nf-instances/([0-9a-f-]{36})")
 _ISOLATION = re.compile(r"/lab-isolation/v1/functions/([0-9a-f-]{36})")
 _SCOPE = re.compile(r"[A-Za-z0-9_:-]+( [A-Za-z0-9_:-]+)*")
 _CONNECTIONS = 8  # From the proxy to each function
-_NOTIFY = "/lab-callback/v1/nf-status"
+NOTIFY = "/lab-callback/v1/nf-status"
 _NO_STORE = {"cache-control": "no-store", "pragma": "no-cache"}
+_NETWORK = re.compile(r"[0-9]{3}-[0-9]{2,3}")
+_TYPE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_BROKEN = re.compile(r"%(?![0-9A-Fa-f]{2})")
 _INVALID_TOKEN = {
     "token_not_authentic", "token_from_another_issuer", "token_time_not_valid",
     "token_expired", "token_lasts_too_long",
 }
+_NOT_THIS_AMF = {"not_the_registered_amf", "guami_of_another_network"}
 _CLAIM_MISMATCH = {
     "token_for_another_network", "token_for_another_audience", "slice_not_allowed",
 }
@@ -65,8 +69,14 @@ def refusal(error: SbaError, api: str, service: str, proof: str | None) -> Respo
     if reason == "service_not_allowed":
         challenge = f'{realm}, error="insufficient_scope", scope="{service}"'
         return problem(403, headers={"www-authenticate": challenge})
-    if reason == "too_many_requests":
+    if reason in ("too_many_requests", "too_many_subscribers"):
         return problem(429, "NF_CONGESTION_RISK", {"retry-after": "1"})
+    if reason == "no_room_for_subscribers":
+        return problem(503, "NF_CONGESTION", {"retry-after": "1"})
+    if reason == "reauthentication_required":  # TS 29.503 table 6.2.7.3-1
+        return problem(403, "REAUTHENTICATION_REQUIRED")
+    if reason in _NOT_THIS_AMF:
+        return problem(403, "INVALID_GUAMI")
     if reason == "token_of_another_function":
         return problem(403, "TOKEN_CCA_MISMATCH" if proof else "ACCESS_TOKEN_CLAIM_MISMATCH")
     if reason in _CLAIM_MISMATCH:
@@ -79,26 +89,32 @@ class NrfService:
 
     ``hub_id`` is the only caller that may isolate or release a function. That interface
     is this project's own: 3GPP leaves it to the operator (TR 33.794 clause 8.2).
+
+    ``registered`` is told each function that registers. ``StatusNotifier.resend`` uses it
+    to repeat the isolations for a receiver that has restarted.
     """
 
-    def __init__(self, nrf: LabNrf, hub_id: str) -> None:
+    def __init__(
+        self, nrf: LabNrf, hub_id: str, registered: Callable[[str], None] | None = None
+    ) -> None:
         self._nrf, self._hub_id, self._lifetime_s = nrf, hub_id, nrf.token_lifetime_s
+        self._registered = registered
 
     def handle(self, caller: NfIdentity, request: Request) -> Response:
         """Answer one request."""
-        url = urlsplit(request.path)
+        path, _, query = request.path.partition("?")
         proof = request.headers.get(PROOF)
         try:
-            if (request.method, url.path) == ("POST", "/oauth2/token"):
+            if (request.method, path) == ("POST", "/oauth2/token"):
                 return self._token(caller, request, proof)
-            if (request.method, url.path) == ("GET", "/nnrf-disc/v1/nf-instances"):
-                return self._discover(caller, url.query, proof)
-            if match := _INSTANCE.fullmatch(url.path):
+            if (request.method, path) == ("GET", "/nnrf-disc/v1/nf-instances"):
+                return self._discover(caller, query, proof)
+            if match := _INSTANCE.fullmatch(path):
                 return self._manage(caller, request, match[1])
-            if match := _ISOLATION.fullmatch(url.path):
-                return self._isolate(caller, request.method, url.query, match[1])
+            if match := _ISOLATION.fullmatch(path):
+                return self._isolate(caller, request.method, query, match[1])
         except SbaError as error:
-            return refusal(error, url.path, "", proof)
+            return refusal(error, path, "", proof)
         except ValueError:
             return problem(400, "MANDATORY_IE_INCORRECT")
         return problem(404, "RESOURCE_URI_STRUCTURE_NOT_FOUND")
@@ -106,7 +122,8 @@ class NrfService:
     def _manage(self, caller: NfIdentity, request: Request, name: str) -> Response:
         """Register or deregister the caller itself, and nobody else."""
         if name != caller.instance_id:
-            return problem(403)
+            with self._nrf.recorded("nf_register", caller.instance_id, name):
+                raise SbaError("registration_of_another_function")
         if request.method == "DELETE":
             self._nrf.deregister(caller)
             return Response(204)
@@ -117,21 +134,25 @@ class NrfService:
             profile.get("nfInstanceId"), profile.get("nfType"), profile.get("nfStatus")
         ) != (caller.instance_id, caller.nf_type, "REGISTERED"):
             raise ValueError
-        self._nrf.register(caller)
+        new = self._nrf.register(caller)
+        if self._registered:
+            self._registered(name)
         # Slices and services in the request are ignored: the operator's profile decides
-        return _answer(201, {
+        return answer(201 if new else 200, {
             "nfInstanceId": name, "nfType": caller.nf_type, "nfStatus": "REGISTERED",
-        })
+        }, {"location": f"/nnrf-nfm/v1/nf-instances/{name}"} if new else None)
 
     def _discover(self, caller: NfIdentity, query: str, proof: str | None) -> Response:
         """Return the producers that the consumer may use, for one service and slice."""
-        fields = _single(parse_qs(query, strict_parsing=True))
-        if "requester-nf-type" not in fields:
+        fields = read_fields(query)
+        # The type goes into the audit log, so it must not contain just anything
+        if not _TYPE.fullmatch(fields.get("target-nf-type", "")):
             raise ValueError
         try:
             found = self._nrf.discover(
                 caller, fields["target-nf-type"], fields["service-names"],
-                _slice(fields["snssais"]), proof=proof,
+                read_slice(fields["snssais"]), proof=proof,
+                claimed_type=fields["requester-nf-type"],
             )
         except KeyError:
             raise ValueError from None
@@ -139,7 +160,7 @@ class NrfService:
             if str(error) != "no_authorized_producer":
                 raise
             found = ()
-        return _answer(200, {"validityPeriod": self._lifetime_s, "nfInstances": [
+        return answer(200, {"validityPeriod": self._lifetime_s, "nfInstances": [
             {"nfInstanceId": name, "nfType": fields["target-nf-type"], "nfStatus": "REGISTERED"}
             for name in found
         ]})
@@ -149,92 +170,64 @@ class NrfService:
         if request.headers.get("content-type") != "application/x-www-form-urlencoded":
             return problem(415)
         try:
-            fields = _single(parse_qs(request.body.decode(), strict_parsing=True))
+            fields = read_fields(request.body.decode())
             if fields["grant_type"] != "client_credentials":
-                return _answer(400, {"error": "unsupported_grant_type"}, _NO_STORE)
+                return answer(400, {"error": "unsupported_grant_type"}, _NO_STORE)
             consumer = caller.instance_id if proof is None else unverified_claim(proof, "sub")
             if fields["nfInstanceId"] != consumer:
-                return _answer(400, {"error": "invalid_client"}, _NO_STORE)
+                return answer(400, {"error": "invalid_client"}, _NO_STORE)
             scope, target = fields["scope"], fields.get("targetNfInstanceId")
             # The type may be left out when the request names one producer
             target_type = fields.get("targetNfType") or (
                 self._nrf.nf_type(target) or "unknown" if target else fields["targetNfType"]
             )
-            if not _SCOPE.fullmatch(scope):
+            if not _SCOPE.fullmatch(scope) or not _TYPE.fullmatch(target_type):
                 raise ValueError
-            s_nssai = _slice(fields["targetSnssaiList"])
-            plmn = _plmn(fields["targetPlmn"]) if "targetPlmn" in fields else None
+            s_nssai = read_slice(fields["targetSnssaiList"])
+            plmn, own_plmn = (
+                read_plmn(parse_json(fields[name])) if name in fields else None
+                for name in ("targetPlmn", "requesterPlmn")
+            )
         except (KeyError, ValueError):
-            return _answer(400, {"error": "invalid_request"}, _NO_STORE)
+            return answer(400, {"error": "invalid_request"}, _NO_STORE)
         try:
             token = self._nrf.request_token(
                 caller, target_type, scope, s_nssai, proof=proof, plmn=plmn,
-                target=target,
+                target=target, claimed_type=fields.get("nfType"), claimed_plmn=own_plmn,
             )
         except SbaError as error:
             if str(error).startswith("proof_"):
                 raise
             code = {
                 "no_authorized_producer": "invalid_scope", "slice_not_allowed": "invalid_scope",
+                "claims_do_not_match_certificate": "invalid_client",
             }.get(str(error), "unauthorized_client")
-            return _answer(400, {"error": code}, _NO_STORE)
-        return _answer(200, {
+            return answer(400, {"error": code}, _NO_STORE)
+        return answer(200, {
             "access_token": token, "token_type": "Bearer", "expires_in": self._lifetime_s,
             "scope": scope,
         }, _NO_STORE)
 
     def _isolate(self, caller: NfIdentity, method: str, query: str, name: str) -> Response:
         """Follow the Hub, and only the Hub."""
+        event = "nf_release" if method == "DELETE" else "nf_isolate"
         if caller.instance_id != self._hub_id:
-            return problem(403)
-        if method == "PUT":
-            done = self._nrf.isolate(name, keep_last=query != "operator=true")
-            return _answer(200, {"isolated": done})
-        if method == "DELETE":
-            self._nrf.release(name)
-            return Response(204)
-        return problem(405)
-
-
-class ProducerService:
-    """A producer that serves resources only after its own checks.
-
-    ``resources`` maps a service to a function that returns the content of a path, or
-    None if there is none. A request names its slice in ``single-nssai``, as sm-data does in
-    TS 29.503.
-    """
-
-    def __init__(
-        self, producer: LabProducer, nrf_id: str,
-        resources: Mapping[str, Callable[[str], object | None]],
-    ) -> None:
-        self._producer, self._nrf_id, self._resources = producer, nrf_id, dict(resources)
-
-    def handle(self, caller: NfIdentity, request: Request) -> Response:
-        """Answer one request."""
-        url = urlsplit(request.path)
-        if url.path == _NOTIFY:
-            return read_notice(caller, request, self._nrf_id, self._producer.isolation_changed)
-        service = url.path.split("/")[1] if url.path.startswith("/") else ""
-        if service not in self._resources:
-            return problem(404, "RESOURCE_URI_STRUCTURE_NOT_FOUND")
-        proof = request.headers.get(PROOF)
-        try:
-            s_nssai = _slice(_single(parse_qs(url.query, strict_parsing=True))["single-nssai"])
-        except (KeyError, ValueError):
-            return problem(400, "MANDATORY_QUERY_PARAM_INCORRECT")
-        scheme, _, token = request.headers.get("authorization", "").partition(" ")
-        try:
-            self._producer.handle(
-                caller, token if scheme.lower() == "bearer" else "", service, s_nssai,
-                proof=proof,
-            )
-        except SbaError as error:
-            return refusal(error, f"/{service}", service, proof)
-        if request.method != "GET":
+            with self._nrf.recorded(event, caller.instance_id, name):
+                raise SbaError("not_the_hub")
+        if method not in ("PUT", "DELETE"):
             return problem(405)
-        content = self._resources[service](url.path)
-        return problem(404, "DATA_NOT_FOUND") if content is None else _answer(200, content)
+        if query not in ("", "operator=true"):  # A misspelled word must not change the meaning
+            raise ValueError
+        # The change comes first, so that a failing log does not keep a function connected
+        try:
+            with self._nrf.recorded(event, caller.instance_id, name):
+                if method == "DELETE":
+                    self._nrf.release(name)
+                elif not self._nrf.isolate(name, keep_last=not query):
+                    raise SbaError("limit_for_automatic_isolation")
+        except SbaError:
+            return answer(200, {"isolated": False})
+        return Response(204) if method == "DELETE" else answer(200, {"isolated": True})
 
 
 class ScpService:
@@ -260,7 +253,7 @@ class ScpService:
 
     def handle(self, caller: NfIdentity, request: Request) -> Response:
         """Check, forward, and count one request."""
-        if request.path == _NOTIFY:
+        if request.path == NOTIFY:
             return read_notice(caller, request, self._nrf_id, self._scp.isolation_changed)
         root = request.headers.get(TARGET, "")
         if root not in self._kinds:
@@ -307,8 +300,9 @@ class StatusNotifier:
     """Tell other functions over the network that one was isolated or is back.
 
     The message has the form of a 3GPP notice without the profile, but nobody subscribes
-    over the network, and a receiver that restarts is not told again. It then relies on
-    the NRF, which issues no new token.
+    over the network. A receiver that restarts has forgotten the isolations. It registers at
+    the NRF again, and ``resend`` then tells it all of them. For that, the names of the
+    receivers must be their instance ids.
 
     Each receiver has its own thread, so a dead one does not delay the others. Only the
     newest state of a function counts. It is sent again until the receiver confirms it.
@@ -328,6 +322,14 @@ class StatusNotifier:
         with self._changed:
             for states in self._pending.values():
                 states[instance_id] = isolated
+            self._changed.notify_all()
+
+    def resend(self, name: str, isolated: Callable[[], Collection[str]]) -> None:
+        """Tell one receiver every isolation again. Another function is ignored."""
+        with self._changed:
+            # Asked in here: a release in the meantime then comes after this, and wins
+            for instance_id in isolated() if name in self._pending else ():
+                self._pending[name].setdefault(instance_id, True)
             self._changed.notify_all()
 
     def wait(self, timeout_s: float = 5.0) -> bool:
@@ -351,7 +353,7 @@ class StatusNotifier:
                 instance_id, isolated = next(iter(self._pending[name].items()))
             try:
                 done = client.request(
-                    "POST", _NOTIFY, {"content-type": "application/json"}, _json({
+                    "POST", NOTIFY, {"content-type": "application/json"}, _json({
                         "event": "NF_DEREGISTERED" if isolated else "NF_REGISTERED",
                         "nfInstanceUri": f"/nnrf-nfm/v1/nf-instances/{instance_id}",
                     }),
@@ -455,35 +457,49 @@ def _json(value: object) -> bytes:
     return json.dumps(value, separators=(",", ":")).encode()
 
 
-def _answer(status: int, value: object, headers: Mapping[str, str] | None = None) -> Response:
+def answer(status: int, value: object, headers: Mapping[str, str] | None = None) -> Response:
     """Return a JSON answer."""
     return Response(status, {"content-type": "application/json", **(headers or {})}, _json(value))
 
 
-def _single(fields: Mapping[str, list[str]]) -> dict[str, str]:
-    """Return fields that appear once. A repeated one could be read in two ways."""
-    if any(len(values) != 1 for values in fields.values()):
-        raise ValueError("a field is repeated")
-    return {name: values[0] for name, values in fields.items()}
+def read_fields(text: str) -> dict[str, str]:
+    """Read ``name=value`` pairs with percent encoding.
+
+    Python's own function skips empty values and repairs damaged ones. Two programs could
+    then read the same request in two ways, so anything unclear is refused.
+    """
+    result: dict[str, str] = {}
+    for pair in text.split("&") if text else ():
+        parts = [part.replace("+", " ") for part in pair.partition("=")[::2]]
+        if not all(parts) or any(_BROKEN.search(part) for part in parts):
+            raise ValueError("a field is not valid")
+        name, value = (unquote_to_bytes(part).decode() for part in parts)
+        if name in result:
+            raise ValueError("a field is repeated")
+        result[name] = value
+    return result
 
 
-def _slice(text: str) -> str:
+def read_slice(text: str) -> str:
     """Read one slice from JSON: an Snssai, or a list with exactly one."""
     value = parse_json(text)
     if isinstance(value, list) and len(value) == 1:
         value = value[0]
     if not isinstance(value, dict) or set(value) - {"sst", "sd"} or type(value.get("sst")) is not int:
         raise ValueError("expected one slice")
-    if "sd" not in value:
-        return str(value["sst"])
-    if not isinstance(value["sd"], str):
+    if not isinstance(value.get("sd", ""), str):
         raise ValueError("expected one slice")
-    return f"{value['sst']}-{value['sd'].lower()}"
+    result = f"{value['sst']}-{value['sd'].lower()}" if "sd" in value else str(value["sst"])
+    slice_claim(result)  # Refuses numbers and texts that are no slice
+    return result
 
 
-def _plmn(text: str) -> str:
-    """Read a network from JSON."""
-    value = parse_json(text)
-    if not isinstance(value, dict) or set(value) != {"mcc", "mnc"}:
+def read_plmn(value: object) -> str:
+    """Read a network, such as ``{"mcc": "001", "mnc": "01"}``."""
+    if not isinstance(value, dict) or set(value) != {"mcc", "mnc"} or not all(
+        isinstance(part, str) for part in value.values()
+    ):
         raise ValueError("expected a network")
-    return f"{value['mcc']}-{value['mnc']}"
+    if not _NETWORK.fullmatch(result := f"{value['mcc']}-{value['mnc']}"):
+        raise ValueError("expected a network")
+    return result

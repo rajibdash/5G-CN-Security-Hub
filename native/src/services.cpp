@@ -1,32 +1,30 @@
 // Author: Rajib Dash
-// Description: The producer and the proxy, with the same paths and answers as sba_service.py.
+// Description: The proxy, and what every service needs, with the same answers as in Python.
 #include "sba/services.hpp"
 
-#include <cstdio>
+#include <algorithm>
 
 namespace sba {
 namespace {
 
-constexpr const char* kProof = "3gpp-sbi-client-credentials";
 constexpr const char* kTarget = "3gpp-sbi-target-apiroot";
-constexpr const char* kNotice = "/lab-callback/v1/nf-status";
 constexpr const char* kWindows = "/lab-signaling/v1/windows";
 constexpr std::string_view kInstances = "/nnrf-nfm/v1/nf-instances/";
 
-std::optional<std::string> find(const Fields& fields, const std::string& name) {
+}  // namespace
+
+std::optional<std::string> find_field(const Fields& fields, const std::string& name) {
   const auto found = fields.find(name);
   return found == fields.end() ? std::nullopt : std::optional(found->second);
 }
 
 std::string without_query(const std::string& path) { return path.substr(0, path.find('?')); }
 
-// Return the first part of a path such as /nudm-sdm/v2/...
 std::string first_part(const std::string& path) {
   if (path.empty() || path[0] != '/') return "";
   return path.substr(1, path.find('/', 1) - 1);
 }
 
-// Return the token after "Bearer ", in any case, or nothing.
 std::string bearer(const std::string& value) {
   constexpr std::string_view scheme = "bearer ";
   if (value.size() < scheme.size()) return "";
@@ -34,8 +32,6 @@ std::string bearer(const std::string& value) {
     if ((i + 1 == scheme.size() ? value[i] : value[i] | 0x20) != scheme[i]) return "";
   return value.substr(scheme.size());
 }
-
-}  // namespace
 
 double wall_clock() {
   return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch())
@@ -65,44 +61,22 @@ Response read_notice(const Identity& caller, const Request& request, const std::
   return problem(400, "MANDATORY_IE_INCORRECT");
 }
 
-Response ProducerService::handle(const Identity& caller, const Request& request) {
-  const std::string path = without_query(request.path);
-  const ProducerPolicy& policy = check_.policy();
-  if (path == kNotice)
-    return read_notice(caller, request, policy.nrf_id, [this](const auto& id, bool isolated) {
-      check_.isolation_changed(id, isolated);
-    });
-  const std::string service = first_part(path);
-  const auto contents = contents_.find(service);
-  if (contents == contents_.end()) return problem(404, "RESOURCE_URI_STRUCTURE_NOT_FOUND");
-  ProducerRequest asked{caller, bearer(find(request.headers, "authorization").value_or("")),
-                        service, "", find(request.headers, kProof)};
-  try {
-    const Fields query = parse_query(
-        path.size() < request.path.size() ? request.path.substr(path.size() + 1) : "");
-    asked.slice = read_slice(find(query, "single-nssai").value_or(""));
-  } catch (const BadInput&) {
-    return problem(400, "MANDATORY_QUERY_PARAM_INCORRECT");
-  }
-  std::string reason = "policy_allow";
-  bool allowed = true;
-  try {
-    check_.check(asked, wall_clock());
-  } catch (const Refused& error) {
-    reason = error.what();
-    allowed = false;
-  }
-  try {
-    audit_.append("service_request", caller.id, policy.self.id, allowed, reason);
-  } catch (const std::runtime_error& error) {
-    std::fprintf(stderr, "%s\n", error.what());
-    return {500};  // No record, no access
-  }
-  if (!allowed) return refusal(reason, "/" + service, service, asked.proof.has_value());
-  if (request.method != "GET") return problem(405);
-  for (const auto& [end, content] : contents->second)
-    if (path.ends_with(end)) return answer(200, content);
-  return problem(404, "DATA_NOT_FOUND");
+bool has_type(const Request& request, std::string_view type) {
+  std::string value = find_field(request.headers, "content-type").value_or("");
+  value = value.substr(0, value.find(';'));
+  const auto first = value.find_first_not_of(" \t"), last = value.find_last_not_of(" \t");
+  if (first == std::string::npos) return false;
+  value = value.substr(first, last - first + 1);
+  return std::equal(value.begin(), value.end(), type.begin(), type.end(), [](char a, char b) {
+    return (a >= 'A' && a <= 'Z' ? a + 32 : a) == b;
+  });
+}
+
+std::string required_text(const Json& object, const char* name) {
+  const auto found = object.find(name);
+  if (found == object.end() || !found->is_string() || found->get<std::string>().empty())
+    throw BadInput("expected a text");
+  return found->get<std::string>();
 }
 
 Response ProxyService::windows() {
@@ -125,11 +99,11 @@ void ProxyService::handle(const Identity& caller, Request request, Reply reply) 
                                 : request.method != "POST" ? problem(405)
                                                            : windows());
   // The caller can only choose among the addresses that the operator listed
-  const auto route = routes_.find(find(request.headers, kTarget).value_or(""));
+  const auto route = routes_.find(find_field(request.headers, kTarget).value_or(""));
   if (route == routes_.end()) return loop_.respond(reply, problem(400, "MANDATORY_IE_INCORRECT"));
   const std::string type = route->second.type;
   const std::string path = without_query(request.path), service = first_part(path);
-  const auto proof = find(request.headers, kProof);
+  const auto proof = find_field(request.headers, kProof);
   try {
     check_.check(caller, proof, steady_clock());
   } catch (const Refused& error) {
@@ -140,7 +114,7 @@ void ProxyService::handle(const Identity& caller, Request request, Reply reply) 
   // Everything else, such as a forwarding header that the caller made up, is dropped
   Request onward{std::move(request.method), std::move(request.path), {}, std::move(request.body)};
   for (const char* name : {"authorization", kProof, "content-type", "accept"})
-    if (auto value = find(request.headers, name)) onward.headers[name] = std::move(*value);
+    if (auto value = find_field(request.headers, name)) onward.headers[name] = std::move(*value);
   loop_.send(route->second.host, route->second.port, route->second.id, std::move(onward),
              [this, caller, type, service, reply](std::optional<Response> response) {
                const bool refused =

@@ -15,7 +15,7 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from unittest import SkipTest, TestCase
@@ -35,8 +35,12 @@ from security_hub.hub import (
     SbaError,
     SignalingBaseline,
     SignalingWatch,
+    SubscriberPolicy,
+    SubscriberRegister,
 )
 from security_hub.hub.network_functions.sba_proxy import RateLimit
+
+from security_hub.storage import IsolationStore
 
 if not all(importlib.util.find_spec(name) for name in ("cryptography", "h2")):
     raise SkipTest("requires the sba extra")
@@ -48,20 +52,49 @@ from cryptography import x509  # noqa: E402
 from cryptography.hazmat.primitives import serialization  # noqa: E402
 
 from security_hub.clearance.certificates import LabCertificateAuthority, new_key  # noqa: E402
-from security_hub.hub.network_functions import http2, jws, nf_certificates, sba_service  # noqa: E402
+from security_hub.hub.network_functions import (  # noqa: E402
+    http2,
+    jws,
+    nf_certificates,
+    sba_service,
+    udm_service,
+)
 from security_hub.hub.network_functions.http2 import Http2Client, Http2Server, Request, Response  # noqa: E402
 
-HOME, SDM, UECM = "001-01", "nudm-sdm", "nudm-uecm"
-NRF, HUB, AMF, AMF_2, SMF, UDM, SCP = (
+HOME, SDM, UECM, UEAU = "001-01", "nudm-sdm", "nudm-uecm", "nudm-ueau"
+NRF, HUB, AMF, AMF_2, SMF, UDM, SCP, AUSF = (
     NfIdentity(f"{number:08x}-0000-4000-8000-000000000000", kind, HOME)
-    for number, kind in enumerate(("NRF", "HUB", "AMF", "AMF", "SMF", "UDM", "SCP"), 1)
+    for number, kind in enumerate(("NRF", "HUB", "AMF", "AMF", "SMF", "UDM", "SCP", "AUSF"), 1)
 )
 PS = frozenset({"1-0000a1"})
 SNSSAI = '{"sst":1,"sd":"0000A1"}'
-PATH = "/nudm-sdm/v2/imsi-001010000000001/sm-data?single-nssai=%7B%22sst%22%3A1%2C%22sd%22%3A%220000a1%22%7D"
-UDM_PROFILE = NfProfile(UDM, PS, {SDM: frozenset({"AMF", "SMF"}), UECM: frozenset({"AMF"})})
+SUPI, SUPI_2, NOBODY = (f"imsi-00101000000000{number}" for number in (1, 2, 9))
+NETWORK = "5G:mnc001.mcc001.3gppnetwork.org"
+QUERY = "?single-nssai=%7B%22sst%22%3A1%2C%22sd%22%3A%220000a1%22%7D"
+PATH = f"/nudm-sdm/v2/{SUPI}/am-data"
+SESSION_PATH = f"/nudm-sdm/v2/{SUPI}/sm-data{QUERY}"
+# What each function may read. The second AMF serves another subscriber
+OWN_PATH = {
+    AMF.instance_id: PATH, SMF.instance_id: SESSION_PATH, AMF_2.instance_id: PATH.replace(SUPI, SUPI_2),
+}
+REGISTRATION_PATH = f"/nudm-uecm/v1/{SUPI}/registrations/amf-3gpp-access"
+CONTENTS: dict[str, Any] = {
+    "am-data": {"subscribedUeAmbr": {"uplink": "1 Gbps", "downlink": "2 Gbps"}},
+    "nssai": {"defaultSingleNssais": [{"sst": 1, "sd": "0000a1"}]},
+    "sm-data": [{"singleNssai": {"sst": 1, "sd": "0000a1"}}],
+}
+UDM_PROFILE = NfProfile(UDM, PS, {
+    SDM: frozenset({"AMF", "SMF"}), UECM: frozenset({"AMF"}), UEAU: frozenset({"AUSF"}),
+})
+PROFILES = [NfProfile(who, PS) for who in (AMF, AMF_2, SMF, SCP, AUSF)] + [UDM_PROFILE]
 ROOT = "https://udm.example"
 PROOF, TARGET = "3gpp-sbi-client-credentials", "3gpp-sbi-target-apiroot"
+
+
+def guami(who: NfIdentity) -> dict[str, Any]:
+    """Return the name of an AMF as its registration has it."""
+    mcc, mnc = who.plmn.split("-")
+    return {"plmnId": {"mcc": mcc, "mnc": mnc}, "amfId": who.instance_id[2:8]}
 
 
 class Holder:
@@ -92,8 +125,11 @@ class NetworkTestCase(TestCase):
     """An NRF, a Hub, a UDM, and a proxy, each behind its own server on this computer."""
 
     limit: RateLimit | None = None
+    policy = SubscriberPolicy()
 
     def setUp(self) -> None:
+        self.tokens: dict[tuple[NfIdentity, str], str] = {}
+        self.links: dict[tuple[NfIdentity | Holder, int], Any] = {}
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
@@ -103,20 +139,17 @@ class NetworkTestCase(TestCase):
         self.revoked.write_bytes(self.authority.revocation_list())
         self.holders = {
             who.instance_id: Holder(self.folder, self.authority, who)
-            for who in (NRF, HUB, AMF, AMF_2, SMF, UDM, SCP)
+            for who in (NRF, HUB, AMF, AMF_2, SMF, UDM, SCP, AUSF)
         }
         self.audit = AuditLog(self.folder / "audit.jsonl", b"k" * 32)
-        key = jws.Es256Key(new_key()[0], "nrf-key")
-        self.nrf = LabNrf(
-            NRF, key, self.audit,
-            [NfProfile(who, PS) for who in (AMF, AMF_2, SMF, SCP)] + [UDM_PROFILE],
-            callers=self.callers("NRF"),
-        )
-        self.nrf_server = self.serve(NRF, sba_service.NrfService(self.nrf, HUB.instance_id).handle)
-        self.nrf_key = key
+        self.nrf_pem = new_key()[0]
+        self.nrf_key = jws.Es256Key(self.nrf_pem, "nrf-key")
         self.start_producer()
-        for who in (AMF, AMF_2, SMF, UDM, SCP):
+        self.start_nrf()
+        for who in (AMF, AMF_2, SMF, UDM, SCP, AUSF):
             self.assertEqual(self.register(who).status, 201)
+        self.attach(AMF, SUPI)
+        self.attach(AMF_2, SUPI_2)
         self.hub = NfTrustController(
             sba_service.RemoteNrf(self.client(HUB, NRF)), self.audit,
             NfTrustPolicy(automatic_types=frozenset({"AMF"})),
@@ -124,17 +157,31 @@ class NetworkTestCase(TestCase):
         self.baseline = SignalingBaseline.learn([10] * 20, [0] * 20, {("UDM", SDM)})
         self.start_proxy()
 
+    def start_nrf(self, port: int = 0) -> None:
+        """Start the NRF. The tests of the C++ version start another program here."""
+        self.nrf = LabNrf(
+            NRF, self.nrf_key, self.audit, PROFILES, callers=self.callers("NRF"),
+            store=IsolationStore(self.folder / "isolated.db"),
+        )
+        self.notifier = sba_service.StatusNotifier({UDM.instance_id: self.client(NRF, UDM)}, 0.05)
+        self.addCleanup(self.notifier.close)
+        self.nrf_server = self.serve(NRF, sba_service.NrfService(
+            self.nrf, HUB.instance_id,
+            lambda name: self.notifier.resend(name, self.nrf.isolated),
+        ).handle, port=port)
+
+    def nrf_log(self) -> Path:
+        """Return the file with the NRF's decisions."""
+        return self.folder / "audit.jsonl"
+
     def start_producer(self, port: int = 0) -> None:
         """Start the UDM. The tests of the C++ version start another program here."""
         self.producer = LabProducer(
             UDM_PROFILE, NRF.instance_id, {self.nrf_key.kid: self.nrf_key.public}, self.audit,
             callers=self.callers("UDM"),
         )
-        self.udm_server = self.serve(UDM, sba_service.ProducerService(
-            self.producer, NRF.instance_id, {
-                SDM: lambda path: {"dnn": "internet"} if path.endswith("/sm-data") else None,
-                UECM: lambda _path: {},
-            },
+        self.udm_server = self.serve(UDM, udm_service.UdmService(
+            self.producer, NRF.instance_id, SubscriberRegister(self.policy), CONTENTS,
         ).handle, port=port)
 
     def start_proxy(self) -> None:
@@ -198,27 +245,83 @@ class NetworkTestCase(TestCase):
             "nfInstanceId": who.instance_id, "nfType": who.nf_type, "nfStatus": "REGISTERED",
             **changes,
         }
-        return self.client(who, NRF).request(
+        return self.link(who, NRF).request(
             "PUT", f"/nnrf-nfm/v1/nf-instances/{who.instance_id}", {}, json.dumps(profile).encode()
         )
 
     def ask(self, who: NfIdentity = AMF, scope: str = SDM, **changes: Any) -> Any:
         """Ask the NRF for a token."""
         request = sba_service.token_request(who, "UDM", scope, "1-0000a1", **changes)
-        return self.client(who, NRF).request(*request)
+        return self.link(who, NRF).request(*request)
 
     def token(self, who: NfIdentity = AMF, scope: str = SDM) -> str:
         answer = self.ask(who, scope)
         self.assertEqual(answer.status, 200, answer.body)
         return json.loads(answer.body)["access_token"]
 
-    def get(self, who: NfIdentity | Holder, token: str | None, path: str = PATH) -> Any:
+    def call(
+        self, who: NfIdentity, method: str, path: str, body: Any = None,
+        kind: str = "application/json", token: str | None = None,
+    ) -> Any:
+        """Send a request to the UDM, with a fresh token for the service in the path."""
+        service = path.split("/")[1]
+        if token is None:
+            token = self.tokens.get((who, service)) or self.token(who, service)
+            self.tokens[who, service] = token
+        headers = {"authorization": f"Bearer {token}"}
+        if body is not None:
+            headers["content-type"] = kind
+        data = body if isinstance(body, bytes) else b"" if body is None else json.dumps(body).encode()
+        return self.link(who).request(method, path, headers, data)
+
+    def link(self, who: NfIdentity | Holder, target: NfIdentity = UDM) -> Any:
+        """Return an open connection. A new one each time would reach the limit."""
+        key = who, (self.udm_server if target == UDM else self.nrf_server).port
+        if key not in self.links:
+            self.links[key] = self.client(who, target)
+        return self.links[key]
+
+    def event(self, age_s: float = 0.0, who: NfIdentity = AUSF, **changes: Any) -> dict[str, Any]:
+        """Return the result of an authentication, as an AUSF reports it."""
+        moment = datetime.fromtimestamp(time.time() - age_s, timezone.utc)
+        return {
+            "nfInstanceId": who.instance_id, "success": True, "authType": "5G_AKA",
+            "timeStamp": moment.isoformat(timespec="microseconds").replace("+00:00", "Z"),
+            "servingNetworkName": NETWORK, **changes,
+        }
+
+    def authenticate(self, supi: str = SUPI, **changes: Any) -> Any:
+        return self.call(AUSF, "POST", f"/nudm-ueau/v1/{supi}/auth-events", self.event(**changes))
+
+    def claim(self, who: NfIdentity, supi: str = SUPI, access: str = "amf-3gpp-access", **changes: Any) -> Any:
+        """Register an AMF as the one that serves a subscriber."""
+        path = f"/nudm-uecm/v1/{supi}/registrations/{access}"
+        return self.call(who, "PUT", path, {
+            "amfInstanceId": who.instance_id, "guami": guami(who), "ratType": "NR",
+            "deregCallbackUri": "https://amf.example/callback", "imsVoPs": "NON_HOMOGENEOUS_OR_UNKNOWN",
+            **changes,
+        })
+
+    def purge(self, who: NfIdentity, supi: str = SUPI, access: str = "amf-3gpp-access", **changes: Any) -> Any:
+        return self.call(
+            who, "PATCH", f"/nudm-uecm/v1/{supi}/registrations/{access}",
+            {"guami": guami(who), "purgeFlag": True, **changes}, "application/merge-patch+json",
+        )
+
+    def attach(self, who: NfIdentity, supi: str = SUPI) -> None:
+        """A device authenticates, and an AMF then serves it."""
+        self.assertEqual(self.authenticate(supi).status, 201)
+        self.assertIn(self.claim(who, supi).status, (200, 201))
+
+    def get(self, who: NfIdentity | Holder, token: str | None, path: str | None = None) -> Any:
+        path = path or OWN_PATH.get(getattr(who, "instance_id", ""), PATH)
         headers = {} if token is None else {"authorization": f"Bearer {token}"}
-        return self.client(who, UDM).request("GET", path, headers)
+        return self.link(who).request("GET", path, headers)
 
     def through_proxy(
-        self, who: NfIdentity, token: str, proof: str | None, path: str = PATH, **more: str
+        self, who: NfIdentity, token: str, proof: str | None, path: str | None = None, **more: str
     ) -> Any:
+        path = path or OWN_PATH.get(who.instance_id, PATH)
         headers = {TARGET: ROOT, "authorization": f"Bearer {token}", **more}
         if proof is not None:
             headers[PROOF] = proof
@@ -330,11 +433,178 @@ class NrfTests(NetworkTestCase):
         self.assertEqual(json.loads(self.ask(SMF).body), {"error": "unauthorized_client"})
         self.expect(client.request("GET", "/other"), 404, "RESOURCE_URI_STRUCTURE_NOT_FOUND")
 
+    FORM = {"content-type": "application/x-www-form-urlencoded"}
+
+    def last_nrf_reason(self) -> str:
+        return str(json.loads(self.nrf_log().read_text().splitlines()[-1])["reason"])
+
+    def control(self, method: str, name: str, query: str = "", who: NfIdentity = HUB) -> Any:
+        """Isolate a function or release it."""
+        return self.client(who, NRF).request(method, f"/lab-isolation/v1/functions/{name}{query}")
+
+    def test_what_a_function_says_about_itself_must_fit_its_certificate(self) -> None:
+        """TS 33.501 clause 13.4.1.1.2: the NRF shall verify type and network."""
+        wrong: Any = ({"nfType": "SMF"}, {"nfType": "amf"}, {"requesterPlmn": '{"mcc":"002","mnc":"02"}'})
+        for changes in wrong:
+            with self.subTest(changes=changes):
+                answer = self.ask(**changes)
+                self.assertEqual((answer.status, json.loads(answer.body)), (400, {"error": "invalid_client"}))
+                self.assertEqual(self.last_nrf_reason(), "claims_do_not_match_certificate")
+        self.assertEqual(self.ask(requesterPlmn='{"mcc":"001","mnc":"01"}').status, 200)
+        for bad in ("5", '{"mcc":"001"}', '{"mcc":"1","mnc":"01"}', '{"mcc":1,"mnc":1}',
+                    '{"mcc":"001","mnc":"01","x":1}', '{"mcc":"\u0660\u0660\u0661","mnc":"01"}'):
+            for name in ("requesterPlmn", "targetPlmn"):
+                self.assertEqual(json.loads(self.ask(AMF, **{name: bad}).body), {"error": "invalid_request"})
+        query = sba_service.urlencode({
+            "target-nf-type": "UDM", "requester-nf-type": "SMF", "service-names": SDM, "snssais": SNSSAI,
+        })
+        self.expect(self.client(AMF, NRF).request("GET", f"/nnrf-disc/v1/nf-instances?{query}"), 403)
+
+    def test_registering_again_and_wrong_profiles(self) -> None:
+        self.assertEqual(self.register(AMF).status, 200)
+        self.client(AMF, NRF).request("DELETE", f"/nnrf-nfm/v1/nf-instances/{AMF.instance_id}")
+        self.assertEqual(json.loads(self.ask().body), {"error": "unauthorized_client"})
+        answer = self.register(AMF)
+        self.assertEqual(answer.status, 201)
+        self.assertEqual(answer.headers["location"], f"/nnrf-nfm/v1/nf-instances/{AMF.instance_id}")
+        for changes in list[Any]([
+            {"nfInstanceId": SMF.instance_id}, {"nfType": None}, {"nfStatus": "SUSPENDED"}, {"nfStatus": True},
+        ]):
+            self.expect(self.register(AMF, **changes), 400, "MANDATORY_IE_INCORRECT")
+        client, path = self.client(AMF, NRF), f"/nnrf-nfm/v1/nf-instances/{AMF.instance_id}"
+        for body in (b"", b"[]", b"5", b"\xff", b'{"nfType":"AMF","nfType":"AMF"}', b"\xef\xbb\xbf{}"):
+            self.expect(client.request("PUT", path, {}, body), 400, "MANDATORY_IE_INCORRECT")
+        self.expect(client.request("GET", path), 405)
+        # A valid certificate alone does not make a function known to the operator
+        self.expect(self.register(HUB), 403)
+        self.assertEqual(self.last_nrf_reason(), "function_not_enrolled")
+        self.expect(self.client(HUB, NRF).request(
+            "DELETE", f"/nnrf-nfm/v1/nf-instances/{HUB.instance_id}"), 403)
+
+    def test_a_function_cannot_raise_its_rights_when_it_registers(self) -> None:
+        self.assertEqual(self.register(
+            SMF, sNssais=[{"sst": 2}], nfServices=[{"serviceName": UECM}], allowedNfTypes=["SMF"],
+        ).status, 200)
+        self.assertEqual(json.loads(self.ask(SMF, UECM).body), {"error": "invalid_scope"})
+        self.assertEqual(json.loads(self.ask(SMF, targetSnssaiList='[{"sst":2}]').body), {"error": "invalid_scope"})
+
+    def test_paths_and_methods_that_do_not_exist(self) -> None:
+        client, name = self.client(AMF, NRF), AMF.instance_id
+        for method, path in (
+            ("GET", "/oauth2/token"), ("POST", "/oauth2/token/"), ("POST", "/x/../oauth2/token"),
+            ("POST", "//x/oauth2/token"), ("POST", "/oauth2/token#x"), ("PUT", "/nnrf-disc/v1/nf-instances"),
+            ("PUT", f"/nnrf-nfm/v1/nf-instances/{name.upper().replace('0', 'A')}"), ("PUT", "/nnrf-nfm/v1/nf-instances/"),
+            ("PUT", f"/nnrf-nfm/v1/nf-instances/{name}/x"), ("PUT", f"/nnrf-nfm/v1/nf-instances/{name[:-1]}"),
+            ("PUT", f"/nnrf-nfm/v2/nf-instances/{name}"), ("PUT", "/lab-isolation/v1/functions/x"),
+        ):
+            with self.subTest(path=path):
+                self.expect(client.request(method, path, self.FORM), 404, "RESOURCE_URI_STRUCTURE_NOT_FOUND")
+
+    def test_forms_that_can_be_read_in_two_ways(self) -> None:
+        good = sba_service.token_request(AMF, "UDM", SDM, "1-0000a1")[3]
+        client = self.client(AMF, NRF)
+        self.assertEqual(client.request("POST", "/oauth2/token", self.FORM, good).status, 200)
+        for body in (
+            good + b"&x", good + b"&x=", good + b"&=1", good + b"&", b"&" + good, good + b"&x=%zz",
+            good + b"&x=%4", good + b"&x=%ff", good + b"&nfType=AMF", good + b"&%6efType=SMF",
+            good.replace(b"targetNfType=UDM", b"targetNfType=U%0ADM"),
+            good.replace(b"targetNfType=UDM", b"targetNfType=" + b"U" * 65),
+            good.replace(b"scope=nudm-sdm", b"scope=+nudm-sdm"), good.replace(b"scope=nudm-sdm", b"scope=a%0Ab"),
+            good.replace(b"0000a1", b"0000a"), good.replace(b"sst%22%3A+1", b"sst%22%3A+256"),
+            good.replace(b"sst%22%3A+1", b"sst%22%3A+1.0"), good.replace(b"sst%22%3A+1", b"sst%22%3A+-1"),
+        ):
+            with self.subTest(body=body):
+                answer = client.request("POST", "/oauth2/token", self.FORM, body)
+                self.assertEqual((answer.status, json.loads(answer.body)), (400, {"error": "invalid_request"}))
+
+    def test_a_proxy_asks_for_a_consumer(self) -> None:
+        def ask(who: NfIdentity, proof: str | None, consumer: NfIdentity = AMF) -> Any:
+            method, path, headers, body = sba_service.token_request(consumer, "UDM", SDM, "1-0000a1")
+            more = {} if proof is None else {PROOF: proof}
+            return self.client(who, NRF).request(method, path, {**headers, **more}, body)
+
+        answer = ask(SCP, self.proof(AMF, "NRF"))
+        self.assertEqual(answer.status, 200, answer.body)
+        self.assertEqual(jws.read(json.loads(answer.body)["access_token"])[1]["sub"], AMF.instance_id)
+        self.expect(ask(SCP, None, SCP), 403, "CCA_VERIFICATION_FAILURE")
+        self.assertEqual(self.last_nrf_reason(), "proof_missing")
+        self.expect(ask(SCP, self.proof(AMF, "UDM")), 403, "CCA_VERIFICATION_FAILURE")
+        self.assertEqual(self.last_nrf_reason(), "proof_for_another_audience")
+        self.expect(ask(SCP, self.proof(AMF, "NRF", clock=lambda: time.time() - 60)), 403, "CCA_VERIFICATION_FAILURE")
+        self.assertEqual(self.last_nrf_reason(), "proof_expired")
+        for who, proof, code in (
+            (AMF, self.proof(AMF, "NRF"), "unauthorized_client"),  # Only a proxy may forward
+            (SCP, self.proof(SMF, "NRF"), "invalid_client"), (SCP, "x", "invalid_client"),
+        ):
+            self.assertEqual(json.loads(ask(who, proof).body), {"error": code})
+
+    def test_isolation_and_its_limits(self) -> None:
+        amf, amf_2, smf = AMF.instance_id, AMF_2.instance_id, SMF.instance_id
+
+        def isolated(name: str, query: str = "") -> bool:
+            answer = self.control("PUT", name, query)
+            self.assertEqual(answer.status, 200, answer.body)
+            return bool(json.loads(answer.body)["isolated"])
+
+        self.assertFalse(isolated(smf))  # The last one of its type
+        self.assertEqual(self.last_nrf_reason(), "limit_for_automatic_isolation")
+        self.assertTrue(isolated(amf))
+        self.assertTrue(isolated(amf))  # Again
+        self.assertFalse(isolated(amf_2))  # Only one at a time without an operator
+        self.assertTrue(isolated(amf_2, "?operator=true"))
+        self.assertEqual(json.loads(self.ask().body), {"error": "unauthorized_client"})
+        self.expect(self.register(AMF), 403)
+        self.assertEqual(self.last_nrf_reason(), "function_isolated")
+        self.assertEqual(self.control("DELETE", amf).status, 204)
+        self.assertEqual(json.loads(self.ask().body), {"error": "unauthorized_client"})
+        self.assertEqual(self.last_nrf_reason(), "function_not_registered")
+        self.assertEqual(self.register(AMF).status, 201)
+        self.token()
+        unknown = "0000000f-0000-4000-8000-000000000000"
+        for method in ("PUT", "DELETE"):
+            self.expect(self.control(method, unknown), 400, "MANDATORY_IE_INCORRECT")
+            self.expect(self.control(method, amf, "?operator=yes"), 400, "MANDATORY_IE_INCORRECT")
+        self.expect(self.control("GET", amf), 405)
+        self.token()
+
+    def test_an_isolation_survives_a_restart(self) -> None:
+        self.assertEqual(self.control("PUT", AMF.instance_id).status, 200)
+        self.nrf_server.close()
+        self.start_nrf()
+        self.expect(self.register(AMF), 403)
+        self.assertEqual(self.last_nrf_reason(), "function_isolated")
+        self.assertEqual(self.control("DELETE", AMF.instance_id).status, 204)
+        self.nrf_server.close()
+        self.start_nrf()
+        self.assertEqual(self.register(AMF).status, 201)
+
+    def test_a_restarted_receiver_hears_of_isolations_again(self) -> None:
+        """It has forgotten them, and a token from before would work again."""
+        token = self.token()
+        self.assertEqual(self.control("PUT", AMF.instance_id).status, 200)
+        self.udm_server.close()
+        self.start_producer(self.udm_server.port)
+        self.assertIn(self.register(UDM).status, (200, 201))
+        for _ in range(200):
+            self.get(AMF, token)
+            if self.last_reason() == "function_isolated":
+                return
+            time.sleep(0.02)
+        self.fail("the UDM was not told")
+
+    def test_no_token_without_an_audit_record(self) -> None:
+        log = self.nrf_log()
+        with log.open("a") as stream:
+            stream.write("changed\n")
+        answer = self.ask()
+        self.assertEqual((answer.status, answer.body), (500, b""))
+
     def test_only_the_hub_isolates(self) -> None:
         path = f"/lab-isolation/v1/functions/{AMF.instance_id}"
         for who in (AMF, SMF, SCP):
             for method in ("PUT", "DELETE"):
                 self.expect(self.client(who, NRF).request(method, path), 403)
+                self.assertEqual(self.last_nrf_reason(), "not_the_hub")
         # The proxy shows its own certificate, so nobody can use it to look like the Hub
         answer = self.client(HUB, SCP).request("PUT", path, {TARGET: "https://nrf.example"})
         self.expect(answer, 403)
@@ -344,7 +614,7 @@ class NrfTests(NetworkTestCase):
 class ProducerTests(NetworkTestCase):
     def test_a_good_request_gets_the_data(self) -> None:
         answer = self.get(AMF, self.token())
-        self.assertEqual((answer.status, json.loads(answer.body)), (200, {"dnn": "internet"}))
+        self.assertEqual((answer.status, json.loads(answer.body)), (200, CONTENTS["am-data"]))
 
     def test_refusals_have_the_form_of_the_specification(self) -> None:
         good = self.token()
@@ -362,14 +632,20 @@ class ProducerTests(NetworkTestCase):
             )
         self.expect(self.get(SMF, good), 403, "ACCESS_TOKEN_CLAIM_MISMATCH")
         self.assertEqual(self.last_reason(), "token_of_another_function")
-        answer = self.get(AMF, good, PATH.replace(SDM, UECM))
+        answer = self.get(AMF, good, REGISTRATION_PATH)
         self.expect(answer, 403)
         self.assertEqual(
             answer.headers["www-authenticate"],
             f'Bearer realm="/{UECM}", error="insufficient_scope", scope="{UECM}"',
         )
-        self.expect(self.get(AMF, good, PATH.split("?")[0]), 400, "MANDATORY_QUERY_PARAM_INCORRECT")
-        self.expect(self.get(AMF, good, PATH.replace("sm-data", "x")), 404, "DATA_NOT_FOUND")
+        session = self.token(SMF)
+        for query in ("", "?", "?single-nssai=", "?single-nssai=1", QUERY + "&" + QUERY[1:],
+                      "?single-nssai=%7B%22sst%22%3A256%7D", "?single-nssai=%zz", "?x"):
+            answer = self.get(SMF, session, SESSION_PATH.split("?")[0] + query)
+            self.expect(answer, 400, "MANDATORY_QUERY_PARAM_INCORRECT")
+        self.expect(self.get(SMF, session, SESSION_PATH.replace("0000a1", "0000a2")), 403,
+                    "ACCESS_TOKEN_CLAIM_MISMATCH")
+        self.expect(self.get(AMF, good, PATH.replace("am-data", "smf-select-data")), 404, "DATA_NOT_FOUND")
         self.expect(self.get(AMF, good, "/npcf/v1"), 404, "RESOURCE_URI_STRUCTURE_NOT_FOUND")
 
     def test_nothing_is_served_without_an_audit_record(self) -> None:
@@ -391,7 +667,7 @@ class ProxyTests(NetworkTestCase):
         self.assertEqual(answer.status, 200, answer.body)
         token = json.loads(answer.body)["access_token"]
         answer = self.through_proxy(AMF, token, proof)
-        self.assertEqual((answer.status, json.loads(answer.body)), (200, {"dnn": "internet"}))
+        self.assertEqual((answer.status, json.loads(answer.body)), (200, CONTENTS["am-data"]))
         self.expect(self.through_proxy(AMF, token, None), 403, "CCA_VERIFICATION_FAILURE")
 
     def test_the_caller_cannot_choose_any_other_target(self) -> None:
@@ -485,7 +761,7 @@ class ProxyTests(NetworkTestCase):
         token, client = self.token(), self.client(AMF, SCP)
         for expected in ("review", "isolate"):
             for _ in range(6):
-                answer = client.request("GET", PATH.replace(SDM, UECM), {
+                answer = client.request("GET", REGISTRATION_PATH, {
                     TARGET: ROOT, "authorization": f"Bearer {token}",
                     PROOF: self.proof(AMF, "UDM"),
                 })
@@ -501,6 +777,10 @@ class ProxyTests(NetworkTestCase):
         self.hub.release(AMF.instance_id, "alice")
         self.assertTrue(notifier.wait())
         self.assertEqual(self.register(AMF).status, 201)
+        # It got its rights back, but not its subscribers
+        self.expect(self.get(AMF, self.token()), 403)
+        self.assertEqual(self.last_reason(), "subscriber_not_served")
+        self.attach(AMF)
         self.assertEqual(self.get(AMF, self.token()).status, 200)
 
     def test_the_proxy_itself_stops_an_isolated_function(self) -> None:
@@ -560,6 +840,35 @@ class ProxyTests(NetworkTestCase):
         self.start_producer(self.udm_server.port)
         self.assertTrue(notifier.wait())
         self.expect(self.get(AMF, token), 403)
+
+    def test_a_change_during_a_notice_is_not_lost(self) -> None:
+        """A release while the isolation is still on its way must follow it."""
+        port, seen = self.udm_server.port, []
+        self.udm_server.close()
+        if notifier := getattr(self, "notifier", None):  # The C++ NRF has its own inside
+            self.nrf.subscribe(notifier.isolation_changed)
+        arrived, go_on = threading.Event(), threading.Event()
+        self.addCleanup(go_on.set)
+
+        def slow(_caller: Any, request: Any) -> Any:
+            notice = json.loads(request.body)
+            if notice["nfInstanceUri"].endswith(AMF.instance_id):
+                seen.append(notice["event"])
+                if notice["event"] == "NF_DEREGISTERED":
+                    arrived.set()
+                    go_on.wait(5)
+            return Response(204)
+
+        self.udm_server = self.serve(UDM, slow, port=port)
+        self.hub.isolate(AMF.instance_id, "alice")
+        self.assertTrue(arrived.wait(5))
+        self.hub.release(AMF.instance_id, "alice")
+        go_on.set()
+        for _ in range(200):
+            if seen[-1] == "NF_REGISTERED":
+                break
+            time.sleep(0.02)
+        self.assertEqual(seen[-2:], ["NF_DEREGISTERED", "NF_REGISTERED"])
 
     def test_an_unreachable_producer_is_no_refusal(self) -> None:
         token = self.token()

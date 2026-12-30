@@ -9,9 +9,10 @@ This page checks what the project claims against what was measured. Each plot is
 | Claim | Measured | Holds? |
 | --- | --- | --- |
 | Encryption alone does not stop altered packets, integrity protection does | 50.66% accepted, against 0 of 25,000 | Yes, in the simulation |
-| Checks of each request stop attacks that TLS lets through | 8 of 8 kinds stopped, with TLS alone 1 of 8 | Yes, for these eight |
-| The checks cost little time | 0.65 ms more for each request in Python, and 2.5 ms with the proxy | Depends on the time limit of the service |
-| C++ is faster | 242 µs against 1,059 µs, and 5,205 against 1,127 requests per second | Yes |
+| Checks of each request stop attacks that TLS lets through | 11 of 12 kinds stopped, with TLS alone 1 of 12 | Yes, except for one known gap |
+| The checks cost little time | 0.63 ms more for each request in Python, and 2.5 ms with the proxy | Depends on the time limit of the service |
+| C++ is faster | 246 µs against 1,039 µs, and 5,237 against 1,042 requests per second | Yes |
+| One function cannot read every subscriber | An AMF got no subscriber of another AMF. The check costs 1.3 µs with 100,000 subscribers. | Yes, except just after an authentication |
 | Access ends quickly when trust is lost | Within the interval at which the device asks, at most 0.91 s when it asks every second | Yes |
 | Access ends when the Hub fails | 4.5 s at the device and 15.4 s for the slice at most; the limits are 5 s and 16 s | Yes |
 | The Hub makes no wrong decision under overload | 0 wrong decisions for 1,000 devices, with 10,192 requests sent again | Yes |
@@ -34,11 +35,13 @@ The attack flips two matching bits, so that the checksum stays correct. The [res
 
 ![Number of attacks stopped for seven kinds of protection](plots/attacks-stopped.svg)
 
-The eight attacks were chosen to test the checks. "All stopped" is therefore not a measure of security in general. One important attack is missing here because nothing stops it: a valid function that reads the data of every subscriber (T11 in the [threat analysis](design/threat-and-risk-analysis.md)).
+The twelve attacks were chosen to test the checks, so their number is not a measure of security in general. Nothing stops one of them: a compromised AMF that takes over a subscriber just after an authentication, before the right AMF does (T11 in the [threat analysis](design/threat-and-risk-analysis.md)). The standard has the same gap.
 
 ![Median time of a request in Python and C++](plots/request-time.svg)
 
 ![Requests per second in Python and C++](plots/request-rate.svg)
+
+In both plots, one C++ client sends the same requests to both versions. "A token from the NRF" includes the signature for the new token.
 
 ## Time until access ends
 

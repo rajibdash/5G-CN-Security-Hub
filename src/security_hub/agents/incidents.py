@@ -64,6 +64,7 @@ class SignalKind(str, Enum):
     NEW_OPERATION = "new_operation"
     REFUSED_EVIDENCE = "refused_evidence"
     REFUSED_CONNECTION = "refused_connection"
+    AI_MISUSE = "ai_misuse"
 
 
 class Priority(str, Enum):

@@ -1,21 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 194" role="img" font-family="-apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 238" role="img" font-family="-apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
 <title>C++ serves more requests</title>
-<rect width="760" height="194" fill="#ffffff"/>
+<rect width="760" height="238" fill="#ffffff"/>
 <text x="24.0" y="32.0" font-size="17" fill="#191919" text-anchor="start" font-weight="600">C++ serves more requests</text>
 <text x="24.0" y="53.0" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Requests per second, 32 at once, on one laptop</text>
 <rect x="24.0" y="67" width="12" height="12" rx="3" fill="#257de0"/>
 <text x="42.0" y="77.5" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Python</text>
 <rect x="107.2" y="67" width="12" height="12" rx="3" fill="#f47230"/>
 <text x="125.2" y="77.5" font-size="13" fill="#666666" text-anchor="start" font-weight="400">C++</text>
-<text x="143.0" y="115.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">All checks</text>
-<path d="M153.0 96.0h107.9q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-107.9z" fill="#257de0"/>
-<text x="270.9" y="107.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">1,127</text>
-<path d="M153.0 112.0h513.0q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-513.0z" fill="#f47230"/>
-<text x="676.0" y="123.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">5,205</text>
-<text x="143.0" y="159.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">Through the proxy</text>
-<path d="M153.0 140.0h29.2q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-29.2z" fill="#257de0"/>
-<text x="192.2" y="151.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">334</text>
-<path d="M153.0 156.0h158.2q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-158.2z" fill="#f47230"/>
-<text x="321.2" y="167.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">1,633</text>
-<line x1="153.0" y1="90.0" x2="153.0" y2="178.0" stroke="#b3b3b3"/>
+<text x="164.0" y="115.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">All checks</text>
+<path d="M174.0 96.0h75.5q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-75.5z" fill="#257de0"/>
+<text x="259.5" y="107.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">1,042</text>
+<path d="M174.0 112.0h395.7q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-395.7z" fill="#f47230"/>
+<text x="579.7" y="123.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">5,237</text>
+<text x="164.0" y="159.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">Through the proxy</text>
+<path d="M174.0 140.0h20.8q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-20.8z" fill="#257de0"/>
+<text x="204.8" y="151.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">325</text>
+<path d="M174.0 156.0h107.8q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-107.8z" fill="#f47230"/>
+<text x="291.8" y="167.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">1,465</text>
+<text x="164.0" y="203.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">A token from the NRF</text>
+<path d="M174.0 184.0h103.0q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-103.0z" fill="#257de0"/>
+<text x="287.0" y="195.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">1,402</text>
+<path d="M174.0 200.0h492.0q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-492.0z" fill="#f47230"/>
+<text x="676.0" y="211.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">6,498</text>
+<line x1="174.0" y1="90.0" x2="174.0" y2="222.0" stroke="#b3b3b3"/>
 </svg>

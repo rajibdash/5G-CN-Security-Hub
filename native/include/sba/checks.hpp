@@ -2,6 +2,7 @@
 // Description: The decisions of a producer and a proxy, without any network code.
 #pragma once
 
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -11,6 +12,8 @@
 
 namespace sba {
 
+constexpr double kClockSkew = 2;  // The clocks of two hosts are never exactly equal
+
 struct Response {
   int status = 0;
   Fields headers = {};
@@ -18,7 +21,7 @@ struct Response {
 };
 
 // Return JSON as an answer.
-Response answer(int status, const Json& value);
+Response answer(int status, const Json& value, Fields headers = {});
 
 // Return an error as ProblemDetails (TS 29.571), without the exact reason.
 Response problem(int status, const std::string& cause = "", Fields headers = {});
@@ -26,6 +29,34 @@ Response problem(int status, const std::string& cause = "", Fields headers = {})
 // Turn a reason into the answer that TS 29.500 clauses 6.7.3 and 6.7.5 ask for.
 Response refusal(const std::string& reason, const std::string& api, const std::string& service,
                  bool has_proof);
+
+// A clock that never runs backwards, so that an expired token stays expired.
+class SteadyTime {
+ public:
+  // Return the time, or refuse when it is no number.
+  double at(double now);
+
+ private:
+  double latest_ = 0;
+};
+
+// Finds out who is really asking, also when a proxy forwards the request. The proxy proves
+// only its own identity, so the consumer behind it has to add its own signed proof.
+class CallerCheck {
+ public:
+  CallerCheck(std::string own_type, std::set<std::string> proxies, const ProofVerifier& proofs)
+      : own_type_(std::move(own_type)), proxies_(std::move(proxies)), proofs_(proofs) {}
+
+  // Return the consumer behind a request, or refuse.
+  Identity consumer(const Identity& caller, const std::optional<std::string>& proof,
+                    double now) const;
+
+ private:
+  const std::string own_type_;
+  const std::set<std::string> proxies_;
+  const ProofVerifier& proofs_;
+  const long long longest_proof_s_ = 10;
+};
 
 // What the operator allows at one producer.
 struct ProducerPolicy {
@@ -36,14 +67,13 @@ struct ProducerPolicy {
   std::map<std::string, std::set<std::string>> services;  // Service to consumer types
   std::set<std::string> proxies;
   long long longest_token_s = 300;
-  long long longest_proof_s = 10;
 };
 
 struct ProducerRequest {
   Identity caller;  // What TLS has proved
   std::string token;
   std::string service;
-  std::string slice;
+  std::optional<std::string> slice;  // Nothing if the request concerns no slice
   std::optional<std::string> proof;
 };
 
@@ -52,8 +82,11 @@ class ProducerCheck {
  public:
   ProducerCheck(ProducerPolicy policy, const ProofVerifier& proofs);
 
-  // Return the consumer's id, or throw Refused.
-  std::string check(const ProducerRequest& request, double now);
+  // A producer's own rule for one request. It gets the consumer and the time.
+  using Rule = std::function<void(const Identity& consumer, double now)>;
+
+  // Return the consumer's id, or throw Refused. ``rule`` is asked last.
+  std::string check(const ProducerRequest& request, double now, const Rule& rule = nullptr);
 
   // Refuse an isolated function at once instead of when its token ends.
   void isolation_changed(const std::string& id, bool isolated);
@@ -61,12 +94,10 @@ class ProducerCheck {
   const ProducerPolicy& policy() const { return policy_; }
 
  private:
-  Identity consumer(const ProducerRequest& request, double now) const;
-
   ProducerPolicy policy_;
-  const ProofVerifier& proofs_;
+  CallerCheck callers_;
   std::set<std::string> isolated_;
-  double latest_ = 0;  // A clock that is set back must not revive a token
+  SteadyTime time_;
 };
 
 // What one function did since the Hub last asked.

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import functools
 import json
+import math
 import os
 import sys
 from collections.abc import Callable
@@ -24,12 +25,28 @@ def parse_json(text: str) -> Any:
     """Parse JSON, reporting any malformed input as ValueError.
 
     A repeated key is refused: programs differ in which value they keep, so a
-    reviewer and this code could read the same file differently.
+    reviewer and this code could read the same file differently. ``NaN`` and ``Infinity``
+    are refused, because they are not JSON, although Python would accept them. So are
+    numbers that are too large, which Python would turn into ``Infinity``.
     """
     try:
-        return json.loads(text, object_pairs_hook=_unique_keys)
+        return json.loads(text, object_pairs_hook=_unique_keys, parse_constant=_no_number,
+                          parse_float=_finite)
     except RecursionError:
         raise ValueError("JSON is nested too deeply") from None
+
+
+def _no_number(name: str) -> None:
+    """Refuse a word that Python would read as a number."""
+    raise ValueError(f"{name} is not JSON")
+
+
+def _finite(text: str) -> float:
+    """Read a number that is not too large."""
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("a number is too large")
+    return value
 
 
 def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:

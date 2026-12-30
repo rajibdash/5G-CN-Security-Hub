@@ -10,8 +10,7 @@
 #include <openssl/x509v3.h>
 
 #include <algorithm>
-#include <fstream>
-#include <iterator>
+#include <cstdio>
 #include <set>
 #include <sstream>
 #include <vector>
@@ -146,6 +145,31 @@ bool is_signed_by(const Token& token, EVP_PKEY* key) {
   return good;
 }
 
+std::string sign_token(const Json& claims, EVP_PKEY* key, const std::string& kid) {
+  const ClearErrors clear;
+  const Json header = {{"alg", "ES256"}, {"typ", "JWT"}, {"kid", kid}};
+  const std::string message =
+      encode_base64url(header.dump()) + "." + encode_base64url(claims.dump());
+  const Context context(EVP_MD_CTX_new());
+  std::size_t length = 0;
+  if (!context ||
+      EVP_DigestSignInit(context.get(), nullptr, EVP_sha256(), nullptr, key) != 1 ||
+      EVP_DigestSign(context.get(), nullptr, &length, bytes(message), message.size()) != 1)
+    throw std::runtime_error("cannot sign a token");
+  std::vector<unsigned char> der(length);
+  if (EVP_DigestSign(context.get(), der.data(), &length, bytes(message), message.size()) != 1)
+    throw std::runtime_error("cannot sign a token");
+  // A token has both numbers side by side with 32 bytes each, not in ASN.1
+  const unsigned char* place = der.data();
+  const Signature signature(d2i_ECDSA_SIG(nullptr, &place, static_cast<long>(length)));
+  std::string raw(64, '\0');
+  auto* output = reinterpret_cast<unsigned char*>(raw.data());
+  if (!signature || BN_bn2binpad(ECDSA_SIG_get0_r(signature.get()), output, 32) != 32 ||
+      BN_bn2binpad(ECDSA_SIG_get0_s(signature.get()), output + 32, 32) != 32)
+    throw std::runtime_error("cannot sign a token");
+  return message + "." + encode_base64url(raw);
+}
+
 bool is_p256(EVP_PKEY* key) {
   char name[32] = {};
   std::size_t length = 0;
@@ -155,16 +179,30 @@ bool is_p256(EVP_PKEY* key) {
 }
 
 std::string read_file(const std::string& path) {
-  std::ifstream stream(path, std::ios::binary);
-  if (!stream) throw std::runtime_error("cannot read " + path);
-  std::string text{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
-  if (stream.bad()) throw std::runtime_error("cannot read " + path);
+  // Not a C++ stream: it would hide a read error and make a damaged file look empty
+  const std::unique_ptr<std::FILE, Deleter<std::fclose>> file(std::fopen(path.c_str(), "rb"));
+  if (!file) throw std::runtime_error("cannot read " + path);
+  std::string text;
+  char part[4'096];
+  while (const std::size_t count = std::fread(part, 1, sizeof part, file.get()))
+    text.append(part, count);
+  if (std::ferror(file.get())) throw std::runtime_error("cannot read " + path);
   return text;
 }
 
 PublicKey load_public_key(const std::string& path) {
   const std::string text = read_file(path);
   PublicKey key(PEM_read_bio_PUBKEY(open_text(text).get(), nullptr, nullptr, nullptr));
+  if (!is_p256(key.get())) throw std::runtime_error(path + ": ES256 needs a P-256 key");
+  return key;
+}
+
+PrivateKey load_private_key(const std::string& path) {
+  const ClearErrors clear;
+  const std::string text = read_file(path);
+  // An empty password, so that OpenSSL never waits for somebody to type one
+  char none[] = "";
+  PrivateKey key(PEM_read_bio_PrivateKey(open_text(text).get(), nullptr, nullptr, none));
   if (!is_p256(key.get())) throw std::runtime_error(path + ": ES256 needs a P-256 key");
   return key;
 }

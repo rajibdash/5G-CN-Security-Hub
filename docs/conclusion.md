@@ -44,11 +44,13 @@ Three independent tools support these rules. SGP4 confirms the orbit calculation
 
 When the Hub itself is down, access still ends: the device's filter locks within 5 seconds, and a watchdog outside the Hub withdraws the slice within about 16 seconds. Under twice the load that the Hub accepts, no check was skipped. All of this was measured on one computer with a lab model of the core.
 
-The zero-trust demonstration covers network functions. Each request needs a short-lived token that works for one function, service, and slice, and a stolen token is refused. The Hub can have a compromised function isolated, but it never cuts off the last function of its type without an operator. Unusual signaling asks for a review, but quiet misuse goes unnoticed. The network functions are lab models. The proxy and the token check also exist in C++; on the same computer, they answered about four times as fast and stopped the same attacks.
+The zero-trust demonstration covers network functions. Each request needs a short-lived token that works for one function, service, and slice, and a stolen token is refused. An AMF reads only the subscribers that it serves. The Hub can have a compromised function isolated, but it never cuts off the last function of its type without an operator. Unusual signaling asks for a review, but quiet misuse goes unnoticed. The network functions are lab models. The NRF, the UDM, and the proxy also exist in C++; on the same computer, they answered faster and stopped the same attacks.
+
+The AI domain demonstration shows AI agents on a phone and at an edge site that turn against the network. A gate checks each of their requests again, limits what all agents of a host may change, and ends every change by itself. A person approves changes with great impact. An agent that stays within its limits but has a bad intention is not noticed.
 
 ## Limits of this work
 
-- Many functions of the design have no code, for example the correlation of events, administrator access, and protection of the user plane. The [scope page](scope.md) lists them.
+- Many functions of the design have no code, for example the correlation of events, administrator access, and protection of the user plane. Of the functions of the SA core, only some have code; [all are listed](design/ps-and-ai-domain-security.md#2-each-function-of-the-5g-sa-core). The [scope page](scope.md) lists them.
 - The design has not been deployed or tested in an operator network, and the Hub integrations are proposals rather than standardized 3GPP interfaces.
 - The prototype uses synthetic data. Its models are not calibrated for real traffic and must not drive production decisions.
 - The simulation covers packets only. It does not model radio waveforms, a real NR protocol stack, or an attacker's ability to intercept a transmission.

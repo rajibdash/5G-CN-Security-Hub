@@ -653,12 +653,15 @@ void Loop::run(const std::function<bool()>& stop) {
       next_reload_ = now + std::chrono::seconds(1);
       reload_revocations();
     }
+    while (!timers_.empty() && timers_.begin()->first <= now)
+      timers_.extract(timers_.begin()).mapped()();
     if (sockets[0].revents) accept_all();
     for (std::size_t i = 1; i < sockets.size(); ++i) {
       Connection& connection = *connections_.at(ids[i]);
       if (sockets[i].revents || connection.busy()) connection.on_ready(sockets[i].revents);
     }
     next = now + std::chrono::seconds(1);
+    if (!timers_.empty()) next = std::min(next, timers_.begin()->first);
     // A new connection may appear while this runs. The map keeps the others in place
     for (auto& [id, connection] : connections_) {
       next = std::min(next, connection->check_time(now));
@@ -668,6 +671,8 @@ void Loop::run(const std::function<bool()>& stop) {
     std::erase_if(connections_, [](const auto& item) { return item.second->closed(); });
     for (const auto& [id, connection] : connections_) busy |= connection->busy();
   }
+  timers_.clear();
+  for (auto& [id, connection] : connections_) connection->finish();
 }
 
 }  // namespace sba

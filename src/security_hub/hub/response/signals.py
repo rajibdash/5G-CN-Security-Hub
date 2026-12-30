@@ -64,6 +64,8 @@ def from_audit_record(record: Mapping[str, Any]) -> Signal | None:
         return None
     if event == "ps_domain_connect":
         source, kind = Source.HUB, SignalKind.REFUSED_CONNECTION
+    elif event == "ai_action_misuse":
+        source, kind = Source.HUB, SignalKind.AI_MISUSE
     elif event in ("evidence_evaluated", "request_refused"):
         if reason in ("blocked_in_the_audit_log", "slice_change_failed"):
             return None  # The Hub or the core failed here, not the device
@@ -77,6 +79,6 @@ def from_audit_record(record: Mapping[str, Any]) -> Signal | None:
     return Signal(
         f"audit:{record['sequence']}", datetime.fromisoformat(record["recorded_at"]).timestamp(),
         source, kind, SubjectType.DEVICE,
-        record["subject"].split("/")[0],  # An agent is named "device/agent"
+        record["subject"].split("/")[0],  # An agent is named "device/agent" or "site/agent"
         reason,
     )

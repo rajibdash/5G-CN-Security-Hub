@@ -84,7 +84,13 @@ class Loop {
   void send(const std::string& host, int port, const std::string& server_id, Request request,
             Receiver receiver);
 
-  // Work until ``stop`` returns true.
+  // Call a function once, after some time.
+  void after(std::chrono::milliseconds wait, std::function<void()> action) {
+    timers_.emplace(Clock::now() + wait, std::move(action));
+  }
+
+  // Work until ``stop`` returns true. Every open request then gets no answer, while the
+  // objects that wait for one still exist.
   void run(const std::function<bool()>& stop);
 
   const Limits& limits() const { return limits_; }
@@ -106,6 +112,7 @@ class Loop {
   std::map<uint64_t, std::unique_ptr<Connection>> connections_;
   std::string revoked_state_;
   Clock::time_point next_reload_;
+  std::multimap<Clock::time_point, std::function<void()>> timers_;
 };
 
 }  // namespace sba

@@ -140,6 +140,14 @@ PARTS = (
     ),
     Part(
         "Part 10",
+        "Security of the SA Core, the PS Domain, and the AI Domain",
+        "docs/design/ps-and-ai-domain-security.md",
+        "Goes through every function of the 5G standalone core with its threat and state, "
+        "and shows how AI agents on devices and at edge sites could attack the PS domain "
+        "through the AI domain, what stops each attack, and what stays open.",
+    ),
+    Part(
+        "Part 11",
         "Threat and Risk Analysis",
         "docs/design/threat-and-risk-analysis.md",
         "Rates each threat and shows what prevents, detects, and stops it, with a test as "
@@ -147,7 +155,7 @@ PARTS = (
         "of the code.",
     ),
     Part(
-        "Part 11",
+        "Part 12",
         "Agentic AI Identity and Access Management",
         "docs/design/agentic-ai-identity-framework.md",
         "Shows how AI agents receive verifiable identities, narrow and short-lived "
@@ -155,7 +163,7 @@ PARTS = (
         "these controls around a 5G core.",
     ),
     Part(
-        "Part 12",
+        "Part 13",
         "6G Access-Stratum Security",
         "docs/design/6g-access-stratum-security.md",
         "Looks ahead to 6G radio security: 256-bit algorithms, authenticated "
@@ -163,7 +171,7 @@ PARTS = (
         "against false base stations, and key separation.",
     ),
     Part(
-        "Part 13",
+        "Part 14",
         "AI Infusion in the 6G Core",
         "docs/design/6g-core-ai-infusion.md",
         "Compares AI placed inside network functions with a separate AI subsystem, and "
@@ -171,7 +179,7 @@ PARTS = (
         "authority over network actions.",
     ),
     Part(
-        "Part 14",
+        "Part 15",
         "OTA Bit-Flip Simulation Design",
         "docs/design/ota-bit-flip-simulation-design.md",
         "Specifies a safe, isolated simulation of bit-flipping attacks on encrypted 5G "
@@ -179,49 +187,49 @@ PARTS = (
         "status of the current implementation.",
     ),
     Part(
-        "Part 15",
+        "Part 16",
         "AI Agents and ML Baseline Guide",
         "docs/guides/ai-agents.md",
         "A practical guide to the prototype code: safety boundaries, components, "
         "training the baseline model, and running the demonstrations.",
     ),
     Part(
-        "Part 16",
+        "Part 17",
         "Deployment Guide",
         "docs/guides/deployment.md",
         "Explains how to install the prototype directly or in a container, check that "
         "it works, operate it safely in a lab, and remove it.",
     ),
     Part(
-        "Part 17",
+        "Part 18",
         "Simulation Results",
         "docs/results.md",
         "Lists how many altered packets each protection mode let through, measured over "
         "five independent runs of 5,000 packets for each attack.",
     ),
     Part(
-        "Part 18",
+        "Part 19",
         "Claims and Measurements",
         "docs/measurements.md",
         "Compares each claim with the measured value, shows plots of the results, and names "
         "the claims that do not hold.",
     ),
     Part(
-        "Part 19",
+        "Part 20",
         "Use Cases",
         "docs/use-cases.md",
-        "Describes eleven uses of the Hub, how to try each one, the test that proves it, and "
+        "Describes twelve uses of the Hub, how to try each one, the test that proves it, and "
         "the cases that are not covered.",
     ),
     Part(
-        "Part 20",
+        "Part 21",
         "Scope and Limitations",
         "docs/scope.md",
         "Defines what the project covers and what it does not, lists its limitations and "
         "their consequences, compares the design with the code, and says who can use it.",
     ),
     Part(
-        "Part 21",
+        "Part 22",
         "Conclusion",
         "docs/conclusion.md",
         "Summarizes what the design establishes, what the prototype shows, the limits "

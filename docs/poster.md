@@ -4,7 +4,7 @@
 
 <p align="center">Rajib Dash · Research prototype · <a href="https://github.com/rajibdash/5G-CN-Security-Hub">Repository</a> · <a href="design/security-hub-design.md">Full design document</a></p>
 
-<p align="center"><a href="poster.svg"><img src="poster.svg" width="900" alt="Project poster. The Security Hub advises the 5G core and stays outside the user-data path. Devices connect over a ground cell or a satellite. A device starts in quarantine, shows evidence, and reaches production when every check passes; it loses access when trust drops. Network functions need a token for each service, a proxy counts refused requests, and an operator decides about an isolation. Another diagram shows the ten connections of a proposed 6G AI domain. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
+<p align="center"><a href="poster.svg"><img src="poster.svg" width="900" alt="Project poster. The Security Hub advises the 5G core and stays outside the user-data path. Devices connect over a ground cell or a satellite. A device starts in quarantine, shows evidence, and reaches production when every check passes; it loses access when trust drops. Network functions need a token for each service, a proxy counts refused requests, and an operator decides about an isolation. Another diagram shows the ten connections of a proposed 6G AI domain, and one more how a gate checks what AI agents ask of the network. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
 
 <p align="center"><em>Select the poster to open it at full size. It is also available <a href="poster.jpg">as a JPEG</a>. The sections below give the details.</em></p>
 
@@ -157,7 +157,7 @@ flowchart TB
 Compute and sensing resources can also support the AI domain. Source A shows them connected through the PS domain.
 
 - **Authority:** the AI domain asks for network services. The network functions still carry them out.
-- **Hub role:** the clearance prototype checks a device for a slice of this domain, without a connection to an AI gateway. The [scope page](scope.md#the-ps-domain-and-the-ai-domain) lists what its security still lacks. The link from the Hub to the AI gateway is this project's proposal, not part of the 3GPP studies.
+- **Hub role:** the clearance prototype checks a device for a slice of this domain, without a connection to an AI gateway. A gate checks what AI agents ask of the PS domain through this domain ([design](design/ps-and-ai-domain-security.md)). The [scope page](scope.md#the-ps-domain-and-the-ai-domain) lists what is still missing. The link from the Hub to the AI gateway is this project's proposal, not part of the 3GPP studies.
 
 The [6G Core design](design/6g-core-ai-infusion.md#22-separate-logical-ai-subsystem-sv-183) compares this domain with AI built into network functions.
 
@@ -216,6 +216,8 @@ flowchart TB
 ```
 
 ## 5. AI agents that advise and never act
+
+This is about the Hub's own agents. AI agents of others, on devices and at edge sites, are controlled instead: the [guide](guides/ai-agents.md#who-is-responsible-for-what) shows who is responsible for each step.
 
 The agents work in one chain in the prototype. It ends with a proposal, and only a person can turn it into an action. [Guardrails](guides/ai-agents.md#guardrails) check each question and each answer.
 
@@ -307,11 +309,13 @@ These priorities come from the published 5G vulnerability survey reviewed in the
 | Checks for handovers between ground and satellite networks ([TN-NTN](design/ntn-security.md)) | Lab version runs on simulated orbits |
 | Simulations with SGP4, ProVerif, and ns-3 ([simulations](../simulations/README.md)) | Run; the key and orbit rules held, and jamming cannot be prevented |
 | Security while the Hub is down or overloaded ([outage](design/hub-outage-security.md)) | Lab version measured on one computer |
-| Zero trust between network functions ([design](design/zero-trust-sba.md)) | Lab version runs over HTTP/2, in Python and partly in C++; not tested with a real core |
+| Zero trust between network functions ([design](design/zero-trust-sba.md)) | Lab version runs over HTTP/2, in Python and C++; not tested with a real core |
+| Check of which AMF may read which subscriber | Lab version runs, with one [known gap](status.md#limitations) (L25) |
+| Gate for AI agents that act through the AI domain ([design](design/ps-and-ai-domain-security.md)) | Lab version runs inside one program, with a model of the core |
 | Administrator access, user-plane checks, and 4G | Not built; see the [scope page](scope.md) |
 | Real slice change and hardware attestation | Design only |
 | Managed agent credentials | Design only |
-| 6G AI domain and other 6G extensions | Design only, based on studies that are still changing |
+| Connection to a 6G AI domain, and other 6G extensions | Design only, based on studies that are still changing |
 
 The [status tracker](status.md) lists each item, its missing parts, and the open design questions.
 

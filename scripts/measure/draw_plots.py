@@ -157,14 +157,17 @@ def plots() -> dict[str, str]:
     levels = [name for name in stopped if name != "Attack"]
     result["attacks-stopped"] = bars(
         "Each check stops attacks that the one before lets through",
-        "Attacks stopped, of 8 kinds tried against the lab network functions", ("Stopped",),
-        [(name, [(number(stopped[name]), stopped[name])]) for name in levels], 8,
+        "Attacks stopped, of 12 kinds tried against the lab network functions", ("Stopped",),
+        [(name, [(number(stopped[name]), stopped[name])]) for name in levels], 12,
     )
     speed = table(sba, "Version")
-    pairs = (("All checks", "all checks"), ("Through the proxy", "through the proxy"))
+    pairs = (
+        ("All checks", "all checks"), ("Through the proxy", "through the proxy"),
+        ("A token from the NRF", "a token from the NRF"),
+    )
     for file, column, title, subtitle, unit in (
-        ("request-time", "Median, one at a time", "C++ answers about four times faster",
-         "Median time of one request with all checks, on one laptop", " µs"),
+        ("request-time", "Median, one at a time", "C++ answers about four times as fast",
+         "Median time of one request, on one laptop", " µs"),
         ("request-rate", "Requests per second, 32 at once", "C++ serves more requests",
          "Requests per second, 32 at once, on one laptop", ""),
     ):

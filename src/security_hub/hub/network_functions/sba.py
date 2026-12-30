@@ -40,7 +40,7 @@ _PLMN = re.compile(r"[0-9]{3}-[0-9]{2,3}")
 _SLICE = re.compile(r"(0|[1-9][0-9]{0,2})(?:-([0-9a-f]{6}))?")
 _SERVICE = re.compile(r"[A-Za-z0-9_:-]+")
 Proof = Callable[[str], tuple["NfIdentity", dict[str, Any]]]
-_CLOCK_SKEW_S = 2  # The clocks of two hosts are never exactly equal
+CLOCK_SKEW_S = 2  # The clocks of two hosts are never exactly equal
 
 
 class SbaError(ValueError):
@@ -69,6 +69,19 @@ class NfIdentity:
             raise ValueError("instance_id must be a UUID of version 4 in lower case")
         if not _PLMN.fullmatch(self.plmn):
             raise ValueError("plmn must look like 001-01")
+
+
+@dataclass(frozen=True)
+class Consumer:
+    """The function that a producer has established as the source of a request."""
+
+    instance_id: str
+    nf_type: str | None  # Unknown behind a SEPP, because a token does not name it
+    plmn: str
+
+
+# A producer's own rule for one request. It refuses by raising SbaError
+Rule = Callable[[Consumer, float], None]
 
 
 @dataclass(frozen=True)
@@ -138,7 +151,7 @@ def _plmn_claim(plmn: str) -> dict[str, str]:
 def _check_time(claims: Mapping[str, Any], now: float, longest_s: float, label: str) -> None:
     """Refuse claims from the future, expired ones, and ones that last too long."""
     issued, expires = claims.get("iat"), claims.get("exp")
-    if type(issued) is not int or type(expires) is not int or now + _CLOCK_SKEW_S < issued:
+    if type(issued) is not int or type(expires) is not int or now + CLOCK_SKEW_S < issued:
         raise SbaError(f"{label}_time_not_valid")
     if now >= expires:
         raise SbaError(f"{label}_expired")
@@ -288,45 +301,57 @@ class LabNrf:
         """Allow token requests to a roaming partner's NRF. It stands for N32."""
         self._partners[partner.identity.plmn] = partner
 
-    def register(self, caller: NfIdentity) -> None:
-        """Mark a function as available. Its rights come from the operator's profile."""
+    def register(self, caller: NfIdentity) -> bool:
+        """Mark a function as available, and return whether it was not.
+
+        Its rights come from the operator's profile.
+        """
         with self._lock:
-            with self._recorded("nf_register", caller.instance_id, "NRF"):
+            with self.recorded("nf_register", caller.instance_id, "NRF"):
                 self._known(caller)
             new = caller.instance_id not in self._available
             self._available.add(caller.instance_id)
         if new:
             self._notify(caller.instance_id, False)
+        return new
+
+    def isolated(self) -> tuple[str, ...]:
+        """Return every isolated function."""
+        with self._lock:
+            return tuple(sorted(self._isolated))
 
     def deregister(self, caller: NfIdentity) -> None:
         """Mark a function as gone. It can register again."""
         with self._lock:
-            with self._recorded("nf_deregister", caller.instance_id, "NRF"):
+            with self.recorded("nf_deregister", caller.instance_id, "NRF"):
                 self._known(caller)
             self._available.discard(caller.instance_id)
 
     def discover(
         self, caller: NfIdentity, nf_type: str, service: str, s_nssai: str,
-        *, proof: str | None = None,
+        *, proof: str | None = None, claimed_type: str | None = None,
     ) -> tuple[str, ...]:
         """Return the producers that this consumer may use in one slice."""
-        with self._lock, self._recorded("nf_discover", caller.instance_id, nf_type):
-            consumer = self._consumer(caller, proof)
+        with self._lock, self.recorded("nf_discover", caller.instance_id, nf_type):
+            consumer = self._consumer(caller, proof, claimed_type)
             self._check_slice(consumer, s_nssai)
             return self._producers(consumer.identity, nf_type, service, s_nssai)
 
     def request_token(
         self, caller: NfIdentity, nf_type: str, service: str, s_nssai: str,
         *, proof: str | None = None, plmn: str | None = None, target: str | None = None,
+        claimed_type: str | None = None, claimed_plmn: str | None = None,
     ) -> str:
         """Return a token for one consumer, service, slice, and short time.
 
         With ``plmn``, the home network's NRF decides after this one has checked the
         consumer. With ``target``, the token works only at that one producer. ``service``
         may name several services with spaces between them; one producer must offer all.
+        What the consumer claims about itself must fit its certificate (TS 33.501
+        clause 13.4.1.1.2).
         """
-        with self._lock, self._recorded("token_request", caller.instance_id, nf_type):
-            consumer = self._consumer(caller, proof)
+        with self._lock, self.recorded("token_request", caller.instance_id, nf_type):
+            consumer = self._consumer(caller, proof, claimed_type, claimed_plmn)
             self._check_slice(consumer, s_nssai)
             if plmn is None or plmn == self.identity.plmn:
                 return self._issue(consumer.identity, nf_type, service, s_nssai, target)
@@ -343,7 +368,7 @@ class LabNrf:
         s_nssai: str, target: str | None = None,
     ) -> str:
         """Return a token for a partner's function. ``serving_plmn`` is proved by N32."""
-        with self._lock, self._recorded("token_request", consumer.instance_id, nf_type):
+        with self._lock, self.recorded("token_request", consumer.instance_id, nf_type):
             if serving_plmn == self.identity.plmn or consumer.plmn != serving_plmn:
                 raise SbaError("network_does_not_match")
             return self._issue(consumer, nf_type, service, s_nssai, target)
@@ -395,6 +420,8 @@ class LabNrf:
     def release(self, instance_id: str) -> None:
         """End an isolation. The function must register again before anyone finds it."""
         with self._lock:
+            if instance_id not in self._profiles and instance_id not in self._isolated:
+                raise ValueError("unknown network function")
             if self._store:
                 self._store.remove(instance_id)
             self._isolated.discard(instance_id)
@@ -439,10 +466,16 @@ class LabNrf:
             raise SbaError("function_isolated")
         return profile
 
-    def _consumer(self, caller: NfIdentity, proof: str | None) -> NfProfile:
+    def _consumer(
+        self, caller: NfIdentity, proof: str | None, claimed_type: str | None = None,
+        claimed_plmn: str | None = None,
+    ) -> NfProfile:
         """Return the profile of the consumer. A proxy must be enrolled too."""
         self._known(caller)
         consumer = self._known(self._callers.consumer(caller, proof, self._clock.now()))
+        who = consumer.identity
+        if claimed_type not in (None, who.nf_type) or claimed_plmn not in (None, who.plmn):
+            raise SbaError("claims_do_not_match_certificate")
         if consumer.identity.instance_id not in self._available:
             raise SbaError("function_not_registered")
         return consumer
@@ -488,7 +521,7 @@ class LabNrf:
             "producerSnssaiList": [slice_claim(s_nssai)],
         }, self._key)
 
-    def _recorded(self, event: str, subject: str, target: str) -> _Recorded:
+    def recorded(self, event: str, subject: str, target: str) -> _Recorded:
         """Record the outcome of a block before its result leaves the NRF."""
         return _Recorded(self._audit, event, subject, target)
 
@@ -528,10 +561,14 @@ class LabProducer:
             self._isolated = self._isolated | name if isolated else self._isolated - name
 
     def handle(
-        self, caller: NfIdentity, token: str, service: str, s_nssai: str,
-        *, proof: str | None = None,
+        self, caller: NfIdentity, token: str, service: str, s_nssai: str | None,
+        *, proof: str | None = None, rule: Rule | None = None,
     ) -> str:
-        """Return the consumer's instance id if the request is allowed, or refuse it."""
+        """Return the consumer's instance id if the request is allowed, or refuse it.
+
+        Without ``s_nssai``, the request concerns no slice. The token must then be for any
+        slice of this producer. ``rule`` is asked last, and its refusal is recorded too.
+        """
         own = self.profile
         with _Recorded(self._audit, "service_request", caller.instance_id,
                        own.identity.instance_id):
@@ -563,10 +600,9 @@ class LabProducer:
             ):
                 raise SbaError("service_not_allowed")
             allowed = claims.get("producerSnssaiList")
-            if (
-                s_nssai not in own.slices
-                or not isinstance(allowed, list)
-                or slice_claim(s_nssai) not in allowed
+            wanted = own.slices if s_nssai is None else own.slices & {s_nssai}
+            if not isinstance(allowed, list) or not any(
+                slice_claim(item) in allowed for item in wanted
             ):
                 raise SbaError("slice_not_allowed")
             # 4. Is the caller the function that the token was issued to? This is what
@@ -578,15 +614,20 @@ class LabProducer:
                 # A proof cannot be checked across networks, so the SEPPs vouch
                 if network not in [_plmn_claim(plmn) for plmn in own.roaming_plmns]:
                     raise SbaError("network_not_allowed")
+                who = Consumer(subject, None, f"{network['mcc']}-{network['mnc']}")
             else:
                 consumer = self._callers.consumer(caller, proof, now)
                 if consumer.instance_id != subject or network != _plmn_claim(consumer.plmn):
                     raise SbaError("token_of_another_function")
                 if not own.offers(service, consumer):
                     raise SbaError("consumer_type_not_allowed")
+                who = Consumer(subject, consumer.nf_type, consumer.plmn)
             # 5. Has the Hub isolated one of them since the token was issued?
             if not self._isolated.isdisjoint({caller.instance_id, subject}):
                 raise SbaError("function_isolated")
+            # 6. May it do this to this object? The token cannot answer that
+            if rule:
+                rule(who, now)
             return subject
 
 

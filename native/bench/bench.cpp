@@ -16,7 +16,8 @@ int run(const std::string& path) {
   const TlsFiles files{tls.at("certificate"), tls.at("key"), tls.at("authority"), ""};
   const std::string host = value.at("host"), id = value.at("id");
   const int port = value.at("port");
-  const Request request{"GET", value.at("path"), value.at("headers").get<Fields>()};
+  const Request request{value.value("method", "GET"), value.at("path"),
+                        value.at("headers").get<Fields>(), value.value("body", "")};
   const std::size_t warm_up = 20, count = value.at("count").get<std::size_t>() + warm_up;
   const auto at_once = value.at("at_once").get<std::size_t>();
 

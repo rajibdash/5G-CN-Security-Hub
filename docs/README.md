@@ -26,6 +26,7 @@ New here? Start with the [poster](poster.md), then see on the [scope page](scope
 | [TN-NTN security](design/ntn-security.md) | See what changes when a device moves between ground and satellite networks, and what the simulations showed |
 | [Defense in depth](design/defense-in-depth.md) | See the controls of each layer, what holds when one fails, and what happens when the network changes during a clearance |
 | [Zero trust for the service-based architecture](design/zero-trust-sba.md) | See how network functions check each other, how micro-segmentation, API security, and eBPF fit together, and how a compromised function is isolated |
+| [SA core, PS domain, and AI domain](design/ps-and-ai-domain-security.md) | See every function of the 5G SA core with its threat and state, and how AI agents on devices and at the edge are kept from attacking the PS domain |
 | [Threat and risk analysis](design/threat-and-risk-analysis.md) | See how serious each threat is, how it is noticed and stopped, and which ones are not handled |
 | [Hub outage and overload](design/hub-outage-security.md) | See which threats exist while the Hub is down, and how fast access ends and returns |
 | [Agentic AI identity framework](design/agentic-ai-identity-framework.md) | See how AI agents get identities and limited permissions |

@@ -6,6 +6,7 @@ Description: Run the attacks on the Python services against the C++ proxy and pr
 """
 
 import base64
+import dataclasses
 import importlib.util
 import json
 import os
@@ -31,18 +32,24 @@ if not all(importlib.util.find_spec(name) for name in ("cryptography", "h2")):
 
 import h2.events  # noqa: E402
 from cryptography.hazmat.primitives import hashes, serialization  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
 
 from security_hub.clearance.certificates import LabCertificateAuthority  # noqa: E402
 from security_hub.hub import (  # noqa: E402
+    LabNrf,
     LabProducer,
     LabScp,
     SbaError,
+    SubscriberPolicy,
+    SubscriberRegister,
     verify_audit_log,
+    NfProfile,
 )
 from security_hub.hub.audit.audit_log import AuditLog  # noqa: E402
-from security_hub.hub.network_functions import jws, sba_service  # noqa: E402
+from security_hub.hub.network_functions import jws, sba_service, udm_service  # noqa: E402
 
 from . import test_sba_service as services  # noqa: E402
+from . import test_subscribers as subscribers  # noqa: E402
 from .test_sba_service import (  # noqa: E402
     AMF,
     AMF_2,
@@ -57,8 +64,6 @@ from .test_sba_service import (  # noqa: E402
     UDM_PROFILE,
     UECM,
 )
-
-CONTENTS = {SDM: {"/sm-data": {"dnn": "internet"}}, UECM: {"": {}}}
 
 
 class Program:
@@ -120,7 +125,8 @@ class NativeTestCase(services.NetworkTestCase):
             "services": {name: sorted(types) for name, types in UDM_PROFILE.services.items()},
             "proxies": [SCP.instance_id],
             "audit": {"path": str(self.producer_log()), "key": str(secret)},
-            "contents": CONTENTS,
+            "contents": services.CONTENTS,
+            "subscribers": dataclasses.asdict(self.policy),
         }
 
     def run_program(self, settings: dict[str, Any]) -> Program:
@@ -132,6 +138,24 @@ class NativeTestCase(services.NetworkTestCase):
         self.udm_server = self.run_program(
             self.settings(UDM, "producer", self.producer_settings(), port)
         )
+
+    def nrf_settings(self) -> dict[str, Any]:
+        key, secret = self.folder / "nrf.key", self.folder / "audit.key"
+        key.write_bytes(self.nrf_pem)
+        secret.write_bytes(b"k" * 32)
+        return {
+            "hub_id": HUB.instance_id, "key": str(key), "kid": self.nrf_key.kid,
+            "profiles": [{
+                "id": item.identity.instance_id, "type": item.identity.nf_type,
+                "slices": sorted(item.slices),
+                "services": {name: sorted(types) for name, types in item.services.items()},
+            } for item in services.PROFILES],
+            "proxies": [SCP.instance_id], "isolations": str(self.folder / "isolated.txt"),
+            "receivers": [
+                {"host": "127.0.0.1", "port": self.udm_server.port, "id": UDM.instance_id}
+            ],
+            "audit": {"path": str(self.nrf_log()), "key": str(secret)},
+        }
 
     def proxy_settings(self) -> dict[str, Any]:
         def route(kind: str, server: Any, who: Any) -> dict[str, Any]:
@@ -174,8 +198,9 @@ class ProducerTests(NativeTestCase, services.ProducerTests):
         self.udm_server.close()
         self.start_producer()
         self.get(SMF, token)
-        self.assertEqual(verify_audit_log(self.producer_log(), b"k" * 32)[0], 2)
-        records = [json.loads(line) for line in self.producer_log().read_text().splitlines()]
+        # Two for each of the two subscribers of the setup, and the two requests
+        self.assertEqual(verify_audit_log(self.producer_log(), b"k" * 32)[0], 6)
+        records = [json.loads(line) for line in self.producer_log().read_text().splitlines()][4:]
         self.assertEqual([item["outcome"] for item in records], ["allow", "deny"])
         self.assertEqual(self.producer_log().stat().st_mode & 0o777, 0o600)
         self.udm_server.close()
@@ -200,6 +225,10 @@ class ProducerTests(NativeTestCase, services.ProducerTests):
             ("producer", {**good, "nrf_id": ""}, {}), ("producer", {**good, "proxies": ["x"]}, {}),
             ("producer", {**good, "nrf_keys": {"a": "/missing"}}, {}),
             ("producer", good, {"proxy": proxy}), ("producer", good, {"idle_ms": 0}),
+            ("producer", good, {"idle_ms": 1.5}), ("producer", good, {"listen": {"port": "1"}}),
+            *(("producer", {**good, "subscribers": {name: value}}, {})
+              for name in ("confirmation_s", "sessions_per_period", "period_s", "maximum", "other")
+              for value in (0, -1, 1.5, True, "5", 2**40)),
             ("proxy", {**proxy, "rate": {"per_second": 0, "burst": 1}}, {}),
             ("proxy", {**proxy, "hub_id": ""}, {}),
             ("proxy", proxy, {"listen": {"host": "localhost"}}),
@@ -207,6 +236,124 @@ class ProducerTests(NativeTestCase, services.ProducerTests):
             with self.subTest(role=role, value=value, more=more):
                 with self.assertRaisesRegex(RuntimeError, "sba-native: "):
                     start(role, value, **more)
+
+
+class NativeNrfTestCase(NativeTestCase):
+    """The UDM, the proxy, and the NRF are all C++ programs."""
+
+    def start_nrf(self, port: int = 0) -> None:
+        self.nrf_server = self.run_program(self.settings(NRF, "nrf", self.nrf_settings(), port))
+
+    def nrf_log(self) -> Path:
+        return self.folder / "native-nrf-audit.jsonl"
+
+
+class SubscriberTests(NativeTestCase, subscribers.SubscriberTests):
+    """The rules about subscribers, in C++."""
+
+
+class NrfTests(NativeNrfTestCase, services.NrfTests):
+    """Every test of the Python NRF, and what is special here."""
+
+    def test_the_whole_core_in_cpp_isolates_a_function(self) -> None:
+        token = self.token()
+        self.assertEqual(self.get(AMF, token).status, 200)
+        self.hub.isolate(AMF.instance_id, "alice")
+        self.until("function_isolated", lambda: self.get(AMF, token))
+        self.expect(self.register(AMF), 403)
+        self.hub.release(AMF.instance_id, "alice")
+        self.until("subscriber_not_served", lambda: self.get(AMF, token))
+        self.assertEqual(self.register(AMF).status, 201)
+        self.attach(AMF)
+        self.assertEqual(self.get(AMF, self.token()).status, 200)
+        self.assertGreater(verify_audit_log(self.nrf_log(), b"k" * 32)[0], 10)
+
+    def until(self, reason: str, call: Any) -> None:
+        """A notice travels on its own, so its effect comes a moment later."""
+        for _ in range(200):
+            call()
+            if self.last_reason() == reason:
+                return
+            time.sleep(0.02)
+        self.fail(f"the producer never said {reason}")
+
+    def test_a_receiver_that_is_away_gets_the_newest_state_later(self) -> None:
+        token, port = self.token(), self.udm_server.port
+        self.udm_server.close()
+        self.hub.isolate(AMF.instance_id, "alice")
+        self.hub.release(AMF.instance_id, "alice")
+        self.hub.isolate(AMF.instance_id, "alice")
+        self.start_producer(port)
+        self.until("function_isolated", lambda: self.get(AMF, token))
+
+    # This NRF sends its notices itself, so the test of the Python proxy applies here too
+    test_a_change_during_a_notice_is_not_lost = (
+        services.ProxyTests.test_a_change_during_a_notice_is_not_lost)
+
+    def test_a_python_producer_accepts_the_tokens(self) -> None:
+        self.udm_server.close()
+        services.NetworkTestCase.start_producer(self)
+        reasons = []
+        for who in (AMF, SMF):
+            self.get(who, self.token(who))
+            reasons.append(json.loads((self.folder / "audit.jsonl").read_text().splitlines()[-1])["reason"])
+        self.assertEqual(reasons, ["subscriber_not_served"] * 2)  # So the tokens were good
+
+    def test_a_damaged_list_of_isolations_stops_the_program(self) -> None:
+        """Starting without it would connect an isolated function again."""
+        self.nrf_server.close()
+        path = self.folder / "isolated.txt"
+        good = AMF.instance_id
+        for text in ("x\n", good, f"{good}\n{good}\n", f"{good}\n\n", f"{good} \n", good.upper().replace("0", "A") + "\n"):
+            path.write_text(text)
+            with self.subTest(text=text), self.assertRaisesRegex(RuntimeError, "isolations is damaged"):
+                self.start_nrf()
+        path.unlink()
+        path.mkdir()
+        with self.assertRaises(RuntimeError):
+            self.start_nrf()
+
+    def test_an_isolation_holds_when_it_cannot_be_saved(self) -> None:
+        token = self.token()
+        blocker = self.folder / "isolated.txt.tmp"
+        blocker.mkdir()
+        with self.assertRaises(OSError):
+            self.hub.isolate(AMF.instance_id, "alice")
+        self.assertEqual(json.loads(self.ask().body), {"error": "unauthorized_client"})
+        self.until("function_isolated", lambda: self.get(AMF, token))
+        with self.assertRaises(OSError):  # Forgetting it must not work halfway either
+            self.hub.release(AMF.instance_id, "alice")
+        self.expect(self.register(AMF), 403)
+        blocker.rmdir()
+        self.hub.isolate(AMF.instance_id, "alice")  # The second attempt saves it
+        self.assertEqual((self.folder / "isolated.txt").read_text(), AMF.instance_id + "\n")
+
+    def test_wrong_settings_are_refused(self) -> None:
+        good = {**self.nrf_settings(), "audit": {
+            "path": str(self.folder / "x"), "key": str(self.folder / "audit.key")}}
+        first = good["profiles"][0]
+        p384 = self.folder / "p384.key"
+        p384.write_bytes(ec.generate_private_key(ec.SECP384R1()).private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+        locked = self.folder / "locked.key"
+        locked.write_bytes(ec.generate_private_key(ec.SECP256R1()).private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+            serialization.BestAvailableEncryption(b"x")))
+        for changes in list[Any]([
+            {"hub_id": "x"}, {"key": "/missing"}, {"key": str(self.folder / "ca.pem")}, {"key": str(p384)},
+            {"key": str(locked)}, {"kid": ""}, {"kid": 5}, {"profiles": {}}, {"profiles": [first, first]},
+            {"profiles": [{**first, "id": "x"}]}, {"profiles": [{**first, "slices": []}]},
+            {"profiles": [{**first, "slices": ["256"]}]}, {"profiles": [{**first, "slices": "1"}]},
+            {"profiles": [{**first, "type": ""}]}, {"profiles": [{**first, "roaming": []}]},
+            {"profiles": [{**first, "services": {"a b": ["AMF"]}}]},
+            {"profiles": [{**first, "services": {"a": "AMF"}}]}, {"proxies": ["x"]},
+            {"token_lifetime_s": 0}, {"token_lifetime_s": 1.5}, {"token_lifetime_s": True},
+            {"token_lifetime_s": 2**40}, {"maximum_automatic": -1}, {"receivers": {}},
+            {"receivers": [{"host": "127.0.0.1", "port": 1, "id": "x"}]}, {"receivers": [{"port": 1}]},
+            {"isolations": "/missing/x"}, {"audit": {}}, {"extra": 1},
+        ]):
+            with self.subTest(changes=changes), self.assertRaisesRegex(RuntimeError, "sba-native: "):
+                Program(self.settings(NRF, "nrf", {**good, **changes}, 0), self.folder)
 
 
 class ProxyTests(NativeTestCase, services.ProxyTests):
@@ -274,6 +421,29 @@ class ProxyTests(NativeTestCase, services.ProxyTests):
         counts = self.scp._watch.finish_window()
         self.assertEqual({item.nf for item in counts}, {AMF, SMF})
 
+    def test_stopping_with_open_requests(self) -> None:
+        """The program must not touch what is already gone. ``close`` checks its exit status."""
+        self.scp_server.close()
+        release, arrived = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+
+        def silent(*_: Any) -> Any:
+            arrived.set()
+            release.wait(5)
+            return services.Response(200)
+
+        self.udm_server = self.serve(UDM, silent)
+        self.start_proxy()
+        link, state = self.raw(AMF, self.scp_server.port)
+        for _ in range(3):
+            state.send_headers(state.get_next_available_stream_id(), [
+                (":method", "GET"), (":scheme", "https"), (":authority", "x"), (":path", "/x"),
+                (TARGET, services.ROOT),
+            ], end_stream=True)
+        link.sendall(state.data_to_send())
+        self.assertTrue(arrived.wait(5))
+        self.scp_server.close()
+
     def test_the_proxy_checks_who_answers(self) -> None:
         self.scp_server.close()
         self.udm_server = self.serve(SMF, lambda *_: services.Response(200))
@@ -316,7 +486,8 @@ class Http2Tests(NativeTestCase):
     """What a function may do to the program."""
 
     def alive(self) -> None:
-        self.assertEqual(self.get(SMF, self.token(SMF)).status, 200)
+        """It still answers. After a restart it serves nobody, which is an answer too."""
+        self.assertIn(self.get(SMF, self.token(SMF)).status, (200, 403))
 
     def open_requests(self, count: int) -> tuple[Any, Any]:
         link, state = self.raw(AMF, self.udm_server.port)
@@ -382,13 +553,19 @@ class Http2Tests(NativeTestCase):
         self.alive()
 
     def test_one_function_cannot_take_every_connection(self) -> None:
+        self.links[AMF, self.udm_server.port].close()
+        self.udm_server.close()  # So that only the connections of this test count
+        self.start_producer()
         links = [self.raw(AMF, self.udm_server.port) for _ in range(16)]
         for link, state in links:  # Wait until each one is counted
-            while not any(
-                isinstance(event, h2.events.RemoteSettingsChanged)
-                for event in state.receive_data(link.recv(65_536))
-            ):
-                pass
+            ready = False
+            while not ready:
+                data = link.recv(65_536)
+                self.assertTrue(data, "a connection was refused too early")
+                ready = any(
+                    isinstance(event, h2.events.RemoteSettingsChanged)
+                    for event in state.receive_data(data)
+                )
         with self.assertRaises(OSError):
             self.client(AMF, UDM).request("GET", "/")
         self.alive()
@@ -499,7 +676,7 @@ class SameDecisionTests(NativeTestCase):
             input="".join(json.dumps(item) + "\n" for item in items),
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        reasons = result.stdout.splitlines()
+        reasons = [json.loads(line) for line in result.stdout.splitlines()]
         self.assertEqual(len(reasons), len(items))
         return reasons
 
@@ -678,6 +855,274 @@ class SameDecisionTests(NativeTestCase):
         # The comparison only means something if the requests reach the different checks
         self.assertGreater(len(set(wanted)), 18, sorted(set(wanted)))
         self.assertGreater(wanted.count("policy_allow"), 200)
+
+
+class SameAnswerTests(NativeTestCase):
+    """Both versions get the same requests in the same order, and must answer the same.
+
+    This covers the paths, forms, and bodies, and what an earlier request has changed.
+    """
+
+    policy = SubscriberPolicy(confirmation_s=20, sessions_per_period=2, period_s=60, maximum=4)
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.random = random.Random(20261231)
+        self.now = float(int(time.time()))
+
+    def native(self, role: str, who: Any, value: dict[str, Any], items: list[Any]) -> list[Any]:
+        path = self.folder / "check.json"
+        log = self.folder / "check-audit.jsonl"
+        value = {**value, "audit": {"path": str(log), "key": str(self.folder / "audit.key")}}
+        path.write_text(json.dumps(self.settings(who, role, value, 0)))
+        result = subprocess.run(
+            [str(PROGRAM), str(path), "--check"], capture_output=True, text=True,
+            input="".join(json.dumps(item) + "\n" for item in items),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return [json.loads(line) for line in result.stdout.splitlines()]
+
+    def item(self, who: Any, method: str, path: str, headers: dict[str, str], body: str) -> Any:
+        return {
+            "id": who.instance_id, "type": who.nf_type, "plmn": who.plmn, "method": method,
+            "path": path, "headers": headers, "body": body, "now": self.now,
+        }
+
+    def spoil(self, text: str) -> str:
+        """Change one character, or repeat, drop, or cut something."""
+        if not text:
+            return self.random.choice("{x")
+        place = self.random.randrange(len(text))
+        return self.random.choice((
+            text[:place], text[:place] + text[place + 1:],
+            text[:place] + self.random.choice('/?&=%#.{}[]":,-0aZ \t') + text[place:],
+            text + self.random.choice(("&x", "/", "?", "&a=b", " ")), text.upper(),
+        ))
+
+    def alter(self, value: dict[str, Any]) -> dict[str, Any]:
+        value = dict(value)
+        name = self.random.choice([*value, "extra"])
+        if self.random.random() < 0.3:
+            value.pop(name, None)
+        else:
+            value[name] = self.random.choice(SameDecisionTests.VALUES)
+        return value
+
+    def compare(self, items: list[Any], handle: Any, native: list[Any], log: AuditLog) -> list[int]:
+        """Return the statuses, after every answer and every audit record was the same."""
+        def content(status: int, text: str) -> Any:
+            value = json.loads(text) if text else None
+            if status == 200 and isinstance(value, dict) and "access_token" in value:
+                token = value.pop("access_token")
+                claims = jws.verify(token, {self.nrf_key.kid: self.nrf_key.public})
+                return value, jws.read(token)[0], claims
+            return value
+
+        self.assertEqual(len(native), len(items))
+        statuses = []
+        for item, other in zip(items, native):
+            self.clock = item["now"]
+            answer = handle(
+                services.NfIdentity(item["id"], item["type"], item["plmn"]), services.Request(
+                    item["method"], item["path"], item["headers"], item["body"].encode()),
+            )
+            mine = answer.status, dict(answer.headers), content(answer.status, answer.body.decode())
+            theirs = other["status"], other["headers"], content(other["status"], other["body"])
+            self.assertEqual(mine, theirs, item)
+            statuses.append(answer.status)
+        fields = "event", "subject", "target", "outcome", "reason"
+        records = [
+            [tuple(json.loads(line)[name] for name in fields) for line in path.read_text().splitlines()]
+            for path in (self.folder / "same.jsonl", self.folder / "check-audit.jsonl")
+        ]
+        for mine, theirs in zip(*records):  # One by one, because a list of all is slow to compare
+            self.assertEqual(mine, theirs)
+        self.assertEqual(len(records[0]), len(records[1]))
+        self.reasons = {record[4] for record in records[0]}
+        self.assertEqual(log.count, len(records[0]))
+        return statuses
+
+    def udm_request(self, steps: tuple[int, ...]) -> Any:
+        """Return a random request. ``steps`` says how much time may pass before it."""
+        choose = self.random.choice
+        self.now += choose(steps)
+        supi = f"imsi-00101000000000{self.random.randrange(6)}"
+        kind = choose(("confirm", "confirm", "claim", "claim", "claim", "purge", "read", "read", "read", "read", "read", "read"))
+        if self.random.random() < 0.02:
+            kind = "notice"
+        body: Any = None
+        content = "application/json"
+        if kind == "notice":
+            name = choose((AMF, AMF_2)).instance_id
+            return self.item(choose((NRF, NRF, NRF, AMF)), "POST", "/lab-callback/v1/nf-status", {}, json.dumps({
+                "event": choose(("NF_REGISTERED", "NF_DEREGISTERED", "x")),
+                "nfInstanceUri": f"/nnrf-nfm/v1/nf-instances/{name}",
+            }))
+        if kind == "confirm":
+            who = services.AUSF if self.random.random() < 0.9 else choose((AMF, SMF))
+            method, path = "POST", f"/nudm-ueau/v1/{supi}/auth-events"
+            moment = datetime.fromtimestamp(self.now + choose((0, 0, 0, 0, 1.5, 3, -5, -25)), timezone.utc)
+            body = {
+                "nfInstanceId": who.instance_id, "success": self.random.random() < 0.9,
+                "authType": "5G_AKA", "servingNetworkName": services.NETWORK,
+                "timeStamp": choose((
+                    moment.isoformat(timespec="milliseconds"),
+                    moment.astimezone(timezone(timedelta(hours=-5, minutes=-30))).isoformat(),
+                    moment.isoformat().replace("+00:00", "Z"),
+                )),
+            }
+        elif kind in ("claim", "purge"):
+            who = choose((AMF, AMF, AMF_2, SMF))
+            access = choose(("amf-3gpp-access", "amf-3gpp-access", "amf-non-3gpp-access"))
+            path = f"/nudm-uecm/v1/{supi}/registrations/{access}"
+            name = services.guami(who if self.random.random() < 0.95 else AMF)
+            if kind == "purge":
+                method, content = "PATCH", "application/merge-patch+json"
+                body = {"guami": name, "purgeFlag": True}
+            else:
+                method = "PUT"
+                body = {
+                    "amfInstanceId": who.instance_id, "guami": name, "ratType": "NR",
+                    "deregCallbackUri": "https://x", "imsVoPs": "x",
+                }
+        else:
+            who, method = choose((AMF, AMF_2, SMF, SMF)), "GET"
+            data = choose(("sm-data",) if who == SMF else ("am-data", "am-data", "nssai", "smf-select-data"))
+            if self.random.random() < 0.05:
+                data = choose(("am-data", "sm-data", "x"))
+            path = f"/nudm-sdm/v2/{supi}/{data}" + (services.QUERY if data == "sm-data" else "")
+        if body is not None and self.random.random() < 0.1:
+            body = self.alter(body)
+        text = "" if body is None else json.dumps(body)
+        if self.random.random() < 0.04:
+            text = self.spoil(text)
+        if self.random.random() < 0.04:
+            path = self.spoil(path)
+        if self.random.random() < 0.03:
+            method = choose(("GET", "PUT", "POST", "PATCH", "DELETE"))
+        if self.random.random() < 0.03:
+            content = choose(("text/plain", " Application/JSON ; charset=utf-8", "", "application/json2"))
+        plmn = {"mcc": "001", "mnc": "01"}
+        claims = {
+            "iss": NRF.instance_id, "sub": who.instance_id, "scope": f"{SDM} {UECM} {services.UEAU}",
+            "iat": int(self.now), "exp": int(self.now) + 120, "aud": "UDM", "consumerPlmnId": plmn,
+            "producerPlmnId": plmn, "producerSnssaiList": [{"sst": 1, "sd": "0000a1"}],
+        }
+        if self.random.random() < 0.05:
+            claims = self.alter(claims)
+        headers = {"authorization": f"Bearer {jws.sign(claims, self.nrf_key)}", "content-type": content}
+        return self.item(who, method, path, headers, text)
+
+    def test_the_udm(self) -> None:
+        self.compare_udm(UDM_PROFILE, (0, 0, 0, 1, 3, 15))
+        # The comparison only means something if the requests reach the different rules
+        self.assertLessEqual({200, 201, 204, 400, 403, 404, 405, 415, 429}, set(self.statuses))
+        self.assertLessEqual({
+            "policy_allow", "subscriber_not_served", "reauthentication_required", "event_too_old",
+            "event_time_not_valid", "not_the_registered_amf", "too_many_subscribers", "data_not_allowed",
+            "no_room_for_subscribers", "function_isolated", "consumer_type_not_allowed",
+            "registration_of_another_function",
+        }, self.reasons)
+        self.assertGreater(self.statuses.count(200) + self.statuses.count(201), 500)
+
+    def test_the_rules_for_subscribers_do_not_need_the_profile(self) -> None:
+        """The profile allows every type here, so only the rules for subscribers are left.
+
+        Little time passes, so that authentications repeat while an earlier one still counts.
+        """
+        types = frozenset({"AMF", "SMF", "AUSF"})
+        self.compare_udm(
+            NfProfile(UDM, UDM_PROFILE.slices, dict.fromkeys(UDM_PROFILE.services, types)),
+            (0, 0, 0, 0, 0, 0, 0, 1),
+        )
+        self.assertLessEqual({
+            "policy_allow", "consumer_type_not_allowed", "no_room_for_subscribers",
+            "reauthentication_required", "data_not_allowed",
+        }, self.reasons)
+
+    def compare_udm(self, profile: NfProfile, steps: tuple[int, ...]) -> None:
+        """Send the same random requests to both versions of a UDM with this profile."""
+        items = [self.udm_request(steps) for _ in range(4_000)]
+        settings = self.producer_settings()
+        settings["services"] = {name: sorted(types) for name, types in profile.services.items()}
+        native = self.native("producer", UDM, settings, items)
+        log = AuditLog(self.folder / "same.jsonl", b"k" * 32)
+        producer = LabProducer(
+            profile, NRF.instance_id, {self.nrf_key.kid: self.nrf_key.public}, log,
+            callers=self.callers("UDM"), clock=lambda: self.clock,
+        )
+        service = udm_service.UdmService(
+            producer, NRF.instance_id, SubscriberRegister(self.policy), services.CONTENTS)
+        self.statuses = self.compare(items, service.handle, native, log)
+
+    def nrf_request(self) -> Any:
+        choose = self.random.choice
+        known = (AMF, AMF_2, SMF, UDM, SCP, services.AUSF)
+        who = choose((*known, AMF, AMF, HUB))
+        kind = choose(("token",) * 6 + ("find", "find", "register", "register", "leave", "isolate", "release"))
+        method, headers, text = "GET", {}, ""
+        if kind in ("isolate", "release"):
+            method = "PUT" if kind == "isolate" else "DELETE"
+            path = f"/lab-isolation/v1/functions/{choose((*known, HUB)).instance_id}"
+            path += choose(("", "", "?operator=true", "?x"))
+            who = choose((HUB, HUB, HUB, AMF))
+        elif kind in ("register", "leave"):
+            method = "PUT" if kind == "register" else "DELETE"
+            path = f"/nnrf-nfm/v1/nf-instances/{who.instance_id}"
+            body = {"nfInstanceId": who.instance_id, "nfType": who.nf_type, "nfStatus": "REGISTERED"}
+            text = json.dumps(self.alter(body) if self.random.random() < 0.1 else body)
+        elif kind == "find":
+            path = "/nnrf-disc/v1/nf-instances?" + sba_service.urlencode({
+                "target-nf-type": choose(("UDM", "UDM", "AMF", "")), "service-names": choose((SDM, UECM)),
+                "requester-nf-type": who.nf_type if self.random.random() < 0.95 else "PCF",
+                "snssais": choose((services.SNSSAI, f"[{services.SNSSAI}]", '{"sst":2}')),
+            })
+        else:
+            more = choose(({}, {}, {}, {"targetNfInstanceId": choose(known).instance_id}, {"nfType": "x"},
+                           {"requesterPlmn": '{"mcc":"001","mnc":"01"}'}, {"targetPlmn": '{"mcc":"002","mnc":"02"}'}))
+            method, path, headers, data = sba_service.token_request(
+                who, choose(("UDM", "UDM", "UDM", "AMF")),
+                choose((SDM, SDM, UECM, f"{SDM} {UECM}", services.UEAU)),
+                choose(("1-0000a1", "1-0000a1", "1-0000a1", "2")), **more)
+            text = data.decode()
+            if self.random.random() < 0.3:
+                headers = {**headers, services.PROOF: self.proof(who, "NRF", clock=lambda: self.now)}
+                who = choose((SCP, SCP, SCP, who))
+        if self.random.random() < 0.05:
+            text = self.spoil(text)
+        if self.random.random() < 0.04:
+            path = self.spoil(path)
+        if self.random.random() < 0.05:  # A certificate with a known id, but another type
+            who = services.NfIdentity(who.instance_id, choose(("AMF", "SMF", "UDM")), who.plmn)
+        if self.random.random() < 0.02:
+            method = choose(("GET", "PUT", "POST", "DELETE"))
+        return self.item(who, method, path, headers, text)
+
+    def test_the_nrf(self) -> None:
+        # Not every function serves every slice, so that each side of a request can lack one
+        slices = {AMF: {"1-0000a1", "2"}, AMF_2: {"2"}, services.AUSF: {"1-0000a1", "2"}}
+        profiles = [
+            NfProfile(item.identity, frozenset(slices.get(item.identity, item.slices)), item.services)
+            for item in services.PROFILES
+        ]
+        settings = {**self.nrf_settings(), "maximum_automatic": 2}
+        for item, profile in zip(settings["profiles"], profiles):
+            item["slices"] = sorted(profile.slices)
+        items = [self.nrf_request() for _ in range(3_000)]
+        native = self.native("nrf", NRF, settings, items)
+        log = AuditLog(self.folder / "same.jsonl", b"k" * 32)
+        nrf = LabNrf(
+            NRF, self.nrf_key, log, profiles, callers=self.callers("NRF"),
+            maximum_automatic=2, clock=lambda: self.clock,
+        )
+        statuses = self.compare(items, sba_service.NrfService(nrf, HUB.instance_id).handle, native, log)
+        self.assertLessEqual({200, 201, 204, 400, 403, 404, 405}, set(statuses))
+        self.assertLessEqual({
+            "policy_allow", "function_isolated", "function_not_registered", "function_not_enrolled",
+            "no_authorized_producer", "claims_do_not_match_certificate", "not_the_hub",
+            "limit_for_automatic_isolation", "proof_missing", "proxy_not_trusted", "no_roaming_partner",
+            "slice_not_allowed",
+        }, self.reasons)
 
 
 class ProxyOnlyTests(TestCase):

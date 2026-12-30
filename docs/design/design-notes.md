@@ -185,6 +185,8 @@ Integrate through authenticated APIs, event subscriptions, and deployment-suppor
 | **PCF / NSSF** | Policy decisions, slice identifiers, and selection context | Apply scoped, slice-aware policy through supported policy interfaces and flag cross-slice violations. |
 | **NEF** | External application identity, requested capability, and API outcome | Apply client authorization, request/schema validation, quotas or rate limits, and audit logging at the NEF or its API enforcement layer. |
 
+The table shows the functions that the Hub works with. [All functions of the SA core](ps-and-ai-domain-security.md#2-each-function-of-the-5g-sa-core) are listed with their threats elsewhere.
+
 Across these boundaries, enforcement capabilities should include caller authentication, scoped authorization, request and schema validation, rate limiting, slice-aware policy evaluation, and auditable allow/deny decisions. Use mutual authentication and least privilege for Hub connections. Keep enforcement at established control points; the Hub coordinates decisions and visibility without bypassing NF-local checks.
 
 ## Deployment and data handling

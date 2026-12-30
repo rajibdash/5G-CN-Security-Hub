@@ -21,7 +21,7 @@ import hmac
 import random
 import threading
 import time
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
 from typing import Protocol
 
@@ -61,6 +61,10 @@ class PsDomainGateway:
 
     An allowed connection lasts as long as its grant. When a grant ends or is revoked,
     ``cleared_agents`` no longer names the agent, and its device closes the filter.
+
+    ``agent_stopped`` tells whether another check has stopped an agent, for example
+    ``Guardrails.is_stopped``. An agent that misbehaves in the AI domain then loses its
+    connections to the PS domain too.
     """
 
     def __init__(
@@ -70,8 +74,10 @@ class PsDomainGateway:
         governance: GovernanceAgent,
         audit: AuditLog,
         agent_devices: Collection[str] | None = None,
+        agent_stopped: Callable[[str], bool] = lambda _subject: False,
     ) -> None:
         self._agent_devices = _device_names(agent_devices)
+        self._agent_stopped = agent_stopped
         self._devices = devices
         self._grants = grants
         self._governance = governance
@@ -112,7 +118,9 @@ class PsDomainGateway:
                 return None
             agents = self._agents_of(device_id)
             for name, grants in list(agents.items()):
-                if not all(map(self._still_counts, grants.values())):
+                if self._agent_stopped(agent_subject(device_id, name)) or not all(
+                    map(self._still_counts, grants.values())
+                ):
                     del agents[name]
             return frozenset(agents)
 
@@ -175,6 +183,8 @@ class PsDomainGateway:
             return "device_not_enrolled_for_agents"
         if not self.device_cleared(device_id):
             return "device_not_cleared"
+        if self._agent_stopped(subject):
+            return "agent_stopped"
         try:
             principal = self._grants.verify(grant, AUDIENCE)
         except GrantDeadlineError:

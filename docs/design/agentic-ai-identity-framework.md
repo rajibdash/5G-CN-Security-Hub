@@ -135,6 +135,8 @@ flowchart TB
 
 ## 4. Logical components and responsibilities
 
+This table describes the target design. Which part of the code carries which responsibility today is in the [AI agents guide](../guides/ai-agents.md#who-is-responsible-for-what).
+
 | Component | Responsibility | Design constraints |
 | --- | --- | --- |
 | Agent identity registry and resolver | Resolve an agent identifier to its verification keys, controller, status, and minimal profile. | Authenticate resolvers; validate signatures, key purpose, version, and status; bound cache lifetimes; avoid mutable name-to-key trust. |

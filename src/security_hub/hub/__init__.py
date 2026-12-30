@@ -11,6 +11,7 @@ Description: Lab versions of the Hub's policy engine, audit log, quarantine, and
 - ``satellite``: checks of ground and satellite paths.
 - ``network_functions``: zero trust between the functions of the core.
 - ``audit``: the record of all decisions.
+- ``ai_domain``: AI agents that act on the PS domain through the 6G AI domain.
 - ``response``: incidents, and the decision of a person about them.
 
 ``from security_hub.hub import ...`` offers the classes that a program normally needs.
@@ -19,6 +20,8 @@ Description: Lab versions of the Hub's policy engine, audit log, quarantine, and
 # The service is not imported here, so that nothing else pulls in network code.
 # TODO: N4 - Add adapters for the NSSAAF, SMF, PCF, NRF, and NEF once Q1 is answered.
 from .access.attestation import AttestationError, AttestationPolicy, AttestationService
+from .ai_domain.gate import ActionRule, AiDomainGate, EnrolledAgent, HostKind
+from .ai_domain.requests import AgentRequest, sign_request
 from .audit.audit_log import (
     AuditLog,
     delete_archives,
@@ -42,6 +45,7 @@ from .network_functions.sba import (
     SbaError,
 )
 from .network_functions.sba_proxy import LabScp, SignalingBaseline, SignalingWatch
+from .network_functions.subscribers import SubscriberPolicy, SubscriberRegister
 from .access.slices import LabCore, RemoteSlices, SeveralWatchdogs, SliceControl, SliceWatchdog
 from .audit.witness import AuditWitness, RemoteWitness
 
@@ -55,11 +59,16 @@ __all__ = [
     "AttestationError",
     "AttestationPolicy",
     "AttestationService",
+    "ActionRule",
+    "AgentRequest",
+    "AiDomainGate",
     "AuditLog",
     "AuditWitness",
     "BootstrapAgent",
     "CallerCheck",
     "DeviceState",
+    "EnrolledAgent",
+    "HostKind",
     "LabCore",
     "LabNrf",
     "LabProducer",
@@ -79,9 +88,12 @@ __all__ = [
     "SbaError",
     "SignalingBaseline",
     "SignalingWatch",
+    "SubscriberPolicy",
+    "SubscriberRegister",
     "SliceControl",
     "SliceWatchdog",
     "agent_subject",
+    "sign_request",
     "delete_archives",
     "export_siem",
     "verify_archives",

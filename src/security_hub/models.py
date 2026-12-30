@@ -52,7 +52,8 @@ class ComputeClass(str, Enum):
 class Principal:
     """An identity. It is unverified unless ``from_credential`` created it.
 
-    ``GrantAuthority.verify`` is the only caller of ``from_credential``.
+    ``from_credential`` has two callers: ``GrantAuthority.verify``, and the gate of the AI
+    domain after it has checked an agent's signature. The second one gives no rights.
     """
 
     identity: str

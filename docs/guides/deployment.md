@@ -19,7 +19,8 @@ This guide covers installing, checking, and removing the Security Hub prototype 
 | Hub service demo (optional) | `examples/run_hub_service_demo.py` | Only during installation |
 | Satellite handover demo | `examples/run_ntn_demo.py` | No |
 | Zero trust between network functions demo | `examples/run_zero_trust_sba_demo.py` | No |
-| Proxy and token check in C++ (optional, [built by you](../../native/README.md)) | `sba-native` | Yes, it accepts connections; by default only from this computer |
+| AI domain demo: agents that want to change the network | `examples/run_ai_domain_demo.py` | No |
+| NRF, UDM, and proxy in C++ (optional, [built by you](../../native/README.md)) | `sba-native` | Yes, it accepts connections; by default only from this computer |
 | Agents demo: from telemetry to a decision by a person | `examples/run_agents_demo.py` | No |
 | Device clearance demo (optional) | `examples/run_clearance_demo.py` | Only during installation |
 

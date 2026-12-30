@@ -5,7 +5,8 @@ This document covers trust between the network functions (NFs) of a 5G core: who
 **What exists:**
 
 - The [decisions](../../src/security_hub/hub/network_functions/sba.py) of an NRF, a service producer, an edge proxy, and the Hub, with a [demo](../../examples/run_zero_trust_sba_demo.py) and [tests](../../tests/network_functions/test_sba.py).
-- The NRF, the producer, and the proxy as [services](../../src/security_hub/hub/network_functions/sba_service.py) over [HTTP/2 and mutual TLS](../../src/security_hub/hub/network_functions/http2.py), with [tests](../../tests/network_functions/test_sba_service.py) over real connections.
+- A [check of single subscribers](../../src/security_hub/hub/network_functions/subscribers.py): which function may read or take over which one, with [tests](../../tests/network_functions/test_subscribers.py).
+- The NRF, the [UDM](../../src/security_hub/hub/network_functions/udm_service.py), and the proxy as [services](../../src/security_hub/hub/network_functions/sba_service.py) over [HTTP/2 and mutual TLS](../../src/security_hub/hub/network_functions/http2.py), with [tests](../../tests/network_functions/test_sba_service.py) over real connections.
 - [Signed web tokens](../../src/security_hub/hub/network_functions/jws.py) and [certificates of network functions](../../src/security_hub/hub/network_functions/nf_certificates.py) in the form that 3GPP specifies.
 - A [proxy that watches signaling](../../src/security_hub/hub/network_functions/sba_proxy.py), limits each function's rate, and reports unusual behavior to the Hub.
 - An [eBPF/XDP filter](../../bpf/sba_segments.bpf.c) that lets network functions communicate only in allowed pairs, and its [controller](../../src/security_hub/hub/network_functions/segment_filter.py). It was [tested](../../bpf/test_segments.py) in a Linux kernel.
@@ -20,7 +21,7 @@ The network functions, the traffic, and the attacks are synthetic. No real netwo
 - **The Hub fills that gap as an advisor.** It judges network functions, and the NRF and the producers enforce. It stays outside the signaling path, so the core keeps working when the Hub is down.
 - **Nothing is isolated automatically by default.** The operator names the NF types for which the Hub may act alone. Even then, it isolates one function at a time and never the last one of a type.
 - **Many requests alone never lead to an isolation.** In the simulation, a harmless wave of registrations looked the same as an attack.
-- **The checks cost time:** 0.7 ms for each request in this Python version, and 2.4 ms with the watching proxy. The eBPF filter added 0.6 to 3.3 µs to a round trip.
+- **The checks cost time:** 0.6 ms for each request in this Python version, and 2.5 ms with the watching proxy. The eBPF filter added 0.6 to 3.3 µs to a round trip.
 - **Tokens cannot be revoked** in TS 33.501. After an isolation, access ends at once at a producer that hears of it, and otherwise when the token expires.
 
 ## 2. Architecture
@@ -115,7 +116,9 @@ sequenceDiagram
 | Register | `PUT /nnrf-nfm/v1/nf-instances/{nfInstanceId}` | TS 29.510 |
 | Find producers | `GET /nnrf-disc/v1/nf-instances` | TS 29.510 |
 | Get a token | `POST /oauth2/token` | TS 29.510 clause 6.3 |
-| Use a service | `GET /nudm-sdm/v2/{supi}/sm-data?single-nssai=...` | TS 29.503 |
+| Confirm an authentication | `POST /nudm-ueau/v1/{supi}/auth-events`, from the AUSF | TS 29.503 |
+| Serve a subscriber | `PUT` or `PATCH /nudm-uecm/v1/{supi}/registrations/amf-3gpp-access`, from the AMF | TS 29.503 |
+| Read data | `GET /nudm-sdm/v2/{supi}/am-data`, `.../sm-data?single-nssai=...`, and others | TS 29.503 |
 | Choose the target behind the proxy | Header `3gpp-Sbi-Target-apiRoot` | TS 29.500 |
 | Prove who asks behind the proxy | Header `3gpp-Sbi-Client-Credentials` | TS 29.500 clause 5.2.3.2.11 |
 | Isolate or release a function | `/lab-isolation/v1/functions/{nfInstanceId}`, only for the Hub | This project |
@@ -196,6 +199,43 @@ The checks run in this order, and the first failure ends the request. Each decis
 | Consumer's type in the producer's own profile | A wrong decision of the NRF, within one network | `consumer_type_not_allowed` | Lab rule |
 | Isolation | A function that the Hub or an operator cut off | `function_isolated` | Not in TS 33.501; see section 6 |
 
+### May this function touch this subscriber?
+
+A token says "this AMF may use the subscriber data service". It does not say for which subscribers. The UDM therefore asks a second question, with the order of steps that TS 23.502 clause 4.2.2.2.2 already has:
+
+```mermaid
+sequenceDiagram
+    accTitle: How an AMF gets the right to read one subscriber
+    participant A as AMF
+    participant S as AUSF
+    participant U as UDM
+    A->>S: Authenticate the subscriber
+    S->>U: Authentication succeeded, in this network
+    Note over U: Only the AUSF that did it may say so
+    A->>U: I serve this subscriber now
+    Note over U: Authenticated in the last 60 s?<br/>Not used by another AMF?
+    U-->>A: Registered
+    A->>U: Read access data
+    Note over U: Does this AMF serve the subscriber?<br/>Does an AMF need this data?
+    U-->>A: Data
+```
+
+| Attempt | Reason in the log |
+|---|---|
+| Read a subscriber that another AMF serves, or nobody | `subscriber_not_served` |
+| Read data that the type of function does not need, for example an SMF that asks for access data | `data_not_allowed` |
+| Take over a subscriber without a recent authentication, or with one that another AMF used | `reauthentication_required` |
+| Register or report in the name of another function | `registration_of_another_function`, `event_of_another_function` |
+| Remove the registration of another AMF | `not_the_registered_amf` |
+| An SMF that asks about more than 100 new subscribers in a minute | `too_many_subscribers` |
+
+- **From 3GPP:** the UDM keeps the result of the authentication and may refuse a registration without a recent one (TS 33.501 clauses 6.1.4.1a and 6.1.4.2). How recent is the operator's choice.
+- **Added here:** only one AMF can use a confirmation, each type reads only its own data, and an SMF has a limit. An SMF reads before it registers (TS 23.502 clause 4.3.2.2.1), so the UDM cannot check that it serves the subscriber.
+- **Not solved:** the UDM does not learn which AMF asked for the authentication. A compromised AMF that registers faster than the right one gets the subscriber. A compromised AUSF can confirm what never happened.
+- **Left out:** a change of the AMF without a new authentication is refused, although a real network needs it for some handovers. An SMF in a visited network, subscriber names other than the IMSI, and notices to the old AMF are missing. The register is in memory, so after a restart nobody reads until subscribers are authenticated again.
+
+### What the caller sees
+
 The caller sees less than the log. The answers follow TS 29.500 clauses 6.7.3 and 6.7.5:
 
 | Refused because of | Answer |
@@ -206,7 +246,9 @@ The caller sees less than the log. The answers follow TS 29.500 clauses 6.7.3 an
 | Wrong audience, network, slice, or caller | 403, `ACCESS_TOKEN_CLAIM_MISMATCH` |
 | Proof missing or not valid | 403, `CCA_VERIFICATION_FAILURE` |
 | Token and proof of different functions | 403, `TOKEN_CCA_MISMATCH` |
-| Too many requests at the proxy | 429, `NF_CONGESTION_RISK`, with `Retry-After` |
+| Subscriber not served, or data that the type does not need | 403 without a cause, so that it reveals nothing |
+| No recent authentication | 403, `REAUTHENTICATION_REQUIRED` |
+| Too many requests at the proxy, or too many subscribers for one SMF | 429, `NF_CONGESTION_RISK`, with `Retry-After` |
 
 The NRF gives one answer, `no_authorized_producer`, for "none exists" and "you may not use it". A caller cannot learn which functions exist by asking.
 
@@ -278,7 +320,7 @@ These limits are lab values for the operator to set (Q2). The default list of ty
 | Requests with an existing token, notice lost | When the token expires: at most 120 s in the lab |
 | Requests to a partner network | When the token expires; the partner gets no notice |
 
-The NRF stores each isolation and reads it again before it issues the first token, so a restart does not end one. A notice that a producer does not confirm is sent again until it does.
+The NRF stores each isolation and reads it again before it issues the first token, so a restart does not end one. A notice that a producer does not confirm is sent again until it does. A producer or proxy that registers again after a restart hears of every isolation again.
 
 ## 7. How this maps to zero trust
 
@@ -299,7 +341,7 @@ The tenets are those of NIST SP 800-207 section 2.1. The third column summarizes
 | Threat | Stopped by | What remains |
 |---|---|---|
 | Stolen token | The caller must be the token's subject | A thief that also has the NF's private key |
-| Compromised consumer | Tokens for its own services and slices only; isolation | Misuse at a normal rate through its usual services is not noticed at all ([section 9](#9-measured-latency-and-security)) |
+| Compromised consumer | Tokens for its own services and slices, and only the subscribers that it serves; isolation | Misuse at a normal rate through its usual services is not noticed at all ([section 9](#9-measured-latency-and-security)) |
 | Attacker who causes false alarms | Request rate alone never isolates, and the last function of a type stays | Whoever controls a function can cause refusals that isolate it, if the type is on the list. A wrong setting has the same effect. |
 | Compromised producer | Isolation removes it from discovery and from the filter's list | Without the filter, a consumer that remembers its address can still call it |
 | Compromised SCP | The consumer's signed proof | It can read and change requests, and reuse a proof until it ends: 5 s by default, 10 s at most |
@@ -318,23 +360,24 @@ All numbers come from one laptop (Intel Core i5-8279U, macOS, Python 3.12, OpenS
 
 | Protection | Median | 95% | Added to the median |
 |---|---|---|---|
-| HTTP/2 without TLS or checks | 0.52 ms | 0.75 ms | - |
-| Mutual TLS only | 0.59 ms | 0.82 ms | +0.07 ms |
-| Mutual TLS and token | 0.88 ms | 1.19 ms | +0.35 ms |
-| All checks and audit log | 1.18 ms | 1.70 ms | +0.66 ms |
-| All checks, through the watching proxy | 3.04 ms | 3.76 ms | +2.52 ms |
+| HTTP/2 without TLS or checks | 0.51 ms | 0.70 ms | - |
+| Mutual TLS only | 0.58 ms | 0.77 ms | +0.07 ms |
+| Mutual TLS and token | 0.83 ms | 1.12 ms | +0.32 ms |
+| All checks and audit log | 1.14 ms | 1.54 ms | +0.63 ms |
+| All checks, through the watching proxy | 3.03 ms | 3.83 ms | +2.52 ms |
 
 The setup of a connection is not included. Most of the proxy's cost is the second HTTP/2 hop and the check of the consumer's proof, which has three more signatures: its certificate, the revocation list, and the proof itself.
 
 | One step alone, in Python | Median |
 |---|---|
-| Check a token (ES256) and its claims | 142 µs |
-| Check a token and the consumer's proof | 710 µs |
-| Create the consumer's proof | 113 µs |
-| Write one audit record | 175 µs |
+| Check a token (ES256) and its claims | 148 µs |
+| Check a token and the consumer's proof | 732 µs |
+| Check who serves the subscriber, among 100,000 | 1.3 µs |
+| Create the consumer's proof | 112 µs |
+| Write one audit record | 174 µs |
 | Count one request in the proxy | 1 µs |
-| Issue a token, with its audit record | 319 µs |
-| Get a token from the NRF over HTTP/2 | 1.20 ms |
+| Issue a token, with its audit record | 324 µs |
+| Get a token from the NRF over HTTP/2 | 1.24 ms |
 
 ### Python and C++
 
@@ -342,12 +385,14 @@ The same C++ client sent the same requests to both versions, so only the server 
 
 | Version | Median, one at a time | 99% | Requests per second, 32 at once |
 |---|---|---|---|
-| Python, all checks | 1.10 ms | 2.14 ms | 1,127 |
-| C++, all checks | 0.26 ms | 0.56 ms | 5,113 |
-| Python, through the proxy | 3.18 ms | 4.34 ms | 325 |
-| C++, through the proxy | 0.75 ms | 1.21 ms | 1,538 |
+| Python, all checks | 1.04 ms | 1.81 ms | 1,042 |
+| C++, all checks | 0.25 ms | 0.53 ms | 5,237 |
+| Python, through the proxy | 3.11 ms | 4.62 ms | 325 |
+| C++, through the proxy | 0.75 ms | 1.26 ms | 1,465 |
+| Python, a token from the NRF | 0.88 ms | 1.61 ms | 1,402 |
+| C++, a token from the NRF | 0.21 ms | 0.45 ms | 6,498 |
 
-C++ answers about four times as fast. Behind the C++ proxy stands the C++ producer, so the last row shows both together. Signatures take the same time in both languages, because OpenSSL checks them; the difference comes from everything around them.
+C++ answers about four times as fast. Behind the C++ proxy stands the C++ producer, so its row shows both together. Signatures take the same time in both languages, because OpenSSL checks them; the difference comes from everything around them.
 
 ### Attacks
 
@@ -362,9 +407,13 @@ Each attack was sent over the network at each level. The benchmark stops with an
 | Stolen token, and stolen proof at the proxy | Gets through | Gets through | Stopped | Stopped | Stopped |
 | Service that the token does not cover | Gets through | Gets through | Stopped | Stopped | Stopped |
 | Token that the NRF issued by mistake | Gets through | Gets through | Gets through | Stopped | Stopped |
+| A valid AMF reads a subscriber of another AMF | Gets through | Gets through | Gets through | Stopped | Stopped |
+| A valid SMF reads data that only an AMF needs | Gets through | Gets through | Gets through | Stopped | Stopped |
+| A valid AMF takes over a subscriber of another AMF | Gets through | Gets through | Gets through | Stopped | Stopped |
+| **Known gap:** a valid AMF takes over a subscriber just after an authentication | Gets through | Gets through | Gets through | Gets through | Gets through |
 | Isolated function with a valid token | Gets through | Gets through | Gets through | Stopped | Stopped |
 
-The C++ producer and the C++ proxy also stopped all eight. These attacks were chosen to test the checks, so "all stopped" is not a measure of security in general.
+The C++ versions gave the same result for all twelve. These attacks were chosen to test the checks, so 11 of 12 is not a measure of security in general.
 
 ### Detection of unusual behavior
 
@@ -415,14 +464,14 @@ The services and the benchmark need the `sba` extra. The filter test needs Linux
 
 ```sh
 python -m pip install '.[sba]'
-python -m unittest tests.network_functions.test_sba_service
+python -m unittest tests.network_functions.test_sba_service tests.network_functions.test_subscribers
 python scripts/measure/measure_sba.py  # with --native native/build also in C++
 sudo python3 bpf/test_segments.py
 ```
 
 The [C++ page](../../native/README.md) explains how to build and test the C++ version.
 
-The demo needs no other packages. It shows an allowed request, a stolen token, a proxy with and without proof, and the isolation of one AMF while the last one stays available.
+The demo needs no other packages. It shows an allowed request, a stolen token, a proxy with and without proof, who may read a subscriber, and the isolation of one AMF while the last one stays available.
 
 | Behavior | Test |
 |---|---|
@@ -440,6 +489,11 @@ The demo needs no other packages. It shows an allowed request, a stolen token, a
 | Tokens match the published examples of RFC 7515 | `test_the_published_es256_example` |
 | Refusals have the form of 3GPP | `test_refusals_have_the_form_of_the_specification` |
 | A proof needs a valid certificate that is not revoked | `test_stolen_and_forged_proofs_are_refused` |
+| An AMF reads only the subscribers that it serves | `test_a_valid_function_cannot_read_other_subscribers` |
+| An SMF cannot collect subscribers | `test_an_smf_cannot_collect_subscribers` |
+| Nobody can invent an authentication | `test_nobody_can_invent_an_authentication` |
+| A faster AMF gets the subscriber (known gap) | `test_known_gap_an_amf_can_be_faster_than_the_right_one` |
+| A restarted producer hears of isolations again | `test_a_restarted_receiver_hears_of_isolations_again` |
 | Isolation over the network, from the proxy to the producer | `test_forbidden_attempts_isolate_a_function_everywhere` |
 | An isolation survives a restart | `test_an_isolation_survives_a_restart` |
 | One function cannot take every connection | `test_one_function_cannot_take_every_connection` |
@@ -463,13 +517,15 @@ The demo needs no other packages. It shows an allowed request, a stolen token, a
 | Isolation from the proxy's report to the refusal at the producer | One test over the network, including the release |
 | Isolations that survive a restart | Tests with a store, also with one that fails for a while |
 | Limit on what the Hub may isolate by itself | Tests |
-| Producer and proxy in C++ (HTTP/2, TLS 1.3, tokens, proofs, limits, audit log) | The same attack tests as in Python, memory and undefined-behavior checks, and about 1.3 million random inputs, none of which was allowed |
+| Object-level authorization: which AMF may read which subscriber, in Python and C++ | Tests of each rule, over the network, and in the benchmark |
+| Earlier isolations reach a restarted producer or proxy | Tests in both languages |
+| NRF, UDM, and proxy in C++ (HTTP/2, TLS 1.3, tokens, proofs, limits, audit log) | The same attack tests as in Python, memory and undefined-behavior checks, and about 0.7 million random inputs on the newest version, without a fault |
 | Certificates with an unknown critical extension are refused | Found by comparing the two versions; tested in both |
 | Micro-segmentation with an XDP filter | Test in Linux kernel 7.3, between network namespaces |
 | Slow attempts are noticed over many windows, and a person decides about an incident | [Measurement](../../scripts/measure/measure_agents.py) of the agents, and tests |
 | Latency, attacks, and detection | [Benchmark](../../scripts/measure/measure_sba.py), [section 9](#9-measured-latency-and-security) |
 
-To check the tests themselves, 51 protections were removed from the code, one at a time. The tests noticed 49. The other two change nothing, because another check gives the same result. The same was done with 49 protections of the C++ version. At first the tests noticed 26, so tests were added until they noticed all 49.
+To check the tests themselves, protections were removed from the code, one at a time. Of 51 for tokens and proxies in Python, the tests noticed 49, and of 61 for subscribers, 59. The other four change nothing, because another check gives the same result. In C++, 140 were removed. The tests missed some at first, so tests were added. Three turned out to repeat another check and were deleted, and the tests now notice the other 137.
 
 ### Not done
 
@@ -478,9 +534,9 @@ To check the tests themselves, 51 protections were removed from the code, one at
 | Real network functions | The services were tested only with each other | An operator's or open-source core (Q1) |
 | Complete 3GPP interfaces | Subscriptions, heartbeat, updates of a profile, and several slices in one request | - |
 | N32 between networks | Roaming requests are checked, but passed on inside one program | - |
-| Object-level authorization | Nothing checks whether this AMF may read this subscriber | A source that knows which AMF serves which subscriber |
-| Earlier isolations after a restart of a producer or proxy | It is not told again, and accepts an older token until it expires | - |
-| The rest in C++ | The NRF and the edge to other networks exist in Python only. The C++ programs use IPv4 and one thread, and read keys only at the start. | - |
+| Object-level authorization at other functions than the UDM | Each one needs its own rule, for example "which SMF owns this session" | - |
+| Handover to another AMF without a new authentication, and an SMF in a visited network | Both are refused | A source that the UDM can trust |
+| The rest in C++ | The edge to other networks exists in Python only. The C++ programs use IPv4 and one thread, and read keys only at the start. | - |
 | HTTP/3 | Not built or tested. TS 29.500 v20.0.0 specifies HTTP/2 and does not mention HTTP/3 | A 3GPP decision |
 | The filter in a real cluster | It handles IPv4 with fixed addresses. No container network, real network card, or IPv6 | A test cluster |
 | Detection on real signaling | All traffic is synthetic | Recorded signaling (Q11) |
@@ -494,15 +550,13 @@ In the suggested order:
 
 | Improvement | Why | How to know that it works |
 |---|---|---|
-| 1. Send earlier isolations to a producer or proxy when it starts | Closes a known gap with little work | A restarted producer refuses an older token of an isolated function |
-| 2. Test with an open-source 5G core | Shows whether other software accepts the tokens, certificates, and errors | An NF of that core gets a token here and uses a service |
-| 3. Object-level authorization | A valid AMF can read any subscriber today | A request for a subscriber that another AMF serves is refused |
-| 4. Remember certificates that were already checked | Checking a proof takes about 0.55 ms more than a token alone | Lower latency, and a revoked certificate is still refused at once |
-| 5. A proxy baseline that follows the time of day, like the telemetry model | Growth of 50% sends almost every window to review | Fewer reviews on recorded traffic, with the same detection |
-| 6. The NRF in C++ | It is the last part in the path of a token that exists in Python only | The same tests and the same reasons of refusal as in Python |
-| 7. IPv6 and container networks in the filter | Real clusters use them | The kernel test, repeated in a cluster |
-| 8. Keys in secure hardware, and regular replacement of the NRF's key | The NRF's key can create any token | A producer accepts the old and the new key during the change, and then only the new one |
-| 9. N32 with a second network | Roaming is only modeled | Two separate networks exchange requests through their SEPPs |
+| 1. Test with an open-source 5G core | Shows whether other software accepts the tokens, certificates, and errors | An NF of that core gets a token here and uses a service |
+| 2. Bind an authentication to the AMF that asked for it | A faster AMF can take over a subscriber | The faster AMF is refused |
+| 3. Remember certificates that were already checked | Checking a proof takes about 0.58 ms more than a token alone | Lower latency, and a revoked certificate is still refused at once |
+| 4. A proxy baseline that follows the time of day, like the telemetry model | Growth of 50% sends almost every window to review | Fewer reviews on recorded traffic, with the same detection |
+| 5. IPv6 and container networks in the filter | Real clusters use them | The kernel test, repeated in a cluster |
+| 6. Keys in secure hardware, and regular replacement of the NRF's key | The NRF's key can create any token | A producer accepts the old and the new key during the change, and then only the new one |
+| 7. N32 with a second network | Roaming is only modeled | Two separate networks exchange requests through their SEPPs |
 
 A producer accepts tokens up to 2 seconds ahead of its clock, so a real deployment also needs synchronized clocks.
 
@@ -510,13 +564,14 @@ A producer accepts tokens up to 2 seconds ahead of its clock, so a real deployme
 
 Clause numbers refer to these versions:
 
-1. 3GPP TS 33.501 v20.3.0, *Security architecture and procedures for 5G System*: clauses 5.9.3, 13.1, 13.3, and 13.4.
+1. 3GPP TS 33.501 v20.3.0, *Security architecture and procedures for 5G System*: clauses 5.9.3, 6.1.4, 13.1, 13.3, and 13.4.
 2. 3GPP TR 33.894 v18.0.0, *Study on applicability of the zero trust security principles in mobile networks*: clause 5.
 3. 3GPP TR 33.794 v19.1.0, *Study on enablers for zero trust security*: clauses 6.2, 7.10, 7.12, and 8.2.
 4. 3GPP TS 29.500 v20.0.0, *Technical Realization of Service Based Architecture*: clauses 5.2, 6.4, and 6.7.
 5. 3GPP TS 29.510 v20.1.0, *Network Function Repository Services*: clauses 6.1 to 6.3.
-6. 3GPP TS 29.503 v20.1.0, *Unified Data Management Services*: the sm-data resource.
+6. 3GPP TS 29.503 v20.1.0, *Unified Data Management Services*: the UEAU, UECM, and SDM services.
 7. 3GPP TS 33.210 v20.0.0, *Network Domain Security; IP network layer security*: clause 6.3.3.
 8. 3GPP TS 33.310 v19.5.0, *Authentication Framework*: clause 6.1.3c.
 9. RFC 7515, *JSON Web Signature*, and RFC 9310, *X.509 Certificate Extension for 5G Network Function Types*.
 10. NIST SP 800-207, *Zero Trust Architecture*: sections 2.1 and 3.
+11. 3GPP TS 23.502 v20.4.0, *Procedures for the 5G System*: clauses 4.2.2.2 and 4.3.2.2.1.

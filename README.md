@@ -12,7 +12,7 @@
 
 <p align="center"><strong>Author:</strong> Rajib Dash</p>
 
-<p align="center"><a href="docs/poster.md"><img src="docs/poster.svg" width="900" alt="Project poster. The Security Hub advises the 5G core and stays outside the user-data path. Devices connect over a ground cell or a satellite. A device starts in quarantine, shows evidence, and reaches production when every check passes; it loses access when trust drops. Another diagram shows the ten connections of a proposed 6G AI domain. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
+<p align="center"><a href="docs/poster.md"><img src="docs/poster.svg" width="900" alt="Project poster. The Security Hub advises the 5G core and stays outside the user-data path. Devices connect over a ground cell or a satellite. A device starts in quarantine, shows evidence, and reaches production when every check passes; it loses access when trust drops. Network functions need a token for each service, and a producer checks the subscriber too. Another diagram shows the ten connections of a proposed 6G AI domain, and one more how a gate checks what AI agents ask of the network. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
 
 <p align="center"><em>Select the poster for the detailed version.</em></p>
 
@@ -98,6 +98,7 @@ people stay in control of every decision that AI supports.
 | Keep on-device agents off the PS domain until their device is cleared | Works in a Linux kernel; not tested on a device |
 | Measure how well each kind of protection stops altered packets | Done in simulation; see the [results](docs/results.md) |
 | Record every access decision so that later changes are noticed | Works in the lab |
+| Keep an AI agent that turns against the network within narrow limits | Works in the lab, for [31 attacks](docs/design/ps-and-ai-domain-security.md); not connected to an AI domain |
 | Notice attacks with agents, and let a person decide | Works in simulation for forbidden attempts, not for quiet theft; see the [measurements](docs/measurements.md) |
 | Keep the protection when a device moves between ground and satellite networks | Works on simulated orbits; [open-source tests](docs/design/ntn-security.md#tasks) are planned |
 | Connect the Hub to a 5G Core and test it with an operator | Not started; needs [outside decisions](docs/status.md#needs-more-design-information) |
@@ -205,7 +206,8 @@ python -m unittest discover -s tests
 | See which ground and satellite handovers are accepted | `python examples/run_ntn_demo.py` |
 | See how agents notice a slow attack, and how a person decides | `python examples/run_agents_demo.py` |
 | See how network functions check each other, and how one is isolated | `python examples/run_zero_trust_sba_demo.py` |
-| Run the proxy and the token check in C++ | See [native](native/README.md) |
+| See what stops an AI agent that acts through the AI domain | `python examples/run_ai_domain_demo.py` |
+| Run the network functions in C++ | See [native](native/README.md) |
 | Train a telemetry baseline | `security-hub-train-baseline examples/normal_telemetry.jsonl baseline-model.json` |
 | Score new telemetry with it | `security-hub-score-telemetry baseline-model.json examples/mixed_telemetry.jsonl` |
 | Run the bit-flip simulation | `security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing` |
@@ -223,14 +225,15 @@ This is a research prototype, not a production security product. See the [AI age
 | May the device leave quarantine? | `hub` | Applies the access policy, tracks the device, and records each decision |
 | May an agent on the device reach the PS domain? | `hub` | Keeps agents locked until the device is cleared, then checks each agent's grant on the device and in the network |
 | What may an AI agent do? | `agents` | Checks identity, grants, an allowlist, and guardrails; joins signs into incidents; results are advice for a person |
-| May one network function use another? | `hub` | Checks the token, certificate, service, and slice of each request, and isolates a compromised function |
+| May one network function use another? | `hub` | Checks the token, certificate, service, slice, and subscriber of each request, and isolates a compromised function |
+| May an AI agent change something in the network? | `hub` | Checks each request that comes through the AI domain, limits it, and asks a person when the impact is great |
 | Is a device's connection safe after it moves between ground and satellite? | `hub` | Checks encryption, keys, links from orbit, the satellite, and the position |
 | Is network behavior unusual? | `ml` | Learns a baseline for each hour and load, tests it, and scores telemetry or simulation reports |
 | What happens when bits are flipped in transit? | `simulation` | Compares four kinds of protection on synthetic packets |
 
 `run_hub_service_demo.py` runs the Hub as a lab service: a device and a monitor connect over mutual TLS, each with its own certificate. A second Hub on the same host can take over when the first one stops; several hosts are not supported yet (N1 in the [status tracker](docs/status.md#partially-done)).
 
-**Which languages?** The decisions are written in Python, where clarity matters more than speed. The on-device socket filter runs inside the Linux kernel, so it is written in [C as an eBPF program](bpf/ps_domain_filter.bpf.c). The proxy and the token check handle every request between network functions, so they also exist in [C++](native/README.md), about four times as fast as in Python on the same computer.
+**Which languages?** The decisions are written in Python, where clarity matters more than speed. The on-device socket filter runs inside the Linux kernel, so it is written in [C as an eBPF program](bpf/ps_domain_filter.bpf.c). The NRF, the UDM, and the proxy take part in every request between network functions, so they also exist in [C++](native/README.md), where they answer about four times as fast ([measurements](docs/measurements.md#requests-between-network-functions)).
 
 ## Ground and Satellite Networks (TN-NTN)
 
@@ -349,7 +352,8 @@ The [documentation index](docs/README.md) helps you choose where to start.
 | [TN-NTN security](docs/design/ntn-security.md) | Checks for handovers between ground and satellite networks, simulation results, and open-source verification tasks |
 | [Defense in depth](docs/design/defense-in-depth.md) | Controls of each layer, what holds when one fails, devices with and without AI agents, and network changes during a clearance |
 | [Zero trust for the service-based architecture](docs/design/zero-trust-sba.md) | Trust between network functions: tokens, proxies, roaming, micro-segmentation, and isolating a compromised function |
-| [The C++ programs](native/README.md) | Files, build, settings, tests, and limits of the proxy and the token check in C++ |
+| [SA core, PS domain, and AI domain](docs/design/ps-and-ai-domain-security.md) | Every function of the 5G SA core with its threat and state, and 31 attacks by AI agents with a test for each |
+| [The C++ programs](native/README.md) | Files, build, settings, tests, and limits of the network functions in C++ |
 | [Threat and risk analysis](docs/design/threat-and-risk-analysis.md) | Every threat with its risk, prevention, detection, reaction, and proof, and the weaknesses of this code |
 | [Hub outage and overload](docs/design/hub-outage-security.md) | Threats while the Hub is down, how fast access ends, how fast it returns, and tests under high load |
 | [Agentic AI identity framework](docs/design/agentic-ai-identity-framework.md) | Design and implementation guide for agent identity and access management |
@@ -396,6 +400,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── hub-outage-security.md                              # Security while the Hub is down or overloaded
 │   │   ├── ntn-security.md                                     # Ground and satellite handovers (TN-NTN)
 │   │   ├── ota-bit-flip-simulation-design.md                   # Simulation contracts and examples
+│   │   ├── ps-and-ai-domain-security.md                       # All SA core functions, PS domain, and AI domain
 │   │   ├── security-algorithms.md                              # Security algorithms for on-device agents and 5G SA
 │   │   ├── security-hub-design.md                              # Main design document and diagrams
 │   │   ├── threat-and-risk-analysis.md                         # Threats, risks, detection, and reaction
@@ -440,12 +445,13 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── normal_telemetry.jsonl                                  # Synthetic benign telemetry
 │   ├── ota_packet_scenario.json                                # OTA simulation scenario
 │   ├── run_agents_demo.py                                     # Agents, from telemetry to a decision by a person
+│   ├── run_ai_domain_demo.py                                  # What stops an AI agent in the AI domain
 │   ├── run_clearance_demo.py                                   # Device clearance demo (clearance extra)
 │   ├── run_hub_demo.py                                         # Quarantine and on-device agent demo
 │   ├── run_hub_service_demo.py                                 # Hub service over mutual TLS (clearance extra)
 │   ├── run_ntn_demo.py                                         # Ground and satellite handover demo
 │   └── run_zero_trust_sba_demo.py                              # Zero trust between network functions demo
-├── native/                                                     # The proxy and the token check in C++
+├── native/                                                     # The network functions in C++
 │   ├── bench/
 │   │   └── bench.cpp                                           # Load client for the benchmark
 │   ├── fuzz/
@@ -456,7 +462,9 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │       ├── checks.hpp
 │   │       ├── crypto.hpp
 │   │       ├── http2.hpp
+│   │       ├── nrf.hpp
 │   │       ├── services.hpp
+│   │       ├── subscribers.hpp
 │   │       └── text.hpp
 │   ├── src/
 │   │   ├── audit.cpp                                           # Audit log, readable by the Python version
@@ -464,8 +472,12 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── crypto.cpp                                          # Tokens, certificates, and revocation
 │   │   ├── http2.cpp                                           # HTTP/2 over mutual TLS
 │   │   ├── main.cpp                                            # Reads the settings and starts a program
-│   │   ├── services.cpp                                        # Paths and errors of 3GPP
-│   │   └── text.cpp                                            # Strict JSON, base64, and queries
+│   │   ├── nrf.cpp                                            # Decisions of the NRF
+│   │   ├── nrf_service.cpp                                    # Paths and notices of the NRF
+│   │   ├── services.cpp                                        # The proxy, and the errors of 3GPP
+│   │   ├── subscribers.cpp                                    # Which function may touch which subscriber
+│   │   ├── text.cpp                                            # Strict JSON, base64, and queries
+│   │   └── udm_service.cpp                                    # Paths and answers of the UDM
 │   ├── CMakeLists.txt                                          # Build of the C++ programs
 │   └── README.md                                               # Files, build, settings, and limits
 ├── references/
@@ -529,6 +541,10 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   │   ├── policy.py                                   # Access policy
 │       │   │   ├── quarantine.py                               # Quarantine flow
 │       │   │   └── slices.py                                   # Allowed slices, the slice watchdog, and a lab core
+│       │   ├── ai_domain/                                     # AI agents that act through the AI domain
+│       │   │   ├── __init__.py
+│       │   │   ├── gate.py                                    # Checks each request to the PS domain again
+│       │   │   └── requests.py                                # Signed requests of AI agents
 │       │   ├── audit/                                          # The record of all decisions
 │       │   │   ├── __init__.py
 │       │   │   ├── audit_log.py                                # Tamper-evident audit log
@@ -544,8 +560,10 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   │   ├── nf_certificates.py                          # Certificates of network functions (sba extra)
 │       │   │   ├── sba.py                                      # Tokens, proxies, and isolation of network functions
 │       │   │   ├── sba_proxy.py                                # Proxy that watches signaling between functions
-│       │   │   ├── sba_service.py                              # NRF, producer, and proxy over HTTP/2 (sba extra)
-│       │   │   └── segment_filter.py                           # Controls the XDP filter between functions
+│       │   │   ├── sba_service.py                              # NRF and proxy over HTTP/2 (sba extra)
+│       │   │   ├── segment_filter.py                           # Controls the XDP filter between functions
+│       │   │   ├── subscribers.py                             # Which function may touch which subscriber
+│       │   │   └── udm_service.py                             # UDM over HTTP/2 (sba extra)
 │       │   ├── response/                                      # From a sign to the decision of a person
 │       │   │   ├── __init__.py
 │       │   │   ├── desk.py                                    # Where an operator decides about an incident
@@ -602,6 +620,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── hub/
 │   │   ├── __init__.py
 │   │   ├── lab.py                                              # The Hub that these tests share
+│   │   ├── test_ai_domain.py                                  # Attacks by AI agents through the AI domain
 │   │   ├── test_audit.py                                       # Audit log and its witness
 │   │   ├── test_ntn.py                                         # Ground and satellite handovers
 │   │   ├── test_ps_domain.py                                   # On-device agents and the PS domain
@@ -620,7 +639,8 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── test_jws.py                                         # Signed web tokens
 │   │   ├── test_sba.py                                         # Zero trust between network functions
 │   │   ├── test_sba_native.py                                  # The C++ programs against the same tests
-│   │   └── test_sba_service.py                                 # Network functions over HTTP/2 (sba extra)
+│   │   ├── test_sba_service.py                                 # Network functions over HTTP/2 (sba extra)
+│   │   └── test_subscribers.py                                # Who may read which subscriber
 │   ├── repository/
 │   │   ├── __init__.py
 │   │   ├── test_docs.py                                        # Documentation links and indexes

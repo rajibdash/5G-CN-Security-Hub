@@ -187,6 +187,8 @@ flowchart TB
     end
 ```
 
+**The translator is a tempting target,** because it reaches both domains. This repository therefore does not trust it: a gate checks the signature of the agent behind each request again. The [design for the AI domain](ps-and-ai-domain-security.md) lists the attacks and tests. This check is the project's own idea, not part of SV 18.3.
+
 **Logical separation is not physical separation.** The separate subsystem may be co-located with core functions, placed at an edge site, or distributed across infrastructure. Physical placement should follow response time and processing scope. Defined interfaces connect the logically distinct components in each placement.
 
 ### 2.3 Deployment flexibility
