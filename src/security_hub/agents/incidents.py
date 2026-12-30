@@ -65,6 +65,7 @@ class SignalKind(str, Enum):
     REFUSED_EVIDENCE = "refused_evidence"
     REFUSED_CONNECTION = "refused_connection"
     AI_MISUSE = "ai_misuse"
+    VOICE_MISUSE = "voice_misuse"
 
 
 class Priority(str, Enum):
@@ -83,8 +84,9 @@ class Action(str, Enum):
     DISMISS = "dismiss"
 
 
-# These alone never lead to a strong proposal: harmless load looks the same
-_WEAK = frozenset({SignalKind.REQUEST_RATE, SignalKind.NEW_OPERATION})
+# These alone never lead to a strong proposal: harmless load looks the same, and a noisy call
+# can look like hidden data
+_WEAK = frozenset({SignalKind.REQUEST_RATE, SignalKind.NEW_OPERATION, SignalKind.VOICE_MISUSE})
 
 
 @dataclass(frozen=True)

@@ -10,6 +10,7 @@ The Security Hub decides who may use the PS domain. This document describes what
 - **Existing access ends by itself.** The device's socket filter locks within 5 seconds. The network slice is withdrawn within about 16 seconds, the 15 s lease plus one maintenance pass, by a watchdog outside the Hub, also for a device that ignores its own filter.
 - **Before this work, the slice stayed open.** In the same measurement with a lease that never ends, as without a watchdog, the slice of a killed Hub's device was still open after 25 seconds, and it would have stayed open until the Hub returned.
 - **A restart cannot undo a block.** The audit log, protected by a key, decides, even if the stored device states were replaced with older ones.
+- **Emergency calls are the exception.** They start and go on without the Hub ([section 9](#9-emergency-calls)). Normal calls that need the voice guard do not start.
 - **No other server of the same authority can pose as the Hub.** A client accepts only a server whose certificate states the role `hub`.
 - **Overload does not skip a check.** With twice as many clients as the Hub accepts, 2,788 requests failed and were sent again, and none of 2,000 decisions was wrong.
 
@@ -156,9 +157,44 @@ The watchdog therefore sits in the position of the AAA proxy, on a host that the
 
 More watchdogs therefore make it less likely that a slice stays open, and more likely that a network fault ends access that was allowed.
 
-## 9. What stays open
+## 9. Emergency calls
 
-- **Which access continues during an outage** (Q5). The lab refuses everything, which does not suit emergency calls.
+Every rule above ends access when the Hub is silent. For a person who calls for help, that would be wrong. Four parts could end such a call, so each one has its own exception:
+
+| Part | What it does in an outage | Why an emergency call goes on |
+| --- | --- | --- |
+| Filter on the device | Locks after 5 seconds | It covers only the control group of the AI agents. The phone's own calls must run outside of it. This is a rule for the installation; the filter cannot check it. |
+| Slice watchdog | Withdraws the slices after about 16 seconds | The AMF takes the slice of an emergency session from its own settings, and does not deregister a device that has one (TS 23.502 clauses 4.3.2 and 4.2.2.3.3). The Hub has no say in that slice. |
+| Voice guard in the Hub | Cannot answer | `VoiceProxy` at the P-CSCF waits for one time limit, about one second. Then it asks the policy function directly. |
+| The Hub after its restart | Does not know the calls that were running | It asks the core before it closes an unknown flow. If that is an emergency flow, or the core does not answer, the flow stays open. |
+
+```mermaid
+sequenceDiagram
+    accTitle: An emergency call while the Hub does not answer
+    participant P as P-CSCF
+    participant H as Security Hub
+    participant C as Policy function
+    P->>H: Emergency call
+    Note over H: Hangs, or is stopped
+    P->>C: Open the flow, marked as emergency
+    Note over P,C: The call goes on without the Hub
+    Note over H: Starts again, and knows nothing
+    C->>H: Counters of an unknown flow
+    H->>C: Is it an emergency?
+    C-->>H: Yes
+    Note over H: Records it, and leaves it open
+    P->>H: Late report: served without the Hub
+```
+
+**An attacker gains little.** Only the P-CSCF can say that a call is an emergency, from the called number. The device gets no slice, no clearance, and no rights for its agents with it. A P-CSCF that was taken over could misuse the exception, which leaves records but is not prevented (L29).
+
+Tests: `test_without_the_hub_only_an_emergency_call_starts`, `test_a_restart_of_the_hub_does_not_end_it`, `test_the_watchdog_ends_the_slice_and_not_the_emergency_session`, `test_it_is_only_the_call_that_goes_on`.
+
+**Do not rely on this for real emergencies.** It was tested with models of the core and the IMS only.
+
+## 10. What stays open
+
+- **Which other access continues during an outage** (Q5). Emergency calls do. Normal calls, and the data of police, fire, or rescue services, end like everything else.
 - **Hubs on several hosts** (N1). A standby works on the same host only.
 - **The failure of every watchdog** (L17). A [second watchdog](#8-several-watchdogs) covers the failure of one. A restart of a watchdog still gives its known devices one more lease.
 - **A real core** (L14). All slices are withdrawn in the lab model `LabCore`.

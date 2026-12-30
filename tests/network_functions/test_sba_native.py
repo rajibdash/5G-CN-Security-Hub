@@ -9,6 +9,7 @@ import base64
 import dataclasses
 import importlib.util
 import json
+import re
 import os
 import random
 import signal
@@ -18,6 +19,7 @@ import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -47,6 +49,7 @@ from security_hub.hub import (  # noqa: E402
 )
 from security_hub.hub.audit.audit_log import AuditLog  # noqa: E402
 from security_hub.hub.network_functions import jws, sba_service, udm_service  # noqa: E402
+from security_hub.hub.network_functions.sba import slice_claim  # noqa: E402
 
 from . import test_sba_service as services  # noqa: E402
 from . import test_subscribers as subscribers  # noqa: E402
@@ -149,6 +152,7 @@ class NativeTestCase(services.NetworkTestCase):
                 "id": item.identity.instance_id, "type": item.identity.nf_type,
                 "slices": sorted(item.slices),
                 "services": {name: sorted(types) for name, types in item.services.items()},
+                **({"address": asdict(item.address)} if item.address else {}),
             } for item in services.PROFILES],
             "proxies": [SCP.instance_id], "isolations": str(self.folder / "isolated.txt"),
             "receivers": [
@@ -346,6 +350,15 @@ class NrfTests(NativeNrfTestCase, services.NrfTests):
             {"profiles": [{**first, "slices": ["256"]}]}, {"profiles": [{**first, "slices": "1"}]},
             {"profiles": [{**first, "type": ""}]}, {"profiles": [{**first, "roaming": []}]},
             {"profiles": [{**first, "services": {"a b": ["AMF"]}}]},
+            *({"profiles": [{**first, "services": {"a": ["AMF"]}, "address": wrong}]} for wrong in (
+                5, {}, {"host": "udm.example"}, {"host": "udm.example", "port": 0},
+                {"host": "udm.example", "port": 65536}, {"host": "UDM", "port": 1},
+                {"host": "-udm", "port": 1}, {"host": "udm/x", "port": 1}, {"host": "", "port": 1},
+                {"host": "udm", "port": 1, "versions": {"b": "1.0.0"}},
+                {"host": "udm", "port": 1, "versions": {"a": "v1"}},
+                {"host": "udm", "port": 1, "versions": {"a": "0.1.0"}},
+                {"host": "udm", "port": 1, "versions": {"a": "1.0"}}, {"host": "udm", "port": 1, "x": 1},
+            )),
             {"profiles": [{**first, "services": {"a": "AMF"}}]}, {"proxies": ["x"]},
             {"token_lifetime_s": 0}, {"token_lifetime_s": 1.5}, {"token_lifetime_s": True},
             {"token_lifetime_s": 2**40}, {"maximum_automatic": -1}, {"receivers": {}},
@@ -1085,6 +1098,11 @@ class SameAnswerTests(NativeTestCase):
                 choose((SDM, SDM, UECM, f"{SDM} {UECM}", services.UEAU)),
                 choose(("1-0000a1", "1-0000a1", "1-0000a1", "2")), **more)
             text = data.decode()
+            if self.random.random() < 0.2:  # The slice is optional
+                text = re.sub("&targetSnssaiList=[^&]*", "", text)
+            if self.random.random() < 0.1:  # A token for the NRF's own services
+                text = re.sub("scope=[^&]*", "scope=" + choose(("nnrf-disc", "nnrf-nfm+nnrf-disc")),
+                              text.replace("targetNfType=UDM", "targetNfType=NRF"))
             if self.random.random() < 0.3:
                 headers = {**headers, services.PROOF: self.proof(who, "NRF", clock=lambda: self.now)}
                 who = choose((SCP, SCP, SCP, who))
@@ -1102,7 +1120,8 @@ class SameAnswerTests(NativeTestCase):
         # Not every function serves every slice, so that each side of a request can lack one
         slices = {AMF: {"1-0000a1", "2"}, AMF_2: {"2"}, services.AUSF: {"1-0000a1", "2"}}
         profiles = [
-            NfProfile(item.identity, frozenset(slices.get(item.identity, item.slices)), item.services)
+            NfProfile(item.identity, frozenset(slices.get(item.identity, item.slices)), item.services,
+                      address=item.address)
             for item in services.PROFILES
         ]
         settings = {**self.nrf_settings(), "maximum_automatic": 2}
@@ -1123,6 +1142,46 @@ class SameAnswerTests(NativeTestCase):
             "limit_for_automatic_isolation", "proof_missing", "proxy_not_trusted", "no_roaming_partner",
             "slice_not_allowed",
         }, self.reasons)
+
+
+    def test_the_slices_in_a_token(self) -> None:
+        """Two producers of one type serve different slices, and no consumer serves them all."""
+        second = services.NfIdentity(f"{UDM.instance_id[:-1]}f", "UDM", UDM.plmn)
+        self.assertNotEqual(second, UDM)
+        offers = next(item for item in services.PROFILES if item.identity == UDM).services
+        profiles = [
+            NfProfile(AMF, frozenset({"1-0000a1", "2"})), NfProfile(AMF_2, frozenset({"2", "3"})),
+            NfProfile(UDM, frozenset({"1-0000a1", "3"}), offers),
+            NfProfile(second, frozenset({"2", "3"}), offers),
+        ]
+        settings = self.nrf_settings()
+        settings["profiles"] = [{
+            "id": item.identity.instance_id, "type": item.identity.nf_type, "slices": sorted(item.slices),
+            "services": {name: sorted(types) for name, types in item.services.items()},
+        } for item in profiles]
+        items = [
+            self.item(who, "PUT", f"/nnrf-nfm/v1/nf-instances/{who.instance_id}", {}, json.dumps({
+                "nfInstanceId": who.instance_id, "nfType": who.nf_type, "nfStatus": "REGISTERED"}))
+            for who in (AMF, AMF_2, UDM, second)
+        ]
+        expected = []
+        for who, target, slices in (
+            (AMF, None, ["1-0000a1", "2"]), (AMF, UDM, ["1-0000a1"]), (AMF, second, ["2"]),
+            (AMF_2, None, ["2", "3"]), (AMF_2, UDM, ["3"]), (AMF_2, second, ["2", "3"]),
+        ):
+            more = {"targetNfInstanceId": target.instance_id} if target else {}
+            method, path, headers, data = sba_service.token_request(who, "UDM", SDM, "2", **more)
+            items.append(self.item(who, method, path, headers, re.sub(
+                "&targetSnssaiList=[^&]*", "", data.decode())))
+            expected.append([slice_claim(item) for item in slices])
+        native = self.native("nrf", NRF, settings, items)
+        for answer, slices in zip(native[4:], expected):
+            self.assertEqual(answer["status"], 200, answer)
+            token = json.loads(answer["body"])["access_token"]
+            self.assertEqual(jws.read(token)[1]["producerSnssaiList"], slices)
+        log = AuditLog(self.folder / "same.jsonl", b"k" * 32)
+        nrf = LabNrf(NRF, self.nrf_key, log, profiles, callers=self.callers("NRF"), clock=lambda: self.clock)
+        self.compare(items, sba_service.NrfService(nrf, HUB.instance_id).handle, native, log)
 
 
 class ProxyOnlyTests(TestCase):

@@ -24,7 +24,7 @@ from urllib.parse import unquote_to_bytes, urlencode
 from security_hub.files import parse_json
 
 from .http2 import Http2Client, Request, Response
-from .sba import LabNrf, NfIdentity, SbaError, slice_claim, unverified_claim
+from .sba import LabNrf, NfAddress, NfIdentity, SbaError, slice_claim, unverified_claim
 from .sba_proxy import LabScp, SignalingBaseline, SignalingReport, judge
 
 PROOF = "3gpp-sbi-client-credentials"
@@ -143,7 +143,10 @@ class NrfService:
         }, {"location": f"/nnrf-nfm/v1/nf-instances/{name}"} if new else None)
 
     def _discover(self, caller: NfIdentity, query: str, proof: str | None) -> Response:
-        """Return the producers that the consumer may use, for one service and slice."""
+        """Return the producers that the consumer may use, for one service.
+
+        The slice is optional in TS 29.510. Without it, any slice of the consumer counts.
+        """
         fields = read_fields(query)
         # The type goes into the audit log, so it must not contain just anything
         if not _TYPE.fullmatch(fields.get("target-nf-type", "")):
@@ -151,7 +154,7 @@ class NrfService:
         try:
             found = self._nrf.discover(
                 caller, fields["target-nf-type"], fields["service-names"],
-                read_slice(fields["snssais"]), proof=proof,
+                read_slice(fields["snssais"]) if "snssais" in fields else None, proof=proof,
                 claimed_type=fields["requester-nf-type"],
             )
         except KeyError:
@@ -161,8 +164,10 @@ class NrfService:
                 raise
             found = ()
         return answer(200, {"validityPeriod": self._lifetime_s, "nfInstances": [
-            {"nfInstanceId": name, "nfType": fields["target-nf-type"], "nfStatus": "REGISTERED"}
-            for name in found
+            {
+                "nfInstanceId": name, "nfType": fields["target-nf-type"], "nfStatus": "REGISTERED",
+                **_reach(name, self._nrf.address(name), fields["service-names"]),
+            } for name in found
         ]})
 
     def _token(self, caller: NfIdentity, request: Request, proof: str | None) -> Response:
@@ -183,7 +188,8 @@ class NrfService:
             )
             if not _SCOPE.fullmatch(scope) or not _TYPE.fullmatch(target_type):
                 raise ValueError
-            s_nssai = read_slice(fields["targetSnssaiList"])
+            slices = fields.get("targetSnssaiList")
+            s_nssai = None if slices is None else read_slice(slices)
             plmn, own_plmn = (
                 read_plmn(parse_json(fields[name])) if name in fields else None
                 for name in ("targetPlmn", "requesterPlmn")
@@ -450,6 +456,22 @@ def token_request(
             "targetSnssaiList": json.dumps([slice_claim(s_nssai)]), **more,
         }).encode()
     )
+
+
+def _reach(name: str, address: NfAddress | None, services: str) -> dict[str, object]:
+    """Return the part of a profile that says where each of the services is.
+
+    The scheme is always ``https``: a function of this lab has no port without TLS.
+    """
+    if address is None:
+        return {}
+    versions = {item: address.versions.get(item, "1.0.0") for item in services.split(" ")}
+    return {"fqdn": address.host, "nfServices": [{
+        "serviceInstanceId": f"{name}-{item}", "serviceName": item,
+        "versions": [{"apiVersionInUri": f"v{text.split('.')[0]}", "apiFullVersion": text}],
+        "scheme": "https", "nfServiceStatus": "REGISTERED", "fqdn": address.host,
+        "ipEndPoints": [{"port": address.port}],
+    } for item, text in versions.items()]}
 
 
 def _json(value: object) -> bytes:

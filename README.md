@@ -85,7 +85,7 @@ people stay in control of every decision that AI supports.
 **Objectives:** what the project works toward
 
 1. Add a security layer to 5G Core networks that supports the 3GPP security controls and does not replace them.
-2. Stay outside the user-data path, so that a fault in the Hub does not stop the network's own calls and data. AI agents on a device are the exception: without the Hub they lose access within seconds ([Q5](docs/status.md#needs-more-design-information)).
+2. Stay outside the user-data path, so that a fault in the Hub does not stop the network's own data, nor emergency calls. A network that uses the voice guard cannot start normal calls meanwhile. AI agents on a device are the exception: without the Hub they lose access within seconds ([Q5](docs/status.md#needs-more-design-information)).
 3. Give each device and AI agent only the access it needs, for a short time, and withdraw it when trust is lost.
 4. Keep AI advisory: it supplies evidence, and the responsible network function or operator decides.
 5. Prepare for post-quantum cryptography and 6G without a redesign.
@@ -99,6 +99,8 @@ people stay in control of every decision that AI supports.
 | Measure how well each kind of protection stops altered packets | Done in simulation; see the [results](docs/results.md) |
 | Record every access decision so that later changes are noticed | Works in the lab |
 | Keep an AI agent that turns against the network within narrow limits | Works in the lab, for [31 attacks](docs/design/ps-and-ai-domain-security.md); not connected to an AI domain |
+| Protect voice calls over 5G (VoNR), and prepare for 6G | Works in the lab for [the steps of a call](docs/design/voice-security.md); data hidden in the shape of speech is not noticed; not connected to an IMS |
+| Let software of another project use the network functions | The AUSF of free5GC, unchanged, works with the lab NRF and UDM through an [adapter](docs/design/zero-trust-sba.md#12-test-with-an-open-source-5g-core) |
 | Notice attacks with agents, and let a person decide | Works in simulation for forbidden attempts, not for quiet theft; see the [measurements](docs/measurements.md) |
 | Keep the protection when a device moves between ground and satellite networks | Works on simulated orbits; [open-source tests](docs/design/ntn-security.md#tasks) are planned |
 | Connect the Hub to a 5G Core and test it with an operator | Not started; needs [outside decisions](docs/status.md#needs-more-design-information) |
@@ -207,6 +209,9 @@ python -m unittest discover -s tests
 | See how agents notice a slow attack, and how a person decides | `python examples/run_agents_demo.py` |
 | See how network functions check each other, and how one is isolated | `python examples/run_zero_trust_sba_demo.py` |
 | See what stops an AI agent that acts through the AI domain | `python examples/run_ai_domain_demo.py` |
+| See what stops attacks on voice calls | `python examples/run_voice_demo.py` |
+| See the whole Hub at work: one loss of trust ends calls and agent changes, not an emergency call | `python examples/run_whole_hub_demo.py` |
+| Connect the AUSF of an open-source 5G core | `python scripts/measure/measure_core.py --ausf PATH --commit ID` |
 | Run the network functions in C++ | See [native](native/README.md) |
 | Train a telemetry baseline | `security-hub-train-baseline examples/normal_telemetry.jsonl baseline-model.json` |
 | Score new telemetry with it | `security-hub-score-telemetry baseline-model.json examples/mixed_telemetry.jsonl` |
@@ -282,7 +287,7 @@ OpenAirInterface, OCUDU, UERANSIM, Open5GS, Tamarin, 5G-LENA, and Simu5G were no
 
 ## When the Hub Is Down or Overloaded
 
-No Hub means no new access, and existing access ends by itself. The [outage design](docs/design/hub-outage-security.md) has the threats, the timeline, and the measurements.
+No Hub means no new access, and existing access ends by itself. Emergency calls are the exception: they start and go on without the Hub. The [outage design](docs/design/hub-outage-security.md) has the threats, the timeline, and the measurements.
 
 | Event | What happens | Measured on one computer |
 | --- | --- | --- |
@@ -353,6 +358,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 | [Defense in depth](docs/design/defense-in-depth.md) | Controls of each layer, what holds when one fails, devices with and without AI agents, and network changes during a clearance |
 | [Zero trust for the service-based architecture](docs/design/zero-trust-sba.md) | Trust between network functions: tokens, proxies, roaming, micro-segmentation, and isolating a compromised function |
 | [SA core, PS domain, and AI domain](docs/design/ps-and-ai-domain-security.md) | Every function of the 5G SA core with its threat and state, and 31 attacks by AI agents with a test for each |
+| [Voice over 5G and 6G](docs/design/voice-security.md) | Attacks on voice calls, what the guard checks, what the AI part can notice, and what is known about 6G |
 | [The C++ programs](native/README.md) | Files, build, settings, tests, and limits of the network functions in C++ |
 | [Threat and risk analysis](docs/design/threat-and-risk-analysis.md) | Every threat with its risk, prevention, detection, reaction, and proof, and the weaknesses of this code |
 | [Hub outage and overload](docs/design/hub-outage-security.md) | Threats while the Hub is down, how fast access ends, how fast it returns, and tests under high load |
@@ -404,18 +410,21 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── security-algorithms.md                              # Security algorithms for on-device agents and 5G SA
 │   │   ├── security-hub-design.md                              # Main design document and diagrams
 │   │   ├── threat-and-risk-analysis.md                         # Threats, risks, detection, and reaction
+│   │   ├── voice-security.md                                   # Voice over 5G (VoNR) and 6G
 │   │   └── zero-trust-sba.md                                   # Zero trust between network functions
 │   ├── guides/
 │   │   ├── ai-agents.md                                        # AI agent and ML implementation guide
 │   │   └── deployment.md                                       # Deployment guide
 │   ├── measurements/                                          # Unchanged output of each measurement
 │   │   ├── agents.txt                                         # What the agents notice
+│   │   ├── core.txt                                           # The AUSF of free5GC with the lab NRF and UDM
 │   │   ├── crypto.txt                                         # Cost of the algorithms
 │   │   ├── hub.txt                                            # Load and cut-off times of the Hub
 │   │   ├── ntn.txt                                            # Satellite position check
 │   │   ├── outage.txt                                         # What ends while the Hub is down
 │   │   ├── sba.txt                                            # Checks between network functions
-│   │   └── training.txt                                       # Simple and validated training
+│   │   ├── training.txt                                       # Simple and validated training
+│   │   └── voice.txt                                         # Hidden data in voice flows
 │   ├── plots/                                                 # Drawn from the measurements by draw_plots.py
 │   │   ├── agents-together.svg
 │   │   ├── altered-packets.svg
@@ -450,6 +459,8 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── run_hub_demo.py                                         # Quarantine and on-device agent demo
 │   ├── run_hub_service_demo.py                                 # Hub service over mutual TLS (clearance extra)
 │   ├── run_ntn_demo.py                                         # Ground and satellite handover demo
+│   ├── run_voice_demo.py                                       # What stops attacks on voice calls
+│   ├── run_whole_hub_demo.py                                   # All parts of the Hub together (clearance extra)
 │   └── run_zero_trust_sba_demo.py                              # Zero trust between network functions demo
 ├── native/                                                     # The network functions in C++
 │   ├── bench/
@@ -492,13 +503,15 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── measure/                                                # Measures speed, load, and attacks
 │   │   ├── draw_plots.py                                      # Draws docs/plots from docs/measurements
 │   │   ├── measure_agents.py                                  # What the agents notice, and how often they are wrong
+│   │   ├── measure_core.py                                    # Connects the AUSF of free5GC, an open-source core
 │   │   ├── measure_crypto.py                                   # Measures the cost of the algorithms
 │   │   ├── measure_endurance.py                                # Many path reports at once, a silent watchdog, and a long run
 │   │   ├── measure_hub.py                                      # Load, overload, cut-off time, and takeover of the lab Hub
 │   │   ├── measure_ntn.py                                      # Attacks the satellite position check
 │   │   ├── measure_outage.py                                   # What ends, and when, while the Hub is down
 │   │   ├── measure_sba.py                                      # Latency, attacks, and detection between network functions
-│   │   └── measure_training.py                                # Simple against validated training
+│   │   ├── measure_training.py                                # Simple against validated training
+│   │   └── measure_voice.py                                  # Hidden data in voice flows, and the cost of the checks
 │   └── release/                                                # Builds and describes a version
 │       ├── build_delivery.py                                   # Builds the customer delivery ZIP
 │       ├── build_pdf.py                                        # Builds the PDF edition
@@ -572,7 +585,13 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   │   ├── __init__.py
 │       │   │   ├── ntn.py                                      # Checks of ground and satellite paths
 │       │   │   └── orbit.py                                    # Satellite orbits and position checks
+│       │   ├── voice/                                        # Voice calls over 5G (VoNR) and 6G
+│       │   │   ├── __init__.py
+│       │   │   ├── guard.py                                  # Checks each step of a call
+│       │   │   ├── proxy.py                                  # The P-CSCF's side, also when the Hub is away
+│       │   │   └── traffic.py                                # Judges a voice flow by its counters
 │       │   ├── __init__.py
+│       │   ├── parts.py                                        # Joins voice, AI domain, functions, and incidents
 │       │   └── service.py                                      # Hub service and client over mutual TLS
 │       ├── ml/                                                 # Detectors, training, and the packaged model
 │       │   ├── pretrained/
@@ -599,7 +618,8 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   │   ├── reporting.py                                # Reports and event export
 │       │   │   ├── runner.py                                   # Experiment lifecycle
 │       │   │   └── traffic.py                                  # Synthetic traffic
-│       │   └── __init__.py
+│       │   ├── __init__.py
+│       │   └── voice.py                                      # Simulated conversations and hidden data
 │       ├── __init__.py
 │       ├── checks.py                                           # Checks for numbers and names
 │       ├── files.py                                            # JSON loading and command errors
@@ -623,11 +643,13 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── test_ai_domain.py                                  # Attacks by AI agents through the AI domain
 │   │   ├── test_audit.py                                       # Audit log and its witness
 │   │   ├── test_ntn.py                                         # Ground and satellite handovers
+│   │   ├── test_parts.py                                       # The whole Hub, and emergency calls
 │   │   ├── test_ps_domain.py                                   # On-device agents and the PS domain
 │   │   ├── test_quarantine.py                                  # Policy, quarantine, and restarts
 │   │   ├── test_response.py                                   # Incident desk
 │   │   ├── test_service.py                                     # Hub service (clearance extra)
-│   │   └── test_slices.py                                      # Slices and their watchdogs
+│   │   ├── test_slices.py                                      # Slices and their watchdogs
+│   │   └── test_voice.py                                       # Voice calls over 5G and 6G
 │   ├── ml/
 │   │   ├── __init__.py
 │   │   ├── test_ml.py                                          # Telemetry detector
@@ -707,7 +729,8 @@ The [reference library](references/README.md) lists every PDF. Key documents:
 
 ### External References
 
-- https://github.com/core5gaBssOss/core5gaBssOss
+- https://github.com/core5gaBssOss/core5gaBssOss (a 5G core with charging and OSS/BSS under Apache-2.0; a candidate for a [second test](docs/design/zero-trust-sba.md#12-test-with-an-open-source-5g-core), not reviewed and not used here)
+- https://github.com/free5gc/free5gc (the open-source 5G core whose AUSF was tested with the lab)
 - https://blogs.microsoft.com/blog/2026/10/19/securing-the-agentic-insider/
 - https://www.nist.gov/cyberframework
 - https://csrc.nist.gov/topics/applications/cybersecurity-framework

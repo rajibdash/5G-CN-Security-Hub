@@ -37,6 +37,8 @@ The list follows clause 4.2.2 of TS 23.501 v20.4.0. "Lab" means code and tests w
 | **UDSF, UCMF, TSN AF, TSCTSF, EIF** | Read or change stored states, capabilities, or time | Tokens | Named |
 | **N3IWF, TNGF, TWIF, W-AGF, NSWOF** | Enter through Wi-Fi or a fixed line | IPsec and separate procedures (7, 7A, 7B, Annex S) | Named |
 
+The IMS is not a function of the core, but its P-CSCF asks the PCF for voice flows. [Voice over 5G and 6G](voice-security.md) covers that step.
+
 The checks of a producer do not depend on the type of a function. A function that is "design only" or "named" could use the same token check. But the question "may this caller touch this object?" needs its own rule for each one, and here it exists only for the UDM and the gate.
 
 ## 3. Challenges inside the PS domain

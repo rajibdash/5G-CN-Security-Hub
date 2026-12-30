@@ -13,11 +13,19 @@
 
 namespace sba {
 
+// Where other functions reach one function, as the operator states it.
+struct NfAddress {
+  std::string host;
+  int port = 0;
+  std::map<std::string, std::string> versions = {};  // Of a service, if it is not 1.0.0
+};
+
 // What the operator allows one network function to do.
 struct NfProfile {
   Identity identity;
   std::set<std::string> slices;
   std::map<std::string, std::set<std::string>> services;  // Service to consumer types
+  std::optional<NfAddress> address = {};
 };
 
 struct NrfPolicy {
@@ -48,7 +56,7 @@ class IsolationFile {
 struct TokenRequest {
   std::string nf_type;
   std::string scope;
-  std::string slice;
+  std::optional<std::string> slice = {};  // Without it: each slice that both sides share
   std::optional<std::string> proof = {};
   std::optional<std::string> plmn = {};
   std::optional<std::string> target = {};
@@ -75,7 +83,8 @@ class NrfCheck {
   void leave(const std::string& id) { available_.erase(id); }
 
   std::vector<std::string> discover(const Identity& caller, const std::string& nf_type,
-                                    const std::string& service, const std::string& slice,
+                                    const std::string& service,
+                                    const std::optional<std::string>& slice,
                                     const std::optional<std::string>& proof,
                                     const std::string& claimed_type, double now);
 
@@ -87,6 +96,7 @@ class NrfCheck {
 
   const std::set<std::string>& isolated() const { return isolated_; }
   std::optional<std::string> nf_type(const std::string& id) const;
+  std::optional<NfAddress> address(const std::string& id) const;
   const NrfPolicy& policy() const { return policy_; }
 
  private:
@@ -94,7 +104,10 @@ class NrfCheck {
                             const std::optional<std::string>& claimed_type,
                             const std::optional<std::string>& claimed_plmn, double now);
   std::vector<std::string> producers(const Identity& consumer, const std::string& nf_type,
-                                     const std::string& scope, const std::string& slice) const;
+                                     const std::string& scope,
+                                     const std::set<std::string>& slices) const;
+  std::string sign(const Identity& consumer, const Json& audience, const std::string& scope,
+                   double now, const Json& slices) const;
   void remember() const;
 
   NrfPolicy policy_;

@@ -163,12 +163,12 @@ class Nrf {
     const Json profiles = settings_.get<Json>("profiles");
     if (!profiles.is_array()) throw std::runtime_error("profiles must be a list");
     for (const auto& item : profiles) {
-      const Settings profile(item, "profile", {"id", "type", "slices", "services"});
+      const Settings profile(item, "profile", {"id", "type", "slices", "services", "address"});
       policy.profiles.push_back(
           {{checked_id(profile.get<std::string>("id")), profile.get<std::string>("type"),
             self.plmn},
            profile.get<std::set<std::string>>("slices"),
-           profile.get("services", Services())});
+           profile.get("services", Services()), read_address(item)});
     }
     policy.proxies = settings_.get("proxies", std::set<std::string>());
     for (const auto& id : policy.proxies) checked_id(id);
@@ -176,6 +176,13 @@ class Nrf {
     policy.maximum_automatic = settings_.whole("maximum_automatic", policy.maximum_automatic);
     policy.isolations = settings_.get("isolations", std::string());
     return policy;
+  }
+
+  static std::optional<NfAddress> read_address(const Json& profile) {
+    if (!profile.contains("address")) return std::nullopt;
+    const Settings address(profile["address"], "address", {"host", "port", "versions"});
+    return NfAddress{address.get<std::string>("host"), address.whole("port", 0),
+                     address.get("versions", std::map<std::string, std::string>())};
   }
 
   Settings settings_;

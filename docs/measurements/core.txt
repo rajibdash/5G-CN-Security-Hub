@@ -1,0 +1,31 @@
+Darwin x86_64, Python 3.12.10
+AUSF of free5GC, commit dfd75e53adbe00058b6193f0a7c9a029059c103f, unchanged. SHA-256 of the program: c2035aa7fdf086d816ad31146fe78480fa850d4b1b9bf07ef136e8047e5440f1
+Lab NRF: Python
+
+| Step | Result | What reached the lab NRF and the lab UDM |
+| --- | --- | --- |
+| The AUSF alone registers | Refused: it shows no certificate | none |
+| The AUSF registers | Accepted | PUT /nnrf-nfm/v1/nf-instances/00000002-0000-4000-8000-000000000000: 201 |
+| An AMF shows it a token of the lab NRF (ES256) | The AUSF answers 401 | none |
+| An AMF asks for an authentication | The AUSF answers 201 | POST /oauth2/token: 200<br/>GET /nnrf-disc/v1/nf-instances: 200<br/>POST /oauth2/token: 200<br/>POST /nudm-ueau/v1/suci-0-208-93-0000-0-0-0000000001/security-information/generate-auth-data: 200 |
+| The phone gives a wrong answer | 500, None | POST /nudm-ueau/v1/suci-0-208-93-0000-0-0-0000000001/auth-events: 404<br/>POST /nudm-ueau/v1/imsi-208930000000001/auth-events: 400 |
+| The AMF takes the subscriber anyway | The lab UDM answers 403 | PUT /nudm-uecm/v1/imsi-208930000000001/registrations/amf-3gpp-access: 403 |
+| The phone gives the right answer | 200, AUTHENTICATION_SUCCESS | POST /nudm-ueau/v1/imsi-208930000000001/auth-events: 201 |
+| The AMF takes the subscriber | The lab UDM answers 201 | PUT /nudm-uecm/v1/imsi-208930000000001/registrations/amf-3gpp-access: 201 |
+| Another function uses the AUSF's token | Refused: 403, token_of_another_function | POST /nudm-ueau/v1/imsi-208930000000001/auth-events: 403 |
+| The Hub isolates the AUSF. An AMF asks it again | The AUSF answers 503; the NRF says function_isolated | GET /nnrf-disc/v1/nf-instances: 403 |
+
+Lab NRF: C++
+
+| Step | Result | What reached the lab NRF and the lab UDM |
+| --- | --- | --- |
+| The AUSF alone registers | Refused: it shows no certificate | none |
+| The AUSF registers | Accepted | PUT /nnrf-nfm/v1/nf-instances/00000002-0000-4000-8000-000000000000: 201 |
+| An AMF shows it a token of the lab NRF (ES256) | The AUSF answers 401 | none |
+| An AMF asks for an authentication | The AUSF answers 201 | POST /oauth2/token: 200<br/>GET /nnrf-disc/v1/nf-instances: 200<br/>POST /oauth2/token: 200<br/>POST /nudm-ueau/v1/suci-0-208-93-0000-0-0-0000000001/security-information/generate-auth-data: 200 |
+| The phone gives a wrong answer | 500, None | POST /nudm-ueau/v1/suci-0-208-93-0000-0-0-0000000001/auth-events: 404<br/>POST /nudm-ueau/v1/imsi-208930000000001/auth-events: 400 |
+| The AMF takes the subscriber anyway | The lab UDM answers 403 | PUT /nudm-uecm/v1/imsi-208930000000001/registrations/amf-3gpp-access: 403 |
+| The phone gives the right answer | 200, AUTHENTICATION_SUCCESS | POST /nudm-ueau/v1/imsi-208930000000001/auth-events: 201 |
+| The AMF takes the subscriber | The lab UDM answers 201 | PUT /nudm-uecm/v1/imsi-208930000000001/registrations/amf-3gpp-access: 201 |
+| Another function uses the AUSF's token | Refused: 403, token_of_another_function | POST /nudm-ueau/v1/imsi-208930000000001/auth-events: 403 |
+| The Hub isolates the AUSF. An AMF asks it again | The AUSF answers 503; the NRF says function_isolated | GET /nnrf-disc/v1/nf-instances: 403 |

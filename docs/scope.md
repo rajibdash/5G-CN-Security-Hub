@@ -53,7 +53,7 @@ The most important limits come first. The last column names the entry in the [st
 | Limitation | Consequence | What would remove it | ID |
 | --- | --- | --- | --- |
 | All telemetry, reports, and traffic are generated | Detection and false-alarm rates say nothing about a real network | Authorized, labeled data of an operator | L1, Q11 |
-| No 5G core, radio, or device was ever connected | It is not known whether other products accept the interfaces | A test with an open-source core, then with an operator | L2, N4, N16 |
+| Of a real core, only one function was connected: the AUSF of free5GC, with an adapter. No radio, device, or operator network was | It is not known whether other products accept the interfaces | More functions of open-source cores, then a test with an operator | L2, N4, N16 |
 | Trust limits such as 0.90 and 0.95 were chosen by the project | They cannot be defended as correct for any network | A decision by the operator, based on measured data | Q2 |
 | Every measurement comes from one computer | Speed and recovery times do not carry over to a real installation | The same measurements on several hosts, for days | I6 |
 | Nobody outside the project has reviewed the design or the code | Errors that the author does not see stay hidden | An independent security review | I9 |
@@ -65,9 +65,10 @@ The most important limits come first. The last column names the entry in the [st
 | No hardware evidence behind the attestation | A device whose verifier is deceived looks healthy | A hardware root of trust, and an agreed format | Q3, N5 |
 | Reports about a device's connection are believed | A network function that lies can keep a bad connection open | Several independent sources | L15, Q12 |
 | The position check has gaps | Short relays pass, and 16% to 47% of honest reports are refused, depending on the size of the beam | A second satellite or another method | L16, I10 |
-| Without the Hub, all access ends within seconds, also for open sessions | Unsuitable for emergency calls | A rule for outages that the service owner approves | Q5 |
+| Without the Hub, all access except emergency calls ends within seconds, also for open sessions. Normal calls do not start | Unsuitable for critical services | A rule for outages that the service owner approves | Q5 |
 | An AMF that is faster than the right one can take over a subscriber just after an authentication | A compromised AMF can read some subscribers that it does not serve | A binding of the authentication to one AMF, which 3GPP does not have | L25, N16 |
 | An AI agent within its rights and limits can have a bad intention | It looks like any other agent | Narrow limits, and detection on real traffic | L26, N11 |
+| Data hidden in a voice flow passes if it behaves like speech | A device can send about 6 kbit/s in turns, or 13 kbit/s one way, in a priority flow | Nothing that sees only counters; the damage is limited to the speed of speech | L27, N17 |
 | Quiet misuse is not noticed | Theft at a normal rate stays invisible | Better detection, tested on recorded traffic | L22 |
 | The agents cannot tell a wrong setting from an attack | They propose to isolate a healthy function, so a person has to decide each time | More sources, such as the record of planned changes | L22 |
 
@@ -125,12 +126,14 @@ The rows follow the [recommended technologies](design/security-hub-design.md#sec
 
 | Function | State | What exists | What is missing |
 | --- | --- | --- | --- |
-| Zero trust between network functions | Lab | Tokens, certificates, a proxy, roaming rules, and isolation (N16) | Real network functions, and N32 as a network connection |
+| Zero trust between network functions | Lab | Tokens, certificates, a proxy, roaming rules, and isolation (N16) | More real network functions than the AUSF of free5GC, and N32 as a network connection |
 | API security | Partly | Function, service, slice, network, and time of each request, and whether an AMF serves this subscriber | The same question for other functions than the UDM, and checks against the 3GPP schemas |
 | API exposure through the NEF (CAPIF, WAF) | Missing | - | All of it |
 | User plane (UPF, N4) | Missing | A simulation shows why integrity protection matters | Any check of PFCP or GTP-U |
 | All other functions of the SA core | Missing | [Named with their threats](design/ps-and-ai-domain-security.md#2-each-function-of-the-5g-sa-core) | Code for the PCF, CHF, NWDAF, 5G-EIR, and others |
-| 4G, EN-DC, IMS, and mission-critical services | Missing | Described in the design | All of it |
+| Voice over 5G (VoNR) | Partly | A [guard](design/voice-security.md) for registrations, calls, and flows, with a model of the IMS (N17) | A real IMS, SIP, signed numbers, and group calls |
+| Voice over 6G | Partly | The same guard, prepared from the agreed principles of the 6G study | A specification: none exists yet |
+| 4G, EN-DC, other IMS services, and mission-critical services | Missing | Described in the design | All of it |
 | Container and platform security | Missing | The project's own container runs without rights or a network | Protection of the platform that a core runs on |
 
 ### Hub and operations

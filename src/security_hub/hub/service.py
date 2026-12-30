@@ -19,6 +19,7 @@ This is the front door of the Hub and joins its folders. A request takes this wa
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import socket
@@ -27,7 +28,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from http.client import HTTPException, HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -40,6 +41,7 @@ from security_hub.files import parse_json
 
 from .satellite.ntn import AccessPath, AccessPathMonitor, RepeatedReport
 from .device.on_device import PsDomainGateway
+from .parts import HubParts, text_fields as _text
 from .access.policy import AccessContext, AccessDecision, AccessOutcome
 from .access.quarantine import DeviceState, QuarantineController
 from .audit.witness import HUB_ROLE, Refused
@@ -51,6 +53,10 @@ _TIMEOUT_S = 10
 _REVOCATION_LIST = re.compile(
     r"-----BEGIN X509 CRL-----[A-Za-z0-9+/=\s]+-----END X509 CRL-----"
 )
+
+
+# These can take no clearance away, and some of them arrive every second from each device
+_CHANGE_NO_DEVICE = frozenset({"/v1/state", "/v1/nonce", "/v1/event", "/v1/revoke", "/v1/revoked"})
 
 
 class EventSink(Protocol):
@@ -84,6 +90,10 @@ class HubService:
     ground or over a satellite. A device without an acceptable path gets no access. A
     cleared device loses it when it moves to such a path, or when the evidence for its
     satellite path expires.
+
+    With ``parts``, the Hub also decides about calls, AI agents, network functions, and
+    incidents. A device that loses its clearance, for whatever reason, then loses its calls
+    and the changes of its agents too. Emergency calls go on.
     """
 
     def __init__(
@@ -97,6 +107,7 @@ class HubService:
         maximum_assessment_age_s: float = 60.0,
         access_paths: AccessPathMonitor | None = None,
         slice_renewal_s: float = 5.0,
+        parts: HubParts | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         if not devices.verifies_attestation:
@@ -115,6 +126,7 @@ class HubService:
             raise ValueError("slice_renewal_s must be positive")
         self._slice_renewal_s = slice_renewal_s
         self._next_renewal = float("-inf")
+        self._parts = parts
         self._routes = {
             "/v1/admit": ("device", self._admit),
             "/v1/nonce": ("device", self._nonce),
@@ -134,22 +146,42 @@ class HubService:
         self, name: str, role: str, path: str, body: object
     ) -> tuple[int, dict[str, object]]:
         """Return an HTTP status and an answer. Every failure means no access."""
-        if path not in self._routes:
+        joined = self._parts is not None and path in self._parts.routes
+        if not joined and path not in self._routes:
             return 404, {"error": "unknown path"}
-        expected_role, action = self._routes[path]
+        routes = self._parts.routes if self._parts and joined else self._routes
+        expected_role, action = routes[path]
         if role != expected_role:
             return 403, {"error": f"only a {expected_role} may use this path"}
         if not isinstance(body, dict):
             return 400, {"error": "expected a JSON object"}
         try:
-            # A device waits for its state to renew its filter, so that must be quick
-            with self._devices.hold(send=path != "/v1/state"):
-                return 200, action(name, body)
+            if path in _CHANGE_NO_DEVICE:
+                # A device waits for its state to renew its filter, so that must be quick
+                with self._devices.hold(send=path != "/v1/state"):
+                    return 200, action(name, body)
+            with self._consequences():
+                if joined:  # The parts lock themselves first, and the device states second
+                    return 200, action(name, body)
+                with self._devices.hold():
+                    return 200, action(name, body)
         except ValueError as error:
             return 400, {"error": str(error)}
         except OSError:
             # For example, the audit log cannot be written
             return 503, {"error": "the Hub cannot decide at the moment"}
+
+    @contextlib.contextmanager
+    def _consequences(self) -> Iterator[None]:
+        """Tell the parts which devices lost their clearance inside, also after a failure."""
+        before = self._devices.in_production() if self._parts else []
+        try:
+            yield
+        finally:
+            if self._parts and before:
+                still = set(self._devices.in_production())
+                if lost := [name for name in before if name not in still]:
+                    self._parts.lost(lost)
 
     def enroll(
         self,
@@ -163,7 +195,7 @@ class HubService:
         program that runs the Hub can call this; no request leads here.
         """
         new = _enrollment(allowed_slices)
-        with self._devices.hold():
+        with self._consequences(), self._devices.hold():
             cleared = self._devices.in_production()
             before = {name: (self._slices.get(name), self._gateway.allows_agents(name))
                       for name in cleared}
@@ -176,7 +208,18 @@ class HubService:
             )
 
     def maintain(self) -> None:
-        """Withdraw access from devices without a recent assessment or a good path."""
+        """Withdraw access from devices without a recent assessment or a good path.
+
+        The parts come last, so that they see the result, and also after a failure.
+        """
+        try:
+            self._maintain_devices()
+        finally:
+            if self._parts:
+                self._parts.maintain()
+
+    def _maintain_devices(self) -> None:
+        """Check every cleared device, and renew the slices of those that stay cleared."""
         with self._devices.hold():
             reasons: dict[str, list[str]] = {"no_recent_assessment": []}
             for name in self._devices.in_production():
@@ -381,13 +424,6 @@ def _enrollment(allowed: Mapping[str, Collection[str]]) -> dict[str, frozenset[s
         if isinstance(slices, str) or not all(is_name(item) for item in slices):
             raise ValueError(f"{device_id}: expected a collection of slice names")
     return {name: frozenset(items) for name, items in allowed.items()}
-
-
-def _text(body: dict, *names: str) -> list[str]:
-    """Return the named text values. Missing and extra fields are refused."""
-    if set(body) != set(names) or not all(isinstance(body[n], str) for n in names):
-        raise ValueError(f"expected text for: {', '.join(names) or 'nothing'}")
-    return [body[name] for name in names]
 
 
 def tls_context(

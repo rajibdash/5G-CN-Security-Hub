@@ -38,6 +38,7 @@
 - `PsDomainGateway` takes `agent_stopped`, so that an agent that the guardrails stopped also loses its open connections.
 - The main design has one 5G-EIR, as 3GPP has, and shows that the UDM, and not the AMF or SMF, uses the UDR.
 - Every source file starts with what it is for and how it fits into the design.
+- The slice is optional in requests to the NRF, as in TS 29.510. The token then lists only the slices that both sides share.
 - The filter's lease counts from when the device asked, not from when the answer came.
 
 ### Added
@@ -45,6 +46,13 @@
 - Agents that work together from a question to a decision: `TelemetryStore`, `InvestigationAgent`, `IncidentAgent`, and the `IncidentDesk`, with `examples/run_agents_demo.py`. Only an operator can block or isolate.
 - A [security design](docs/design/ps-and-ai-domain-security.md) for all functions of the 5G SA core, the PS domain, and the AI domain, with 31 attacks by AI agents on devices and at edge sites.
 - `AiDomainGate`: checks what AI agents ask of the network through the AI domain, with `examples/run_ai_domain_demo.py`.
+- `VoiceGuard`: checks registrations, calls, and flows of voice over 5G (VoNR), prepared for 6G, with a [design](docs/design/voice-security.md), `examples/run_voice_demo.py`, and `scripts/measure/measure_voice.py`.
+- `HubParts`: the running Hub now also serves the voice guard, the AI domain gate, network functions, and the incident desk, with `examples/run_whole_hub_demo.py`. A device that loses its clearance loses its calls and the changes of its agents in the same request.
+- `VoiceProxy`: emergency calls start and go on while the Hub is down. `LabCore` models sessions for emergency calls.
+- `AuditLog.read_on`: a reader gets only the new records, verified. The incident desk uses it and no longer reads the whole log each time.
+- `IncidentDesk.decide` can check that a grant belongs to the person who sent it.
+- `scripts/measure/measure_core.py` connects the AUSF of the open-source core free5GC to the lab NRF and UDM.
+- `NfAddress` in a profile tells consumers where a function is. The NRF also issues tokens for its own services.
 - The NRF and the UDM in C++.
 - `SubscriberRegister`: the UDM checks which AMF serves a subscriber, and limits how many an SMF may ask about. A valid token alone does not open every subscriber.
 - A producer or proxy that registers again after a restart hears of every isolation again.

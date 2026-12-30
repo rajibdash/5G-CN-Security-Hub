@@ -93,6 +93,17 @@ The likelihood assumes a network of a mission-critical operator with capable att
 
 T34 stands for 31 single attacks, each with its own test, in the [design for the AI domain](ps-and-ai-domain-security.md#4-how-an-ai-agent-can-attack-through-the-ai-domain). It stays at 4, because an agent within its limits can have a bad intention, and because messages between agents, models, and training data in that domain are not covered.
 
+### Voice calls
+
+| ID | Threat | Before | Prevented by | Noticed by | Stopped by | After | Proof |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T36 | A voice call shows a false number, or calls flood a victim | 6 | The number must belong to the registration; limits for calls and attempts | Refusals, which become a sign of an incident | Refusal | 4 | `test_a_false_number_is_refused` |
+| T37 | A voice flow carries hidden data | 4 | A flow needs a call and fits its media | Fixed and learned limits for its counters | The call ends | 3 | `test_traffic_that_is_not_speech_ends_the_call` |
+| T38 | The protection itself ends an emergency call: by lost trust, an unsafe path, an outage, or a restart of the Hub | 9 | No rule applies to an emergency call, and the P-CSCF can go past the Hub | The Hub records each one that went past it | - | 3 | `test_it_survives_every_loss_of_access`, `test_without_the_hub_only_an_emergency_call_starts` |
+| T39 | A device loses its clearance, but keeps its calls or the changes of its AI agents | 6 | All parts follow one device state | A check each second | Calls and changes end in the same request | 2 | `test_lost_trust_ends_calls_and_changes_of_agents` |
+
+T36 stays at 4, because calls from other networks and forged voices are not checked. T37 stays at 3, because data that behaves like speech passes. T38 stays at 3, because the core and the IMS are models. All attacks are in the [voice design](voice-security.md#3-what-an-attacker-wants-and-what-the-guard-does).
+
 ### Threats without any control here
 
 | ID | Threat | Risk | What an operator needs instead |

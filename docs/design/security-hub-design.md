@@ -318,6 +318,52 @@ flowchart LR
 - **Protect interfaces:** protect SBI with authenticated, authorized service access, TLS and applicable OAuth 2.0 controls. Protect N2/N3/N4 transport according to trust boundaries, restrict exposure, and monitor anomalies. [Zero trust for the service-based architecture](zero-trust-sba.md) describes the checks and their measured cost.
 - **Minimize sensitive data:** do not export subscriber keys or raw authentication vectors to the Hub; minimize identity and traffic metadata.
 
+##### How the parts of the Hub work together
+
+The Hub has several parts that decide about different things. In the [running service](../../src/security_hub/hub/service.py), one module, [parts.py](../../src/security_hub/hub/parts.py), joins them:
+
+```mermaid
+flowchart LR
+    accTitle: The parts of the running Hub, who may ask each one, and what follows from a lost clearance
+    subgraph Asks["Who asks, proved by a certificate"]
+        DEV["Device, monitor,<br/>network"]
+        PC["P-CSCF, UPF"]
+        TR["Translator of<br/>the AI domain"]
+        OP["Operator"]
+    end
+    subgraph HUB["One running Hub"]
+        Q["Quarantine<br/>is the device cleared?"]
+        V["Voice guard"]
+        G["AI domain gate"]
+        F["Trust in<br/>network functions"]
+        I["Incident desk"]
+        A["Audit log"]
+    end
+    DEV --> Q
+    DEV -->|"scores of functions"| F
+    PC --> V
+    TR --> G
+    OP --> I
+    Q ==>|"clearance lost:<br/>calls end"| V
+    Q ==>|"clearance lost:<br/>changes end"| G
+    V & G & Q & F -->|"records"| A
+    A -->|"signs"| I
+    I -->|"a person blocks"| Q
+    I -->|"a person isolates"| F
+```
+
+| Event | What follows, and when |
+| --- | --- |
+| A device loses its clearance, by trust, risk, path, a silent monitor, or an operator | In the same request: its slice, its calls, and the changes of its AI agents end. If one of these steps fails, it is tried again each second. |
+| A call shows a false number, or a flow carries data | A sign for the incident desk about the device, not only about the subscriber |
+| Signs of several parts about one device | One incident. A person decides, with a grant in the person's own name. |
+| One part fails | The others go on. The failure is reported each second until it is over. |
+| An emergency call | None of this ends it ([rules](hub-outage-security.md#9-emergency-calls)) |
+
+Some programs stay outside on purpose: the NRF and the signaling proxy, because the core must work without the Hub; the trust monitor, so that whoever controls the Hub's requests does not also produce the scores; and the watchdog and the audit witness, because they must survive the Hub.
+
+To see it: `python examples/run_whole_hub_demo.py`. Tests: [test_parts.py](../../tests/hub/test_parts.py).
+
 ##### 5GC function coverage table
 
 | Function | Where it appears | Notes |

@@ -51,6 +51,33 @@ std::string required(const Fields& fields, const char* name) {
 
 Response token_error(const char* code) { return answer(400, {{"error", code}}, kNoStore); }
 
+// Return the part of a profile that says where each of the services is. The scheme is always
+// https: a function of this lab has no port without TLS.
+Json reach(const std::string& id, const std::optional<NfAddress>& address, std::string_view services) {
+  if (!address) return Json::object();
+  Json list = Json::array();
+  std::set<std::string> seen;
+  while (true) {
+    const auto end = services.find(' ');
+    const std::string name(services.substr(0, end));
+    if (seen.insert(name).second) {
+      const auto found = address->versions.find(name);
+      const std::string version = found == address->versions.end() ? "1.0.0" : found->second;
+      list.push_back({{"serviceInstanceId", id + "-" + name},
+                      {"serviceName", name},
+                      {"versions", Json::array({{{"apiVersionInUri", "v" + version.substr(0, version.find('.'))},
+                                                 {"apiFullVersion", version}}})},
+                      {"scheme", "https"},
+                      {"nfServiceStatus", "REGISTERED"},
+                      {"fqdn", address->host},
+                      {"ipEndPoints", Json::array({{{"port", address->port}}})}});
+    }
+    if (end == std::string_view::npos) break;
+    services.remove_prefix(end + 1);
+  }
+  return {{"fqdn", address->host}, {"nfServices", list}};
+}
+
 // Return the ``sub`` of a proof without checking it. Use it only to refuse.
 Json unverified_subject(const std::string& proof) {
   try {
@@ -168,14 +195,16 @@ Response NrfService::manage(const Identity& caller, const Request& request,
                 std::move(headers));
 }
 
-// Return the producers that the consumer may use, for one service and slice.
+// Return the producers that the consumer may use, for one service. The slice is optional in
+// TS 29.510. Without it, any slice of the consumer counts.
 Response NrfService::discover(const Identity& caller, const std::string& query,
                               const std::optional<std::string>& proof, double now) {
   const Fields fields = parse_query(query);
   const std::string type = required(fields, "target-nf-type");
   if (!is_type(type)) throw BadInput("expected a type");
   const std::string service = required(fields, "service-names");
-  const std::string slice = read_slice(required(fields, "snssais"));
+  std::optional<std::string> slice;
+  if (const auto text = find_field(fields, "snssais")) slice = read_slice(*text);
   const std::string claimed = required(fields, "requester-nf-type");
   std::vector<std::string> found;
   try {
@@ -186,8 +215,11 @@ Response NrfService::discover(const Identity& caller, const std::string& query,
     if (std::string_view(error.what()) != "no_authorized_producer") throw;
   }
   Json instances = Json::array();
-  for (const auto& id : found)
-    instances.push_back({{"nfInstanceId", id}, {"nfType", type}, {"nfStatus", "REGISTERED"}});
+  for (const auto& id : found) {
+    Json item = {{"nfInstanceId", id}, {"nfType", type}, {"nfStatus", "REGISTERED"}};
+    item.update(reach(id, nrf_.address(id), service));
+    instances.push_back(std::move(item));
+  }
   return answer(200, {{"validityPeriod", nrf_.policy().token_lifetime_s},
                       {"nfInstances", instances}});
 }
@@ -211,7 +243,7 @@ Response NrfService::token(const Identity& caller, const Request& request,
     else if (asked.target) asked.nf_type = nrf_.nf_type(*asked.target).value_or("unknown");
     if (!is_scope(asked.scope) || !is_type(asked.nf_type))
       throw BadInput("expected a scope and a type");
-    asked.slice = read_slice(required(fields, "targetSnssaiList"));
+    if (const auto text = find_field(fields, "targetSnssaiList")) asked.slice = read_slice(*text);
     if (const auto text = find_field(fields, "targetPlmn"))
       asked.plmn = read_plmn(parse_json(*text));
     if (const auto text = find_field(fields, "requesterPlmn"))

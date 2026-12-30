@@ -39,6 +39,9 @@ POLICY_VERSION = "sba-lab-v1"
 _PLMN = re.compile(r"[0-9]{3}-[0-9]{2,3}")
 _SLICE = re.compile(r"(0|[1-9][0-9]{0,2})(?:-([0-9a-f]{6}))?")
 _SERVICE = re.compile(r"[A-Za-z0-9_:-]+")
+_HOST = re.compile(r"[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?")
+_VERSION = re.compile(r"[1-9][0-9]{0,2}(\.[0-9]{1,3}){2}")
+_OWN = frozenset({"nnrf-nfm", "nnrf-disc"})  # The NRF's own services
 Proof = Callable[[str], tuple["NfIdentity", dict[str, Any]]]
 CLOCK_SKEW_S = 2  # The clocks of two hosts are never exactly equal
 
@@ -85,18 +88,43 @@ Rule = Callable[[Consumer, float], None]
 
 
 @dataclass(frozen=True)
+class NfAddress:
+    """Where other functions reach one function. The operator states it, not the function.
+
+    ``host`` is a name, because a function that uses TLS is addressed by name (TS 29.510
+    table 6.1.6.2.3-1). ``versions`` holds the full version of a service if it is not 1.0.0.
+    """
+
+    host: str
+    port: int
+    versions: Mapping[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.host, str) or not _HOST.fullmatch(self.host):
+            raise ValueError("host must be a name such as udm.example")
+        if type(self.port) is not int or not 0 < self.port < 65_536:
+            raise ValueError("port must be a number from 1 to 65535")
+        if not all(
+            isinstance(text, str) and _VERSION.fullmatch(text) for text in self.versions.values()
+        ):
+            raise ValueError("a version must look like 1.0.0")
+
+
+@dataclass(frozen=True)
 class NfProfile:
     """What the operator allows one network function to do.
 
     ``slices`` are written as the slice type, or as type and differentiator: ``1`` or
     ``1-0000a1``. ``services`` names, for each service, the NF types that may use it. A partner
-    network in ``roaming_plmns`` may use the same services from its own NFs.
+    network in ``roaming_plmns`` may use the same services from its own NFs. ``address`` is
+    what a consumer learns when it finds this function.
     """
 
     identity: NfIdentity
     slices: frozenset[str]
     services: Mapping[str, frozenset[str]] = field(default_factory=dict)
     roaming_plmns: frozenset[str] = frozenset()
+    address: NfAddress | None = None
 
     def __post_init__(self) -> None:
         # One string would be read as a set of letters
@@ -109,6 +137,8 @@ class NfProfile:
             slice_claim(item)
         if not all(_SERVICE.fullmatch(name) for name in self.services):
             raise ValueError("a service name has only letters, digits, and _:-")
+        if self.address and not set(self.address.versions) <= set(self.services):
+            raise ValueError("a version belongs to a service of this function")
 
     def offers(self, service: str, consumer: NfIdentity) -> bool:
         """Return whether this function may serve that consumer."""
@@ -328,17 +358,17 @@ class LabNrf:
             self._available.discard(caller.instance_id)
 
     def discover(
-        self, caller: NfIdentity, nf_type: str, service: str, s_nssai: str,
+        self, caller: NfIdentity, nf_type: str, service: str, s_nssai: str | None,
         *, proof: str | None = None, claimed_type: str | None = None,
     ) -> tuple[str, ...]:
-        """Return the producers that this consumer may use in one slice."""
+        """Return the producers that this consumer may use in one slice, or in any of its own."""
         with self._lock, self.recorded("nf_discover", caller.instance_id, nf_type):
             consumer = self._consumer(caller, proof, claimed_type)
-            self._check_slice(consumer, s_nssai)
-            return self._producers(consumer.identity, nf_type, service, s_nssai)
+            slices = self._slices(consumer, s_nssai)
+            return self._producers(consumer.identity, nf_type, service, slices)
 
     def request_token(
-        self, caller: NfIdentity, nf_type: str, service: str, s_nssai: str,
+        self, caller: NfIdentity, nf_type: str, service: str, s_nssai: str | None,
         *, proof: str | None = None, plmn: str | None = None, target: str | None = None,
         claimed_type: str | None = None, claimed_plmn: str | None = None,
     ) -> str:
@@ -349,15 +379,24 @@ class LabNrf:
         may name several services with spaces between them; one producer must offer all.
         What the consumer claims about itself must fit its certificate (TS 33.501
         clause 13.4.1.1.2).
+
+        A consumer may leave the slice out. The token then lists each slice that it shares
+        with a producer, which is no more than it could get by asking for one after the
+        other. Only a request to another network must name the slice, because the partner
+        does not know the consumer's profile.
         """
         with self._lock, self.recorded("token_request", caller.instance_id, nf_type):
             consumer = self._consumer(caller, proof, claimed_type, claimed_plmn)
-            self._check_slice(consumer, s_nssai)
+            slices = self._slices(consumer, s_nssai)
             if plmn is None or plmn == self.identity.plmn:
-                return self._issue(consumer.identity, nf_type, service, s_nssai, target)
+                if nf_type == "NRF":
+                    return self._issue_own(consumer.identity, service, target)
+                return self._issue(consumer.identity, nf_type, service, slices, target)
             partner = self._partners.get(plmn)
             if partner is None:
                 raise SbaError("no_roaming_partner")
+            if s_nssai is None:
+                raise SbaError("slice_not_allowed")
         # Outside the lock: two networks may ask each other at the same time
         return partner.request_token_for_partner(
             self.identity.plmn, consumer.identity, nf_type, service, s_nssai, target
@@ -371,7 +410,7 @@ class LabNrf:
         with self._lock, self.recorded("token_request", consumer.instance_id, nf_type):
             if serving_plmn == self.identity.plmn or consumer.plmn != serving_plmn:
                 raise SbaError("network_does_not_match")
-            return self._issue(consumer, nf_type, service, s_nssai, target)
+            return self._issue(consumer, nf_type, service, frozenset({s_nssai}), target)
 
     def isolate(self, instance_id: str, *, keep_last: bool = True) -> bool:
         """Cut a function off. Return False if an operator has to decide.
@@ -411,6 +450,11 @@ class LabNrf:
         """Return the type of an enrolled function."""
         profile = self._profiles.get(instance_id)
         return profile.identity.nf_type if profile else None
+
+    def address(self, instance_id: str) -> NfAddress | None:
+        """Return where an enrolled function is reached, if the operator has stated it."""
+        profile = self._profiles.get(instance_id)
+        return profile.address if profile else None
 
     def _remember(self, instance_id: str) -> None:
         """Keep an isolation for the next start."""
@@ -480,19 +524,22 @@ class LabNrf:
             raise SbaError("function_not_registered")
         return consumer
 
-    def _check_slice(self, consumer: NfProfile, s_nssai: str) -> None:
-        """Refuse a slice that the consumer does not serve itself."""
+    def _slices(self, consumer: NfProfile, s_nssai: str | None) -> frozenset[str]:
+        """Return the slices of a request. Refuse one that the consumer does not serve itself."""
+        if s_nssai is None:
+            return consumer.slices
         if s_nssai not in consumer.slices:
             raise SbaError("slice_not_allowed")
+        return frozenset({s_nssai})
 
     def _producers(
-        self, consumer: NfIdentity, nf_type: str, service: str, s_nssai: str
+        self, consumer: NfIdentity, nf_type: str, service: str, slices: frozenset[str]
     ) -> tuple[str, ...]:
         """Return the available producers that may serve this consumer."""
         found = tuple(sorted(
             name for name in self._available
             if (profile := self._profiles[name]).identity.nf_type == nf_type
-            and s_nssai in profile.slices
+            and not slices.isdisjoint(profile.slices)
             and all(profile.offers(item, consumer) for item in service.split(" "))
         ))
         if not found:
@@ -501,24 +548,45 @@ class LabNrf:
         return found
 
     def _issue(
-        self, consumer: NfIdentity, nf_type: str, service: str, s_nssai: str,
+        self, consumer: NfIdentity, nf_type: str, service: str, slices: frozenset[str],
         target: str | None,
     ) -> str:
         """Sign a token if a producer may serve the consumer (TS 29.510 clause 6.3.5.2.4)."""
-        found = self._producers(consumer, nf_type, service, s_nssai)
+        found = self._producers(consumer, nf_type, service, slices)
         if target is not None and target not in found:
             raise SbaError("no_authorized_producer")
+        served = [self._profiles[name].slices for name in (found if target is None else [target])]
+        shared = sorted(slices & frozenset().union(*served))
+        return self._sign(consumer, nf_type if target is None else [target], service, {
+            "producerSnssaiList": [slice_claim(item) for item in shared],
+        })
+
+    def _issue_own(self, consumer: NfIdentity, service: str, target: str | None) -> str:
+        """Sign a token for the NRF's own services, which every registered function may use.
+
+        Some cores ask for one before they register again or search. This NRF decides by
+        the certificate alone, so such a token gives its holder nothing here.
+        """
+        if target not in (None, self.identity.instance_id) or not _OWN.issuperset(service.split(" ")):
+            raise SbaError("no_authorized_producer")
+        return self._sign(consumer, [self.identity.instance_id], service, {})
+
+    def _sign(
+        self, consumer: NfIdentity, audience: str | list[str], service: str,
+        more: Mapping[str, object],
+    ) -> str:
+        """Sign the claims that every token has, and some more."""
         now = int(self._clock.now())
         return jws.sign({
             "iss": self.identity.instance_id,
             "sub": consumer.instance_id,
-            "aud": nf_type if target is None else [target],
+            "aud": audience,
             "scope": service,
             "iat": now,
             "exp": now + self.token_lifetime_s,
             "consumerPlmnId": _plmn_claim(consumer.plmn),
             "producerPlmnId": _plmn_claim(self.identity.plmn),
-            "producerSnssaiList": [slice_claim(s_nssai)],
+            **more,
         }, self._key)
 
     def recorded(self, event: str, subject: str, target: str) -> _Recorded:

@@ -40,6 +40,7 @@ jobs:
       - run: python examples/run_zero_trust_sba_demo.py
       - run: python examples/run_agents_demo.py
       - run: python examples/run_ai_domain_demo.py
+      - run: python examples/run_voice_demo.py
       - name: Retrain the simulation model and compare it with the packaged one
         run: |
           python -m security_hub.ml.ota_train "$RUNNER_TEMP/model.json"
@@ -76,6 +77,7 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - run: python examples/run_clearance_demo.py
       - run: python examples/run_hub_service_demo.py
+      - run: python examples/run_whole_hub_demo.py
       - name: Run the simulation with the real 5G algorithms
         run: |
           security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing --algorithms nr-aes > result.json

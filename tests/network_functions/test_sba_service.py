@@ -28,6 +28,7 @@ from security_hub.hub import (
     LabNrf,
     LabProducer,
     LabScp,
+    NfAddress,
     NfIdentity,
     NfProfile,
     NfTrustController,
@@ -85,7 +86,7 @@ CONTENTS: dict[str, Any] = {
 }
 UDM_PROFILE = NfProfile(UDM, PS, {
     SDM: frozenset({"AMF", "SMF"}), UECM: frozenset({"AMF"}), UEAU: frozenset({"AUSF"}),
-})
+}, address=NfAddress("udm.example", 8443, {SDM: "2.3.0"}))
 PROFILES = [NfProfile(who, PS) for who in (AMF, AMF_2, SMF, SCP, AUSF)] + [UDM_PROFILE]
 ROOT = "https://udm.example"
 PROOF, TARGET = "3gpp-sbi-client-credentials", "3gpp-sbi-target-apiroot"
@@ -421,8 +422,69 @@ class NrfTests(NetworkTestCase):
         self.assertEqual([item["nfInstanceId"] for item in found["nfInstances"]], [UDM.instance_id])
         self.assertEqual(found["validityPeriod"], 120)
         self.assertEqual(json.loads(discover(**{"target-nf-type": "PCF"}).body)["nfInstances"], [])
-        for missing in ("requester-nf-type", "target-nf-type", "snssais"):
+        for missing in ("requester-nf-type", "target-nf-type"):
             self.expect(discover(**{missing: ""}), 400, "MANDATORY_IE_INCORRECT")
+        # Without a slice, any slice of the consumer counts. A wrong one is still refused
+        self.assertEqual(json.loads(discover(snssais="").body), found)
+        self.expect(discover(snssais="[]"), 400, "MANDATORY_IE_INCORRECT")
+        self.expect(discover(snssais='[{"sst":2}]'), 403, "ACCESS_TOKEN_CLAIM_MISMATCH")
+
+    def test_a_found_function_can_be_reached(self) -> None:
+        """TS 29.510 table 6.1.6.2.2-1: a profile has an address, and a name for https."""
+        def find(services: str) -> Any:
+            query = sba_service.urlencode({
+                "target-nf-type": "UDM", "requester-nf-type": "AMF", "service-names": services,
+            })
+            answer = self.client(AMF, NRF).request("GET", f"/nnrf-disc/v1/nf-instances?{query}")
+            return json.loads(answer.body)["nfInstances"]
+
+        found, = find(f"{SDM} {UECM} {SDM}")
+        self.assertEqual(found["fqdn"], "udm.example")
+        self.assertEqual([
+            (item["serviceName"], item["scheme"], item["fqdn"], item["ipEndPoints"], item["versions"])
+            for item in found["nfServices"]
+        ], [
+            (name, "https", "udm.example", [{"port": 8443}],
+             [{"apiVersionInUri": uri, "apiFullVersion": full}])
+            for name, uri, full in ((SDM, "v2", "2.3.0"), (UECM, "v1", "1.0.0"))
+        ])
+        self.assertEqual(find(UEAU), [])  # Its address is not told to a type that may not use it
+
+    def test_a_token_without_a_slice_holds_only_the_shared_ones(self) -> None:
+        def ask(who: NfIdentity, service: str, **more: str) -> Any:
+            method, path, headers, body = sba_service.token_request(who, "UDM", service, "1-0000a1", **more)
+            start, end = body.split(b"&targetSnssaiList=")
+            return self.client(who, NRF).request(
+                method, path, headers, start + b"".join(b"&" + x for x in end.split(b"&")[1:]))
+
+        token = json.loads(ask(AMF, SDM).body)["access_token"]
+        self.assertEqual(jws.read(token)[1]["producerSnssaiList"], [{"sst": 1, "sd": "0000a1"}])
+        self.assertEqual(self.get(AMF, token).status, 200)
+        self.expect(self.get(SMF, token), 403, "ACCESS_TOKEN_CLAIM_MISMATCH")
+        # The other rules stay as they are
+        self.assertEqual(json.loads(ask(SMF, UECM).body), {"error": "invalid_scope"})
+        self.assertEqual(
+            json.loads(ask(AMF, SDM, targetPlmn='{"mcc":"999","mnc":"99"}').body), {"error": "unauthorized_client"})
+
+    def test_a_token_for_the_nrf_itself(self) -> None:
+        def ask(who: NfIdentity = AMF, scope: str = "nnrf-disc", target: str = NRF.instance_id) -> Any:
+            return self.client(who, NRF).request("POST", "/oauth2/token", self.FORM, sba_service.urlencode({
+                "grant_type": "client_credentials", "nfInstanceId": who.instance_id,
+                "nfType": who.nf_type, "targetNfType": "NRF", "scope": scope, "targetNfInstanceId": target,
+            }).encode())
+
+        for scope in ("nnrf-disc", "nnrf-nfm", "nnrf-nfm nnrf-disc"):
+            token = json.loads(ask(scope=scope).body)["access_token"]
+            claims = jws.read(token)[1]
+            self.assertEqual((claims["aud"], claims["scope"]), ([NRF.instance_id], scope))
+            self.assertNotIn("producerSnssaiList", claims)
+            # It has no use at another function
+            self.expect(self.get(AMF, token), 403, "ACCESS_TOKEN_CLAIM_MISMATCH")
+        for wrong in (ask(scope=SDM), ask(scope=f"nnrf-disc {SDM}"), ask(target=UDM.instance_id)):
+            self.assertEqual(json.loads(wrong.body), {"error": "invalid_scope"})
+        self.assertEqual(json.loads(ask(HUB).body), {"error": "unauthorized_client"})
+        self.control("PUT", AMF_2.instance_id)
+        self.assertEqual(json.loads(ask(AMF_2).body), {"error": "unauthorized_client"})
 
     def test_a_function_manages_only_itself(self) -> None:
         client, base = self.client(SMF, NRF), "/nnrf-nfm/v1/nf-instances/"

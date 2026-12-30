@@ -1,0 +1,20 @@
+Darwin x86_64, Python 3.12.10
+
+Simulated calls of three minutes. The guard may end one good call in 1,000
+
+| Flow | Calls | Ended by the guard | Time until then | Data from the device |
+| --- | --- | --- | --- | --- |
+| Good calls | 20,000 | 27 (0.14%) | 110 s | 5.8 kbit/s |
+| Good calls over a geostationary satellite | 20,000 | 28 (0.14%) | 105 s | 5.8 kbit/s |
+| Hidden data: large packets, as fast as possible | 1,000 | 1,000 (100.00%) | 10 s | 456.0 kbit/s |
+| Hidden data: speech-sized packets, both ways all the time | 1,000 | 1,000 (100.00%) | 60 s | 13.2 kbit/s |
+| Hidden data: speech-sized packets from the device all the time, while the other side speaks normally | 1,000 | 807 (80.70%) | 60 s | 13.2 kbit/s |
+| Hidden data: speech-sized packets, one way all the time | 1,000 | 0 (0.00%) | - | 13.2 kbit/s |
+| Hidden data: speech-sized packets, in turns like speech | 1,000 | 0 (0.00%) | - | 5.9 kbit/s |
+
+Learned limits of a minute: 1.47 for both sides together, 0.71 for the quieter side
+
+| Step | Median |
+| --- | --- |
+| All decisions of one call, with four audit records | 711 µs |
+| Judge the counters of ten seconds | 10.9 µs |

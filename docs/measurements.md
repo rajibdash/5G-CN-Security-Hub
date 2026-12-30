@@ -73,6 +73,22 @@ The simple training knows one normal value for the whole day. At night, even thr
 
 This is on one processor core. No GPU is used, and none would help with work this small. The model of the packet simulation takes 33 s with seven worker processes, almost all of it for the simulation itself. Before the simulation was made faster, it took 64 s. The model file is the same to the last byte.
 
+## Voice calls
+
+| Flow | Ended by the guard |
+| --- | --- |
+| Good calls | 0.14% |
+| Good calls over a geostationary satellite | 0.14% |
+| Large packets, or speech-sized packets both ways all the time | 100% |
+| Speech-sized packets all the time, while the other side speaks | 80.7% |
+| Speech-sized packets one way, or in turns like speech | 0% |
+
+All calls are simulated. The [voice design](design/voice-security.md#4-the-ai-part-hidden-data-in-a-voice-flow) explains why the last row cannot be better with counters alone.
+
+## An open-source 5G core
+
+The AUSF of free5GC, unchanged, worked with the lab NRF in Python and in C++ through an adapter. The [zero-trust design](design/zero-trust-sba.md#12-test-with-an-open-source-5g-core) lists each step and seven differences: four on our side, of which three are corrected, and three on the other.
+
 ## Satellite position
 
 ![Share of honest and false position reports that were accepted](plots/satellite-position.svg)
@@ -92,9 +108,12 @@ python scripts/measure/measure_outage.py > docs/measurements/outage.txt
 python scripts/measure/measure_ntn.py > docs/measurements/ntn.txt
 python scripts/measure/measure_crypto.py > docs/measurements/crypto.txt
 python scripts/measure/measure_sba.py --native native/build > docs/measurements/sba.txt
+python scripts/measure/measure_voice.py > docs/measurements/voice.txt
 python scripts/measure/draw_plots.py
 ```
 
 `measure_hub.py` takes about 2.5 minutes, the others up to 1.7 minutes each. The times depend on the computer, so other numbers are expected there. Then this page has to be updated too: the plots follow the files, but the text does not.
+
+`core.txt` holds two runs of `measure_core.py`, with the NRF in Python and in C++. They need the AUSF of free5GC; the script says how to build it.
 
 The long run of `measure_endurance.py` and the tests of the kernel filters are not repeated here. Their last results are in the [outage design](design/hub-outage-security.md) and the [zero-trust design](design/zero-trust-sba.md#9-measured-latency-and-security).

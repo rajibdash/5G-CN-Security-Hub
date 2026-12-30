@@ -288,6 +288,59 @@ class SliceTests(HubTestCase):
         self.assertEqual(core.log, before)
 
 
+class EmergencySessionTests(SliceTests):
+    """A session for emergency calls does not depend on the Hub. All tests above hold too."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.core.open_emergency_session("d")
+        self.core.log.clear()
+
+    def test_it_stays_when_no_slice_is_left(self) -> None:
+        self.core = LabCore(quarantine_slices=())
+        self.core.register("d")
+        self.core.authorize("d", "ps")
+        self.core.open_session("d", "ps")
+        self.core.open_emergency_session("d")
+        self.core.revoke("d")
+        self.assertEqual((self.core.allowed("d"), self.core.sessions("d")), (frozenset(), frozenset()))
+        self.assertTrue(self.core.has_emergency_session("d"))
+        self.assertNotIn("Network-initiated Deregistration", self.core.log)
+        self.assertFalse(self.core.open_session("d", "ps"))
+        self.core.close_emergency_session("d")
+        self.assertEqual(self.core.log[-1], "Network-initiated Deregistration")
+        with self.assertRaises(OSError):
+            self.core.authorize("d", "ps")
+
+    def test_a_device_without_registration_gets_nothing_else(self) -> None:
+        self.core.open_emergency_session("stranger")
+        self.assertEqual(self.core.allowed("stranger"), frozenset())
+        self.assertFalse(self.core.open_session("stranger", "quarantine"))
+        with self.assertRaises(OSError):
+            self.core.authorize("stranger", "ps")
+        self.core.close_emergency_session("stranger")
+        self.core.close_emergency_session("stranger")
+        self.core.close_emergency_session("never-seen")
+        self.assertFalse(self.core.has_emergency_session("stranger"))
+
+    def test_it_survives_a_new_registration(self) -> None:
+        self.core.register("d")
+        self.assertTrue(self.core.has_emergency_session("d"))
+
+    def test_the_watchdog_ends_the_slice_and_not_the_emergency_session(self) -> None:
+        core = LabCore(quarantine_slices=())
+        core.register("d")
+        watchdog = SliceWatchdog(core, self.path.with_name("watchdog.json"), clock=lambda: self.now)
+        self.addCleanup(watchdog.close)
+        status, _ = watchdog.handle("hub", "hub", "/v1/authorize", {"device_id": "d", "slice": "ps"})
+        self.assertEqual((status, core.allowed("d")), (200, {"ps"}))
+        core.open_emergency_session("d")
+        self.now += 16  # The Hub is silent
+        watchdog.maintain()
+        self.assertEqual(core.allowed("d"), frozenset())
+        self.assertTrue(core.has_emergency_session("d"))
+
+
 class WatchdogTests(HubTestCase):
     """A slice watchdog between the Hub and the core, reached directly."""
 

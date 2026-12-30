@@ -91,6 +91,8 @@ On Alpine Linux, libFuzzer itself reports a leak of 56 bytes, also for an empty 
 | `nrf` | `hub_id`, `key`, `kid`, `profiles`, `proxies`, `token_lifetime_s`, `maximum_automatic`, `isolations` (a file), `receivers`, and `audit` |
 | `proxy` | `nrf_id`, `hub_id`, `routes`, `rate` (`per_second`, `burst`), and `usual` |
 
+Each entry of `profiles` has an `id`, a `type`, its `slices`, and optionally `services` and an `address` (`host`, `port`, and `versions`), which a consumer learns from discovery.
+
 With `--check`, a producer or an NRF reads one request in each line of its input and prints the reason for each. No network is used. `Native` in [measure_sba.py](../scripts/measure/measure_sba.py) shows complete settings.
 
 ## Limits

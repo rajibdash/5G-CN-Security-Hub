@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <iterator>
 #include <sstream>
 
 namespace sba {
@@ -29,6 +30,43 @@ bool is_service(const std::string& name) {
     return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
            c == '_' || c == ':' || c == '-';
   });
+}
+
+bool is_host(const std::string& name) {
+  const auto plain = [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'); };
+  return !name.empty() && name.size() <= 253 && plain(name.front()) && plain(name.back()) &&
+         std::all_of(name.begin(), name.end(),
+                     [&](char c) { return plain(c) || c == '.' || c == '-'; });
+}
+
+// Return whether the text looks like 1.0.0.
+bool is_version(const std::string& text) {
+  int parts = 0;
+  std::size_t start = 0;
+  while (true) {
+    const auto end = text.find('.', start);
+    const std::string part = text.substr(start, end - start);
+    if (!is_digits(part) || part.size() > 3 || (parts == 0 && part.front() == '0')) return false;
+    ++parts;
+    if (end == std::string::npos) return parts == 3;
+    start = end + 1;
+  }
+}
+
+// Return the slices of a request. Refuse one that the consumer does not serve itself.
+std::set<std::string> slices_of(const NfProfile& consumer,
+                                const std::optional<std::string>& slice) {
+  if (!slice) return consumer.slices;
+  if (!consumer.slices.contains(*slice)) throw Refused("slice_not_allowed");
+  return {*slice};
+}
+
+std::set<std::string> common(const std::set<std::string>& one,
+                             const std::set<std::string>& other) {
+  std::set<std::string> result;
+  std::set_intersection(one.begin(), one.end(), other.begin(), other.end(),
+                        std::inserter(result, result.end()));
+  return result;
 }
 
 // Write a file or directory to the disk itself. Without this, a power failure could undo it.
@@ -87,6 +125,13 @@ NrfCheck::NrfCheck(NrfPolicy policy, const ProofVerifier& proofs)
     for (const auto& [service, types] : profile.services)
       if (!is_service(service))
         throw std::runtime_error("a service name has only letters, digits, and _:-");
+    if (const auto& address = profile.address) {
+      if (!is_host(address->host) || address->port < 1 || address->port > 65'535)
+        throw std::runtime_error("an address needs a name such as udm.example, and a port");
+      for (const auto& [service, version] : address->versions)
+        if (!profile.services.contains(service) || !is_version(version))
+          throw std::runtime_error("a version belongs to a service, and looks like 1.0.0");
+    }
     if (profile.identity.type.empty() || profile.identity.plmn != policy_.self.plmn)
       throw std::runtime_error("a profile needs a type and the network of the NRF");
     if (!profiles_.emplace(profile.identity.id, profile).second)
@@ -127,12 +172,12 @@ const NfProfile& NrfCheck::consumer(const Identity& caller,
 std::vector<std::string> NrfCheck::producers(const Identity& consumer,
                                              const std::string& nf_type,
                                              const std::string& scope,
-                                             const std::string& slice) const {
+                                             const std::set<std::string>& slices) const {
   std::vector<std::string> result;
   const auto wanted = words(scope);
   for (const auto& id : available_) {
     const NfProfile& profile = profiles_.at(id);
-    if (profile.identity.type != nf_type || !profile.slices.contains(slice)) continue;
+    if (profile.identity.type != nf_type || common(slices, profile.slices).empty()) continue;
     if (std::all_of(wanted.begin(), wanted.end(), [&](const std::string& service) {
           const auto offered = profile.services.find(service);
           return offered != profile.services.end() && offered->second.contains(consumer.type);
@@ -145,34 +190,57 @@ std::vector<std::string> NrfCheck::producers(const Identity& consumer,
 }
 
 std::vector<std::string> NrfCheck::discover(const Identity& caller, const std::string& nf_type,
-                                            const std::string& service, const std::string& slice,
+                                            const std::string& service,
+                                            const std::optional<std::string>& slice,
                                             const std::optional<std::string>& proof,
                                             const std::string& claimed_type, double now) {
   const NfProfile& who = consumer(caller, proof, claimed_type, {}, time_.at(now));
-  if (!who.slices.contains(slice)) throw Refused("slice_not_allowed");
-  return producers(who.identity, nf_type, service, slice);
+  return producers(who.identity, nf_type, service, slices_of(who, slice));
 }
 
 std::string NrfCheck::token(const Identity& caller, const TokenRequest& request, double now) {
   now = time_.at(now);
   const NfProfile& who =
       consumer(caller, request.proof, request.claimed_type, request.claimed_plmn, now);
-  if (!who.slices.contains(request.slice)) throw Refused("slice_not_allowed");
+  const auto slices = slices_of(who, request.slice);
   if (request.plmn && *request.plmn != policy_.self.plmn) throw Refused("no_roaming_partner");
-  const auto found = producers(who.identity, request.nf_type, request.scope, request.slice);
+  if (request.nf_type == "NRF") {
+    // For the NRF's own services. It decides by the certificate alone, so such a token gives
+    // its holder nothing here, but some cores ask for one before they search
+    const auto wanted = words(request.scope);
+    if ((request.target && *request.target != policy_.self.id) ||
+        !std::all_of(wanted.begin(), wanted.end(), [](const std::string& service) {
+          return service == "nnrf-nfm" || service == "nnrf-disc";
+        }))
+      throw Refused("no_authorized_producer");
+    return sign(who.identity, Json::array({policy_.self.id}), request.scope, now, {});
+  }
+  const auto found = producers(who.identity, request.nf_type, request.scope, slices);
   if (request.target && std::find(found.begin(), found.end(), *request.target) == found.end())
     throw Refused("no_authorized_producer");
+  std::set<std::string> shared;
+  for (const auto& id : request.target ? std::vector{*request.target} : found)
+    shared.merge(common(slices, profiles_.at(id).slices));
+  Json list = Json::array();
+  for (const auto& slice : shared) list.push_back(slice_claim(slice));
+  return sign(who.identity, request.target ? Json::array({*request.target}) : Json(request.nf_type),
+              request.scope, now, list);
+}
+
+// Sign the claims that every token has, and the slices if there are any.
+std::string NrfCheck::sign(const Identity& consumer, const Json& audience,
+                           const std::string& scope, double now, const Json& slices) const {
   const auto issued = static_cast<long long>(now);
-  const Json claims = {
+  Json claims = {
       {"iss", policy_.self.id},
-      {"sub", who.identity.id},
-      {"aud", request.target ? Json::array({*request.target}) : Json(request.nf_type)},
-      {"scope", request.scope},
+      {"sub", consumer.id},
+      {"aud", audience},
+      {"scope", scope},
       {"iat", issued},
       {"exp", issued + policy_.token_lifetime_s},
-      {"consumerPlmnId", plmn_claim(who.identity.plmn)},
-      {"producerPlmnId", plmn_claim(policy_.self.plmn)},
-      {"producerSnssaiList", Json::array({slice_claim(request.slice)})}};
+      {"consumerPlmnId", plmn_claim(consumer.plmn)},
+      {"producerPlmnId", plmn_claim(policy_.self.plmn)}};
+  if (!slices.is_null()) claims["producerSnssaiList"] = slices;
   return sign_token(claims, policy_.key.get(), policy_.kid);
 }
 
@@ -220,6 +288,11 @@ void NrfCheck::release(const std::string& id) {
 std::optional<std::string> NrfCheck::nf_type(const std::string& id) const {
   const auto found = profiles_.find(id);
   return found == profiles_.end() ? std::nullopt : std::optional(found->second.identity.type);
+}
+
+std::optional<NfAddress> NrfCheck::address(const std::string& id) const {
+  const auto found = profiles_.find(id);
+  return found == profiles_.end() ? std::nullopt : found->second.address;
 }
 
 void NrfCheck::remember() const {

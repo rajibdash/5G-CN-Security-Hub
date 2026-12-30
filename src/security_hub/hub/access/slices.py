@@ -81,6 +81,7 @@ class _Registration:
     rejected: set[str] = field(default_factory=set)
     sessions: set[str] = field(default_factory=set)
     registered: bool = True
+    emergency: bool = False  # Whether a session for emergency calls is open
 
 
 class LabCore:
@@ -89,6 +90,10 @@ class LabCore:
     Every device may use the quarantine slices, which need no slice authentication. Any
     other slice is allowed only while the Hub authorizes it. ``log`` names the 3GPP
     messages that a real core would exchange. The EAP dialogue itself is not modeled.
+
+    A session for emergency calls does not depend on the Hub. The AMF takes its slice from
+    its own settings, not from the device, and does not deregister a device that has such a
+    session (TS 23.502 clauses 4.3.2.2.1 and 4.2.2.3.3).
     """
 
     def __init__(self, quarantine_slices: Collection[str] = ("quarantine",)) -> None:
@@ -101,7 +106,8 @@ class LabCore:
     def register(self, device_id: str) -> frozenset[str]:
         """Register a device. It gets the quarantine slices only."""
         require_name(device_id, "device_id")
-        self._devices[device_id] = _Registration(set(self._default))
+        self._devices[device_id] = _Registration(
+            set(self._default), emergency=self.has_emergency_session(device_id))
         return self.allowed(device_id)
 
     def allowed(self, device_id: str) -> frozenset[str]:
@@ -116,6 +122,35 @@ class LabCore:
             return False
         self._devices[device_id].sessions.add(s_nssai)
         return True
+
+    @_one_at_a_time
+    def open_emergency_session(self, device_id: str) -> None:
+        """Open the session for emergency calls. It needs no slice and no clearance.
+
+        A device that is not registered gets an emergency registration, which allows nothing
+        else.
+        """
+        require_name(device_id, "device_id")
+        device = self._devices.setdefault(device_id, _Registration(set(), registered=False))
+        device.emergency = True
+        self.log.append("PDU Session Establishment (Emergency Request)")
+
+    @_one_at_a_time
+    def close_emergency_session(self, device_id: str) -> None:
+        """End the session. A device that has no slice left is deregistered only now."""
+        device = self._devices.get(device_id)
+        if device is None or not device.emergency:
+            return
+        device.emergency = False
+        self.log.append("PDU Session Release (emergency)")
+        if device.registered and not device.allowed:
+            device.registered = False
+            self.log.append("Network-initiated Deregistration")
+
+    def has_emergency_session(self, device_id: str) -> bool:
+        """Return whether a device has a session for emergency calls."""
+        device = self._devices.get(device_id)
+        return device is not None and device.emergency
 
     def sessions(self, device_id: str) -> frozenset[str]:
         """Return the slices on which a device has an open session."""
@@ -138,7 +173,8 @@ class LabCore:
         """Take back every slice that the Hub authorized, as in clause 4.2.9.4.
 
         The sessions on these slices are released. A device without any slice left is
-        deregistered. Revoking twice changes nothing.
+        deregistered, unless it has a session for emergency calls. Revoking twice changes
+        nothing.
         """
         device = self._devices.get(device_id)
         if device is None or not (revoked := device.allowed - self._default):
@@ -148,7 +184,7 @@ class LabCore:
         self.log += ["AAA Revoke Auth Request", "Nnssaaf_NSSAA_RevocationNotification"]
         if device.allowed:
             self.log.append("UE Configuration Update")
-        else:
+        elif not device.emergency:
             device.registered = False
             self.log.append("Network-initiated Deregistration")
         if device.sessions & revoked:

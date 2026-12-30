@@ -12,7 +12,7 @@ This document covers trust between the network functions (NFs) of a 5G core: who
 - An [eBPF/XDP filter](../../bpf/sba_segments.bpf.c) that lets network functions communicate only in allowed pairs, and its [controller](../../src/security_hub/hub/network_functions/segment_filter.py). It was [tested](../../bpf/test_segments.py) in a Linux kernel.
 - A [benchmark](../../scripts/measure/measure_sba.py) of latency against security over real HTTP/2 and TLS 1.3 connections ([section 9](#9-measured-latency-and-security)).
 
-The network functions, the traffic, and the attacks are synthetic. No real network function is connected (status item N16).
+The network functions, the traffic, and the attacks are synthetic, with one exception: the AUSF of the open-source core free5GC was connected ([section 12](#12-test-with-an-open-source-5g-core)). The [status page](../status.md) tracks the rest as item N16.
 
 ## 1. Short answer
 
@@ -193,7 +193,7 @@ The checks run in this order, and the first failure ends the request. Each decis
 | Producer's network | A token for another network | `token_for_another_network` | 13.4.1.2.2 (roaming) |
 | Audience | A token for another NF type or instance | `token_for_another_audience` | 13.4.1.1.2 |
 | Service | Use of another service | `service_not_allowed` | 13.4.1.1.2 |
-| Slice | Use in another slice | `slice_not_allowed` | 13.4.1.1.2, stricter here: every token and request names a slice |
+| Slice | Use in another slice | `slice_not_allowed` | 13.4.1.1.2, stricter here: every token names the slices that both sides share |
 | Caller = subject | A stolen token | `token_of_another_function` | 13.4.1.1.2 |
 | Proof behind a proxy | A proxy that invents a consumer | `proof_missing` and others | 13.3.8.3, optional there |
 | Consumer's type in the producer's own profile | A wrong decision of the NRF, within one network | `consumer_type_not_allowed` | Lab rule |
@@ -532,7 +532,7 @@ To check the tests themselves, protections were removed from the code, one at a 
 | Item | What is missing | Waits for |
 |---|---|---|
 | Real network functions | The services were tested only with each other | An operator's or open-source core (Q1) |
-| Complete 3GPP interfaces | Subscriptions, heartbeat, updates of a profile, and several slices in one request | - |
+| Complete 3GPP interfaces | Subscriptions, heartbeat, updates of a profile, and several slices or services in one request | - |
 | N32 between networks | Roaming requests are checked, but passed on inside one program | - |
 | Object-level authorization at other functions than the UDM | Each one needs its own rule, for example "which SMF owns this session" | - |
 | Handover to another AMF without a new authentication, and an SMF in a visited network | Both are refused | A source that the UDM can trust |
@@ -550,7 +550,7 @@ In the suggested order:
 
 | Improvement | Why | How to know that it works |
 |---|---|---|
-| 1. Test with an open-source 5G core | Shows whether other software accepts the tokens, certificates, and errors | An NF of that core gets a token here and uses a service |
+| 1. Connect more functions of open-source cores | One AUSF was tested ([section 12](#12-test-with-an-open-source-5g-core)). An AMF, an NSSAAF, or another project may differ | Each gets a token here and uses a service, without an adapter if possible |
 | 2. Bind an authentication to the AMF that asked for it | A faster AMF can take over a subscriber | The faster AMF is refused |
 | 3. Remember certificates that were already checked | Checking a proof takes about 0.58 ms more than a token alone | Lower latency, and a revoked certificate is still refused at once |
 | 4. A proxy baseline that follows the time of day, like the telemetry model | Growth of 50% sends almost every window to review | Fewer reviews on recorded traffic, with the same detection |
@@ -560,7 +560,57 @@ In the suggested order:
 
 A producer accepts tokens up to 2 seconds ahead of its clock, so a real deployment also needs synchronized clocks.
 
-## 12. Sources
+## 12. Test with an open-source 5G core
+
+The AUSF of [free5GC](https://github.com/free5gc/free5gc) was built from its source without a change (commit `dfd75e53adbe`, 24 December 2026) and connected to the lab NRF and the lab UDM. The NRF ran once in Python and once in C++, with the same results. The [output](../measurements/core.txt) of the [script](../../scripts/measure/measure_core.py) shows every request.
+
+```mermaid
+flowchart LR
+    accTitle: How the AUSF of free5GC was connected to the lab
+    AMF["Script<br/>plays the AMF<br/>and the phone"] --> AUSF["AUSF of free5GC<br/>unchanged"]
+    AUSF -->|"no certificate"| Ad["Adapter<br/>shows the certificate"]
+    Ad -->|"mutual TLS"| NRF["Lab NRF<br/>Python or C++"]
+    Ad -->|"mutual TLS, token"| UDM["Lab UDM"]
+```
+
+| Step | Result |
+|---|---|
+| The AUSF alone registers | Refused, because it shows no certificate |
+| Through the adapter: registration, token, discovery | Accepted |
+| It asks the UDM for authentication data with its token | Accepted |
+| The phone gives a wrong answer, and an AMF takes the subscriber anyway | The UDM refuses the AMF: 403 |
+| The phone gives the right answer | The AUSF confirms it at the UDM, and the AMF may take the subscriber |
+| Another function uses the AUSF's valid token | 403, `token_of_another_function` |
+| The Hub isolates the AUSF | The NRF refuses its next request, and the AUSF answers 503 |
+
+**What the adapter does.** It shows the AUSF's certificate, passes the UDM's address on without TLS on the same computer, and adds `customInfo.oauth2` to the answer, which is free5GC's own sign that tokens are needed. A service mesh often does the first two. It decides nothing.
+
+### Differences that the test found
+
+| Difference | Whose | What follows |
+|---|---|---|
+| The NRF demanded a slice in every request. In TS 29.510 it is optional | Ours, corrected | Without a slice, the token lists only the slices that both sides share in the operator's profiles. No function gets more than before. A request to a partner network must still name one |
+| Discovery gave no address of a producer | Ours, corrected | The operator's profile can state a name and a port. A function cannot state them itself, or a compromised one could redirect others |
+| No token for the NRF's own services | Ours, corrected | The NRF issues one, but decides by the certificate alone |
+| No heartbeat | Ours, open | The NRF does not notice by itself when a function is gone. The AUSF works without it |
+| The AUSF shows no client certificate | free5GC | TS 33.501 asks for mutual TLS. An adapter or a change is needed |
+| As a producer, the AUSF accepts only tokens signed with RS512 | free5GC | It refuses the tokens of this NRF. TS 33.210 demands support of ES256 and advises against RS512, so ours stays. The script signs a token of its own to go on |
+| After a wrong answer, the report to the UDM lacks the member `success`, and one goes to the concealed identity | free5GC | The UDM refuses the report. This is safe, because a failure changes nothing there |
+
+### What this test does not show
+
+The authentication data was random, so no cryptography of 5G AKA was tested. The UDM of the lab has no such data; the script adds that one answer after the UDM's own check of the token. No other function of free5GC, no radio, and no phone took part. One version was tested on one computer.
+
+### Other open-source cores
+
+These were only read, not run:
+
+| Project | Finding | Use |
+|---|---|---|
+| [Open5GS](https://github.com/open5gs/open5gs) (commit `e89524fd2023`) | Mutual TLS, but we found no access tokens between its functions | It cannot use an NRF that demands tokens |
+| [core5gaBssOss](https://github.com/core5gaBssOss/core5gaBssOss) | Not only OSS and BSS: also a complete 5G core. Mutual TLS, ES256 tokens, and scopes are in its code. By its own notes, a token is not tied to the caller's certificate, and slices in tokens are not checked | A candidate for the second test, because it has an NSSAAF, an SCP, and a SEPP. It is very young and says that it was built by AI. Its code should not be copied here without a review |
+
+## 13. Sources
 
 Clause numbers refer to these versions:
 

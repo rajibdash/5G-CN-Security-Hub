@@ -76,10 +76,10 @@ The [measurements](measurements.md) show how well they work. The [threat analysi
 ### U7. Stay safe while the Hub is down
 
 - **Starts when:** the Hub stops, freezes, or cannot be reached.
-- **Flow:** the filter on the device closes within 5 seconds. A watchdog on another host withdraws every slice within 16 seconds. A standby on the same host can take over.
+- **Flow:** the filter on the device closes within 5 seconds. A watchdog on another host withdraws every slice within 16 seconds. An emergency call goes past the Hub. A standby on the same host can take over.
 - **Try it:** `python scripts/measure/measure_outage.py`
-- **Proof:** `test_a_silent_hub_loses_every_slice`
-- **Still missing:** a rule for calls that must go on, such as emergency calls (Q5), and Hubs on several hosts (N1).
+- **Proof:** `test_a_silent_hub_loses_every_slice`, `test_without_the_hub_only_an_emergency_call_starts`
+- **Still missing:** a rule for other access that must go on, such as normal calls of rescue services (Q5), and Hubs on several hosts (N1).
 
 ### U8. Let agents watch telemetry
 
@@ -122,6 +122,15 @@ The [measurements](measurements.md) show how well they work. The [threat analysi
 - **Proof:** `test_an_agent_on_a_device_cannot_touch_another_device`, `test_nothing_happens_before_a_person_approves_and_then_once`
 - **Still missing:** a real AI gateway and core (Q8). An agent with a bad intention that stays within its limits is not noticed (L26).
 
+### U13. Protect a voice call over 5G
+
+- **Starts when:** a phone registers for voice or starts a call. Over 6G the steps are the same, as far as 3GPP has agreed on them.
+- **Flow:** the guard checks the P-CSCF, the address, the shown number, the clearance, and the number of calls. It lets the core open one flow for each kind of media, watches its counters, and closes it with the call.
+- **Goes wrong when:** a number is false, calls come in a flood, or a flow carries more than speech. An emergency call always goes on, also when the Hub is down or the device is on a refused satellite path.
+- **Try it:** `python examples/run_voice_demo.py`, or with the whole Hub `python examples/run_whole_hub_demo.py`
+- **Proof:** `test_a_false_number_is_refused`, `test_an_emergency_call_passes_when_everything_else_fails`, `test_traffic_that_is_not_speech_ends_the_call`
+- **Still missing:** a real IMS (N17). Hidden data that behaves like speech, and a forged voice, are not noticed (L27).
+
 ## Cases that are not covered
 
 These belong to the security of a 5G core, but nothing here handles them:
@@ -135,6 +144,6 @@ These belong to the security of a 5G core, but nothing here handles them:
 | Protect the containers and servers of the core | The Hub does not see the platform |
 | Protect messages between AI agents, and their models and data | Only what an agent asks of the network is checked (U12) |
 | Connect to a real AI gateway | The interfaces of the 6G AI domain are not final (Q8) |
-| Security of 4G, EN-DC, and IMS | Described in the [design](design/security-hub-design.md) only |
+| Security of 4G, EN-DC, and IMS services other than voice over 5G | Described in the [design](design/security-hub-design.md) only |
 
 The IDs are explained in the [status tracker](status.md).

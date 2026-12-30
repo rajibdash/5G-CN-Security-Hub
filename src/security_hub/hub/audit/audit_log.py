@@ -9,7 +9,7 @@ hash over itself and the hash of the record before it. Changing, moving, or remo
 breaks the chain from there on. Records cut off at the end leave a valid chain, so the
 newest hash is also kept elsewhere: as ``head_copy``, or at a witness (``witness.py``).
 
-``_append`` and ``_write`` create the chain, ``_verified`` checks it. Everything else uses
+``_append`` and ``_write`` create the chain, ``_read`` checks it. Everything else uses
 those three.
 """
 
@@ -22,6 +22,7 @@ import os
 import re
 import threading
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,16 @@ from .witness import RemoteWitness
 FIELDS = ("event", "subject", "target", "outcome", "reason", "policy_version")
 _START = "0" * 64
 _CONTINUED = "log_continued"
+
+
+@dataclass(frozen=True)
+class LogPlace:
+    """How far a reader has come: the file, the bytes in it, and the last record."""
+
+    file: int = 0
+    offset: int = 0
+    count: int = 0
+    head: str = _START
 
 
 # TODO: N3 - Agree on the fields, the retention time, and who runs the witness (Q6).
@@ -71,6 +82,7 @@ class AuditLog:
             verify_audit_log(self._path, key) if self._path.exists() else (0, _START)
         )
         self._size = self._path.stat().st_size if self._path.exists() else 0
+        self._archived: list[Path] = []  # By this object, oldest first
         self._head_copy = Path(head_copy) if head_copy else None
         self._witness = witness
         if self._head_copy and self._head_copy.exists():
@@ -94,6 +106,33 @@ class AuditLog:
     def records(self) -> Iterator[dict[str, Any]]:
         """Yield the verified records of the current file, oldest first."""
         return _verified(self._path, self._key) if self._path.exists() else iter(())
+
+    def read_on(self, place: LogPlace, most: int = 2_000) -> tuple[list[dict[str, Any]], LogPlace]:
+        """Return the records after ``place``, verified, and the new place.
+
+        A reader that calls this often does not verify the whole log each time. At most
+        ``most`` records are returned at once, so that a long log does not hold up the
+        caller. Records that were archived meanwhile are read from the archive.
+        """
+        with self._lock:  # Only for this: later records come after these sizes
+            files = [*self._archived, self._path]
+            end = self._size
+        found: list[dict[str, Any]] = []
+        while len(found) < most:
+            path, last = files[place.file], place.file == len(files) - 1
+            if path.exists():
+                for record, offset in _read(path, self._key, place, end if last else None):
+                    found.append(record)
+                    place = LogPlace(place.file, offset, record["sequence"], record["mac"])
+                    if len(found) >= most:
+                        return found, place
+                following = LogPlace(place.file + 1, 0, place.count, place.head)
+            else:  # The archive was deleted, so the chain is taken up in the next file
+                following = LogPlace(place.file + 1)
+            if last:
+                break
+            place = following
+        return found, place
 
     def append(self, **fields: str) -> dict[str, object]:
         """Record one decision. Only the listed text fields are accepted."""
@@ -171,6 +210,7 @@ class AuditLog:
                 },
             )
             self._path.rename(target)
+            self._archived.append(target)
             self._next.rename(self._path)
             target.chmod(0o400)
             # Only now: a crash before the renames discards the new record
@@ -264,14 +304,28 @@ def _escape(value: str) -> str:
 def _verified(path: str | Path, key: bytes) -> Iterator[dict[str, Any]]:
     """Yield each record, or raise ValueError at the first fault."""
     _check_key(key)
-    count, head = 0, _START
-    with Path(path).open(encoding="utf-8") as stream:
-        for line_number, line in enumerate(stream, start=1):
-            problem = f"audit log fails verification at line {line_number}"
+    for record, _ in _read(path, key, LogPlace(), None):
+        yield record
+
+
+def _read(
+    path: str | Path, key: bytes, place: LogPlace, end: int | None
+) -> Iterator[tuple[dict[str, Any], int]]:
+    """Yield each record from ``place`` to the byte ``end``, and where the next one starts."""
+    count, head, offset = place.count, place.head, place.offset
+    with Path(path).open("rb") as stream:
+        stream.seek(offset)
+        for number, line in enumerate(stream, start=1):
+            if end is not None and offset >= end:
+                return
+            offset += len(line)
+            problem = f"audit log fails verification at line {number}"
+            if place.offset:
+                problem += f" after record {place.count}"
             try:
-                record = parse_json(line)
+                record = parse_json(line.decode())
                 mac = record.pop("mac")
-                if line_number == 1 and record["event"] == _CONTINUED:
+                if not count and offset == len(line) and record["event"] == _CONTINUED:
                     count, head = record["sequence"] - 1, record["reason"]
                 valid = record["sequence"] == count + 1 and hmac.compare_digest(
                     mac, _mac(key, head, record)
@@ -281,7 +335,7 @@ def _verified(path: str | Path, key: bytes) -> Iterator[dict[str, Any]]:
             if not valid:
                 raise ValueError(problem)
             count, head = count + 1, mac
-            yield {**record, "mac": mac}
+            yield {**record, "mac": mac}, offset
 
 
 def _mac(key: bytes, previous: str, record: dict[str, object]) -> str:

@@ -19,6 +19,7 @@ try:
 except ModuleNotFoundError:  # Windows
     resource = None
 
+from security_hub.hub.audit.audit_log import LogPlace
 from security_hub.hub import (
     AccessPolicy,
     AuditLog,
@@ -117,6 +118,78 @@ class WitnessTests(HubTestCase):
 
 
 # TODO: N3 - Test the retention time and fields that an operator chooses.
+class ReadOnTests(HubTestCase):
+    """A reader that comes back for the new records only."""
+
+    def add(self, *reasons: str) -> None:
+        for reason in reasons:
+            self.audit.append(**{**RECORD, "reason": reason})
+
+    def read(self, place: LogPlace, most: int = 2_000) -> tuple[list[str], LogPlace]:
+        records, place = self.audit.read_on(place, most)
+        return [record["reason"] for record in records if record["event"] == "e"], place
+
+    def test_each_record_comes_once_and_in_order(self) -> None:
+        found, place = self.read(LogPlace())
+        self.assertEqual(found, [])
+        self.add("1", "2", "3")
+        found, place = self.read(place, most=2)
+        self.assertEqual(found, ["1", "2"])
+        self.add("4")
+        found, place = self.read(place)
+        self.assertEqual(found, ["3", "4"])
+        self.assertEqual(self.read(place)[0], [])
+
+    def test_archived_records_are_not_missed(self) -> None:
+        self.add("1", "2")
+        found, place = self.read(LogPlace(), most=1)
+        self.audit.archive(self.path.parent / "old")
+        self.add("3")
+        self.audit.archive(self.path.parent / "old")
+        self.add("4")
+        found += self.read(place)[0]
+        self.assertEqual(found, ["1", "2", "3", "4"])
+        # Without the archives, the reader goes on with what is left
+        delete_archives(self.path.parent / "old", self.path, KEY, datetime.now(timezone.utc) + timedelta(1))
+        self.assertEqual(self.read(place)[0], ["4"])
+
+    def test_it_starts_in_a_log_that_was_archived_before(self) -> None:
+        self.add("1")
+        self.audit.archive(self.path.parent / "old")
+        self.add("2")
+        self.audit = AuditLog(self.path, KEY)
+        self.assertEqual(self.read(LogPlace())[0], ["2"])
+
+    def test_a_record_that_is_only_half_written_is_left_for_later(self) -> None:
+        self.add("1")
+        with self.path.open("a") as stream:
+            stream.write('{"sequence": 2, "ev')
+        self.assertEqual(self.read(LogPlace())[0], ["1"])
+
+    def test_a_change_in_the_new_part_is_noticed(self) -> None:
+        self.add("1")
+        _, place = self.read(LogPlace())
+        self.add("good")
+        text = self.path.read_text()
+        for changed in (text.replace("good", "evil"), text.splitlines(keepends=True)[0] * 2):
+            self.path.write_text(changed)
+            with self.assertRaisesRegex(ValueError, "fails verification"):
+                self.read(place)
+
+    def test_reading_while_others_write(self) -> None:
+        def write() -> None:
+            self.add(*map(str, range(300)))
+
+        thread = threading.Thread(target=write)
+        thread.start()
+        found, place = [], LogPlace()
+        while len(found) < 300:
+            new, place = self.read(place, most=7)
+            found += new
+        thread.join()
+        self.assertEqual(found, list(map(str, range(300))))
+
+
 class AuditTests(HubTestCase):
     def test_changes_are_detected(self) -> None:
         for number in range(3):

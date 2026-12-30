@@ -23,6 +23,7 @@ from security_hub.hub import (
     LabProducer,
     LabScp,
     LabSepp,
+    NfAddress,
     NfIdentity,
     NfProfile,
     NfTrustController,
@@ -142,6 +143,30 @@ class TokenTests(SbaTestCase):
                 lambda: self.nrf.register(claimed), lambda: ask(claimed, "UDM", SDM, "1"),
             ):
                 self.refused("function_not_enrolled", call)
+
+    def test_a_request_without_a_slice_gives_the_shared_slices_only(self) -> None:
+        self.assertEqual(self.nrf.discover(AMF, "UDM", SDM, None), (ID["udm-1"], ID["udm-2"]))
+        self.assertEqual(self.nrf.discover(SMF, "UDM", SDM, None), (ID["udm-1"], ID["udm-2"]))
+
+        def slices(who: NfIdentity, **options: Any) -> object:
+            return jws.read(self.nrf.request_token(who, "UDM", SDM, None, **options))[1]["producerSnssaiList"]
+
+        both = [{"sst": 1}, {"sst": 2, "sd": "0000a1"}]
+        self.assertEqual(slices(AMF), both)
+        self.assertEqual(slices(SMF), both[:1])  # It does not serve the other one itself
+        self.assertEqual(slices(AMF, target=ID["udm-2"]), both[:1])  # Nor does this producer
+        token = self.nrf.request_token(SMF, "UDM", SDM, None)
+        self.refused("slice_not_allowed", self.udm.handle, SMF, token, SDM, "2-0000a1")
+        self.refused("no_authorized_producer", self.nrf.request_token, SMF, "UDM", UECM, None)
+
+    def test_an_address_that_cannot_be_right(self) -> None:
+        for host, port, versions in list[Any]([
+            ("", 1, {}), ("UDM", 1, {}), ("-udm", 1, {}), ("udm/x", 1, {}), (5, 1, {}), ("a" * 254, 1, {}),
+            ("udm", 0, {}), ("udm", 65_536, {}), ("udm", True, {}), ("udm", 1, {SDM: "v2"}),
+            ("udm", 1, {SDM: "0.1.0"}), ("udm", 1, {SDM: 2}), ("udm", 1, {"other": "1.0.0"}),
+        ]):
+            with self.subTest(host=host, port=port, versions=versions), self.assertRaises(ValueError):
+                NfProfile(UDM, PS, {SDM: frozenset({"AMF"})}, address=NfAddress(host, port, versions))
 
     def test_a_function_must_register_before_it_gets_a_token(self) -> None:
         nrf = LabNrf(self.nrf.identity, KEY, self.audit, [NfProfile(AMF, PS), UDM_PROFILE])
@@ -332,6 +357,11 @@ class RoamingTests(SbaTestCase):
         self.visited.register(REMOTE_AMF)
         self.visited.connect(self.nrf)
         self.sepp = LabSepp(SEPP, self.audit, {VISITED})
+
+    def test_a_request_to_a_partner_must_name_the_slice(self) -> None:
+        """The partner does not know the consumer's profile, so it cannot find the shared ones."""
+        self.refused(
+            "slice_not_allowed", self.visited.request_token, REMOTE_AMF, "UDM", SDM, None, plmn=HOME)
 
     def test_a_partner_reaches_a_producer_only_through_the_edge(self) -> None:
         token = self.visited.request_token(REMOTE_AMF, "UDM", SDM, "1", plmn=HOME)

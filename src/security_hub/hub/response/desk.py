@@ -14,13 +14,14 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable, Collection, Iterable
+from dataclasses import replace
 from typing import Protocol
 
 from security_hub.agents.governance import GovernanceAgent
 from security_hub.agents.grants import GrantAuthority
 from security_hub.agents.incidents import Action, Incident, IncidentAgent, SubjectType
 from security_hub.checks import is_name
-from security_hub.hub.audit.audit_log import AuditLog
+from security_hub.hub.audit.audit_log import AuditLog, LogPlace
 from security_hub.hub.network_functions.sba_proxy import SignalingReport
 from security_hub.hub.response.signals import SignalingSigns, from_audit_record
 from security_hub.models import DecisionOutcome
@@ -59,6 +60,7 @@ class IncidentDesk:
         devices: Devices | None = None,
         functions: Functions | None = None,
         signs: SignalingSigns | None = None,
+        device_of: Callable[[str], str] = str,
         clock: Callable[[], float] = time.time,
     ) -> None:
         if isinstance(operators, str) or not operators or not all(map(is_name, operators)):
@@ -68,7 +70,7 @@ class IncidentDesk:
         self._operators = frozenset(operators)
         self._devices, self._functions = devices, functions
         self._signs, self._clock = signs or SignalingSigns(), clock
-        self._last_record = 0
+        self._device_of, self._place = device_of, LogPlace()
         self._lock, self._reading = threading.Lock(), threading.Lock()
 
     def take_reports(self, reports: Iterable[SignalingReport]) -> None:
@@ -81,25 +83,29 @@ class IncidentDesk:
     def take_audit_records(self) -> int:
         """Read the records that are new since the last call; return their number.
 
-        This verifies the log on the way, so a changed log is noticed here too.
+        This verifies the new records on the way, so a change in them is noticed here too.
+        One call reads a limited number, so after a restart it takes several.
         """
         with self._reading:
-            new = 0
-            for record in self._audit.records():
-                if record["sequence"] <= self._last_record:
-                    continue
+            records, place = self._audit.read_on(self._place)
+            for record in records:
                 signal = from_audit_record(record)
                 if signal:
-                    self.incidents.add(signal)
-                self._last_record = record["sequence"]
-                new += 1
-            return new
+                    # A call names the subscriber, everything else names the device
+                    name = self._device_of(signal.subject)
+                    self.incidents.add(replace(signal, subject=name))
+            self._place = place
+            return len(records)
 
-    def decide(self, incident_id: str, action: Action, grant: str) -> Incident:
+    def decide(
+        self, incident_id: str, action: Action, grant: str, caller: str | None = None
+    ) -> Incident:
         """Carry out what a person decided, and close the incident.
 
         The grant must allow ``incident.<action>`` for the subject of the incident. If the
         action or its record fails, the incident stays open and can be decided again.
+        ``caller`` is the proven name of who sent the grant, if it came over a network. It
+        must be the person in the grant, so that nobody can use the grant of another one.
         """
         principal = self._grants.verify(grant, AUDIENCE)
         with self._lock:  # Two people cannot decide the same incident
@@ -108,9 +114,13 @@ class IncidentDesk:
                 principal, f"incident.{Action(action).value}", incident.subject
             )
             reason = answer.reason
+            wrong = ""
             if principal.identity not in self._operators:
-                reason = "not_an_operator"
-            if answer.outcome is DecisionOutcome.DENY or reason == "not_an_operator":
+                wrong = "not_an_operator"
+            elif caller is not None and caller != principal.identity:
+                wrong = "grant_of_another_person"
+            reason = wrong or reason
+            if answer.outcome is DecisionOutcome.DENY or wrong:
                 self._record(principal.identity, incident, "deny", f"{action.value}:{reason}")
                 raise PermissionError(reason)
             self._act(incident, action, principal.identity)
