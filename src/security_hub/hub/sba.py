@@ -1,0 +1,647 @@
+#!/usr/bin/env python3
+
+"""
+Author: Rajib Dash
+Description: Lab model of zero trust between network functions; it sends nothing to a network.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from collections.abc import Callable, Collection, Mapping
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any, Protocol
+
+from security_hub.checks import is_name, is_number, require_name
+from security_hub.keys import Key
+
+from .audit import AuditLog
+
+POLICY_VERSION = "sba-lab-v1"
+_TOKEN, _ASSERTION = "security-hub-sba-token-v1", "security-hub-sba-assertion-v1"
+_TOKEN_CLAIMS = {
+    "issuer", "subject", "audience", "scope", "slices", "issued_at", "expires_at",
+    "consumer_plmn", "producer_plmn",
+}
+_ASSERTION_CLAIMS = {"subject", "audience", "issued_at", "expires_at"}
+
+
+class SbaError(ValueError):
+    """A refused request. The text is the reason, as it appears in the audit log."""
+
+
+@dataclass(frozen=True)
+class NfIdentity:
+    """What a verified certificate says about its holder.
+
+    The caller must establish it, normally from mutual TLS; this module does not.
+    """
+
+    instance_id: str
+    nf_type: str
+    plmn: str
+
+    def __post_init__(self) -> None:
+        for label in ("instance_id", "nf_type", "plmn"):
+            require_name(getattr(self, label), label)
+
+
+@dataclass(frozen=True)
+class NfProfile:
+    """What the operator allows one network function to do.
+
+    ``services`` names, for each service, the NF types that may use it. A partner
+    network in ``roaming_plmns`` may use the same services from its own NFs.
+    """
+
+    identity: NfIdentity
+    slices: frozenset[str]
+    services: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    roaming_plmns: frozenset[str] = frozenset()
+
+    def __post_init__(self) -> None:
+        # One string would be read as a set of letters
+        groups = [self.slices, self.roaming_plmns, *self.services.values()]
+        if not all(isinstance(group, (set, frozenset)) for group in groups):
+            raise ValueError("slices, networks, and consumer types must be sets of names")
+        if not self.slices or not all(is_name(x) for g in [*groups, self.services] for x in g):
+            raise ValueError("a profile needs a slice, and valid names everywhere")
+
+    def offers(self, service: str, consumer: NfIdentity) -> bool:
+        """Return whether this function may serve that consumer."""
+        return consumer.nf_type in self.services.get(service, ()) and (
+            consumer.plmn == self.identity.plmn or consumer.plmn in self.roaming_plmns
+        )
+
+
+class _Clock:
+    """A clock that never runs backwards, so that an expired token stays expired."""
+
+    def __init__(self, source: Callable[[], float]) -> None:
+        self._source, self._latest = source, 0.0
+        self._lock = threading.Lock()
+
+    def now(self) -> float:
+        """Return the time, or refuse when the clock gives no number."""
+        now = self._source()
+        if not is_number(now):
+            raise SbaError("clock_not_valid")
+        with self._lock:
+            self._latest = max(self._latest, now)
+            return self._latest
+
+
+def _seal(key: Key, purpose: str, claims: dict[str, Any]) -> str:
+    """Return sealed claims. The purpose keeps one kind of text from passing as another."""
+    body = json.dumps(claims, sort_keys=True, separators=(",", ":")).encode().hex()
+    return f"{body}.{key.seal(purpose, body)}"
+
+
+def _open(key: Key, purpose: str, text: object, names: set[str], label: str) -> dict[str, Any]:
+    """Check the seal before reading the claims, so that forged text is never interpreted."""
+    try:
+        if not isinstance(text, str):
+            raise ValueError
+        body, seal = text.rsplit(".", 1)
+        claims = json.loads(bytes.fromhex(body)) if key.check(purpose, body, seal) else None
+    except ValueError:
+        claims = None
+    if not isinstance(claims, dict) or set(claims) != names:
+        raise SbaError(f"{label}_not_authentic")
+    return claims
+
+
+def _check_time(claims: dict[str, Any], now: float, longest_s: float, label: str) -> None:
+    """Refuse claims from the future, expired ones, and ones that last too long."""
+    issued, expires = claims["issued_at"], claims["expires_at"]
+    if not is_number(issued) or not is_number(expires) or now < issued:
+        raise SbaError(f"{label}_time_not_valid")
+    if now >= expires:
+        raise SbaError(f"{label}_expired")
+    if expires - issued > longest_s:
+        raise SbaError(f"{label}_lasts_too_long")
+
+
+def sign_assertion(
+    key: Key,
+    consumer: NfIdentity,
+    audience: Collection[str],
+    *,
+    lifetime_s: float = 5.0,
+    clock: Callable[[], float] = time.time,
+) -> str:
+    """Return a client credentials assertion: the consumer's own proof through a proxy.
+
+    ``audience`` lists the NF types that may accept it.
+    """
+    if isinstance(audience, str):
+        raise ValueError("audience must be a collection of NF types")
+    now = clock()
+    return _seal(key, _ASSERTION, {
+        "subject": consumer.instance_id,
+        "audience": sorted(audience),
+        "issued_at": now,
+        "expires_at": now + lifetime_s,
+    })
+
+
+class CallerCheck:
+    """Find out who is really asking, also when a proxy (SCP) forwards the request.
+
+    A proxy proves only its own identity. The consumer behind it must add its own
+    signed assertion; 3GPP leaves that to the operator, and this model always needs it.
+    ``certificates`` stands for the certificates that a real assertion carries.
+    """
+
+    def __init__(
+        self,
+        own_type: str,
+        *,
+        proxies: Collection[str] = (),
+        certificates: Mapping[str, tuple[NfIdentity, Key]] | None = None,
+        longest_assertion_s: float = 10.0,
+    ) -> None:
+        self._own_type = own_type
+        self._proxies = frozenset(proxies)
+        self._certificates = dict(certificates or {})
+        self._longest_s = longest_assertion_s
+
+    def consumer(self, caller: NfIdentity, assertion: str | None, now: float) -> NfIdentity:
+        """Return the consumer behind a request, or refuse."""
+        if caller.instance_id not in self._proxies:
+            if assertion is not None:
+                raise SbaError("proxy_not_trusted")
+            return caller
+        if assertion is None:
+            raise SbaError("assertion_missing")
+        for identity, key in self._certificates.values():
+            try:
+                claims = _open(key, _ASSERTION, assertion, _ASSERTION_CLAIMS, "assertion")
+            except SbaError:
+                continue
+            # The key belongs to one certificate, and that certificate to one function
+            if claims["subject"] != identity.instance_id:
+                raise SbaError("assertion_for_another_function")
+            _check_time(claims, now, self._longest_s, "assertion")
+            audience = claims["audience"]
+            if not isinstance(audience, list) or self._own_type not in audience:
+                raise SbaError("assertion_for_another_audience")
+            return identity
+        raise SbaError("assertion_not_authentic")
+
+
+# TODO: N16 - Replace the lab NRF, producer, and SEPP with adapters for real ones (Q1, Q13).
+class LabNrf:
+    """The NRF as authorization server and enforcement point (TS 33.501 clause 13.4.1).
+
+    The operator supplies the profiles. A function only states that it is available, so
+    a compromised one cannot give itself more slices or services.
+
+    An isolated function gets no token, finds nobody, and is found by nobody. It cannot
+    register again under the same identity until an operator releases it. Tokens that it
+    already holds cannot be revoked; they end by themselves, so keep ``token_lifetime_s``
+    short. Subscribers hear of the isolation at once.
+    """
+
+    def __init__(
+        self,
+        identity: NfIdentity,
+        key: Key,
+        audit: AuditLog,
+        profiles: Collection[NfProfile],
+        *,
+        callers: CallerCheck | None = None,
+        token_lifetime_s: float = 120.0,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        if not is_number(token_lifetime_s) or token_lifetime_s <= 0:
+            raise ValueError("token_lifetime_s must be positive")
+        self._profiles = {item.identity.instance_id: item for item in profiles}
+        if len(self._profiles) != len(profiles):
+            raise ValueError("each function needs its own instance id")
+        if any(item.identity.plmn != identity.plmn for item in profiles):
+            raise ValueError("an NRF holds only the functions of its own network")
+        self.identity = identity
+        self._key, self._audit = key, audit
+        self._callers = callers or CallerCheck("NRF")
+        self._lifetime_s = token_lifetime_s
+        self._clock = _Clock(clock)
+        self._available: set[str] = set()
+        self._isolated: set[str] = set()
+        self._partners: dict[str, LabNrf] = {}
+        self._subscribers: list[Callable[[str, bool], None]] = []
+        self._lock = threading.RLock()
+
+    def subscribe(self, listener: Callable[[str, bool], None]) -> None:
+        """Tell a listener about each isolation (True), and each release or arrival (False)."""
+        with self._lock:
+            self._subscribers.append(listener)
+            current = sorted(self._isolated)
+        for name in current:
+            listener(name, True)
+
+    def connect(self, partner: LabNrf) -> None:
+        """Allow token requests to a roaming partner's NRF. It stands for N32."""
+        self._partners[partner.identity.plmn] = partner
+
+    def register(self, caller: NfIdentity) -> None:
+        """Mark a function as available. Its rights come from the operator's profile."""
+        with self._lock:
+            with self._recorded("nf_register", caller.instance_id, "NRF"):
+                self._known(caller)
+            new = caller.instance_id not in self._available
+            self._available.add(caller.instance_id)
+        if new:
+            self._notify(caller.instance_id, False)
+
+    def discover(
+        self, caller: NfIdentity, nf_type: str, service: str, s_nssai: str,
+        *, assertion: str | None = None,
+    ) -> tuple[str, ...]:
+        """Return the producers that this consumer may use in one slice."""
+        with self._lock, self._recorded("nf_discover", caller.instance_id, nf_type):
+            consumer = self._consumer(caller, assertion)
+            self._check_slice(consumer, s_nssai)
+            return self._producers(consumer.identity, nf_type, service, s_nssai)
+
+    def request_token(
+        self, caller: NfIdentity, nf_type: str, service: str, s_nssai: str,
+        *, assertion: str | None = None, plmn: str | None = None,
+    ) -> str:
+        """Return a token for one consumer, service, slice, and short time.
+
+        With ``plmn``, the home network's NRF decides after this one has checked the
+        consumer.
+        """
+        with self._lock, self._recorded("token_request", caller.instance_id, nf_type):
+            consumer = self._consumer(caller, assertion)
+            self._check_slice(consumer, s_nssai)
+            if plmn is None or plmn == self.identity.plmn:
+                return self._issue(consumer.identity, nf_type, service, s_nssai)
+            partner = self._partners.get(plmn)
+            if partner is None:
+                raise SbaError("no_roaming_partner")
+        # Outside the lock: two networks may ask each other at the same time
+        return partner.request_token_for_partner(
+            self.identity.plmn, consumer.identity, nf_type, service, s_nssai
+        )
+
+    def request_token_for_partner(
+        self, serving_plmn: str, consumer: NfIdentity, nf_type: str, service: str,
+        s_nssai: str,
+    ) -> str:
+        """Return a token for a partner's function. ``serving_plmn`` is proved by N32."""
+        with self._lock, self._recorded("token_request", consumer.instance_id, nf_type):
+            if serving_plmn == self.identity.plmn or consumer.plmn != serving_plmn:
+                raise SbaError("network_does_not_match")
+            return self._issue(consumer, nf_type, service, s_nssai)
+
+    def isolate(self, instance_id: str, *, keep_last: bool = True) -> bool:
+        """Cut a function off. Return False if it is the last one of its type.
+
+        ``keep_last`` protects the core from an automatic decision that would end a
+        whole service. The caller records why.
+        """
+        with self._lock:
+            profile = self._profiles.get(instance_id)
+            if profile is None:
+                raise ValueError("unknown network function")
+            # A function that is not available leaves no gap when it is isolated
+            if keep_last and instance_id in self._available and not any(
+                self._profiles[name].identity.nf_type == profile.identity.nf_type
+                for name in self._available - {instance_id}
+            ):
+                return False
+            self._isolated.add(instance_id)
+            self._available.discard(instance_id)
+        self._notify(instance_id, True)
+        return True
+
+    def release(self, instance_id: str) -> None:
+        """End an isolation. The function must register again before anyone finds it."""
+        with self._lock:
+            self._isolated.discard(instance_id)
+        self._notify(instance_id, False)
+
+    def segments(self) -> frozenset[tuple[str, str]]:
+        """Return each pair (consumer, producer) that may communicate directly now.
+
+        A network policy or an eBPF filter on the hosts can allow these pairs and drop
+        the rest. Both layers then follow the same profiles.
+        """
+        with self._lock:
+            active = [self._profiles[name] for name in self._available]
+        return frozenset(
+            (consumer.identity.instance_id, producer.identity.instance_id)
+            for consumer in active
+            for producer in active
+            if consumer is not producer
+            and not consumer.slices.isdisjoint(producer.slices)
+            and any(producer.offers(name, consumer.identity) for name in producer.services)
+        )
+
+    def _notify(self, instance_id: str, isolated: bool) -> None:
+        """Tell every listener, also when one of them fails, then report the failure."""
+        with self._lock:
+            listeners = list(self._subscribers)
+        failure: OSError | None = None
+        for listener in listeners:
+            try:
+                listener(instance_id, isolated)
+            except OSError as error:
+                failure = failure or error
+        if failure:
+            raise failure
+
+    def _known(self, caller: NfIdentity) -> NfProfile:
+        """Return the operator's profile if the certificate matches it."""
+        profile = self._profiles.get(caller.instance_id)
+        if profile is None or profile.identity != caller:
+            raise SbaError("function_not_enrolled")
+        if caller.instance_id in self._isolated:
+            raise SbaError("function_isolated")
+        return profile
+
+    def _consumer(self, caller: NfIdentity, assertion: str | None) -> NfProfile:
+        """Return the profile of the consumer. A proxy must be enrolled too."""
+        self._known(caller)
+        consumer = self._known(self._callers.consumer(caller, assertion, self._clock.now()))
+        if consumer.identity.instance_id not in self._available:
+            raise SbaError("function_not_registered")
+        return consumer
+
+    def _check_slice(self, consumer: NfProfile, s_nssai: str) -> None:
+        """Refuse a slice that the consumer does not serve itself."""
+        if s_nssai not in consumer.slices:
+            raise SbaError("slice_not_allowed")
+
+    def _producers(
+        self, consumer: NfIdentity, nf_type: str, service: str, s_nssai: str
+    ) -> tuple[str, ...]:
+        """Return the available producers that may serve this consumer."""
+        found = tuple(sorted(
+            name for name in self._available
+            if (profile := self._profiles[name]).identity.nf_type == nf_type
+            and s_nssai in profile.slices
+            and profile.offers(service, consumer)
+        ))
+        if not found:
+            # One answer for "none exists" and "not allowed", so that asking reveals nothing
+            raise SbaError("no_authorized_producer")
+        return found
+
+    def _issue(self, consumer: NfIdentity, nf_type: str, service: str, s_nssai: str) -> str:
+        """Seal a token if at least one producer may serve the consumer."""
+        self._producers(consumer, nf_type, service, s_nssai)
+        now = self._clock.now()
+        return _seal(self._key, _TOKEN, {
+            "issuer": self.identity.instance_id,
+            "subject": consumer.instance_id,
+            "audience": nf_type,
+            "scope": service,
+            "slices": [s_nssai],
+            "issued_at": now,
+            "expires_at": now + self._lifetime_s,
+            "consumer_plmn": consumer.plmn,
+            "producer_plmn": self.identity.plmn,
+        })
+
+    def _recorded(self, event: str, subject: str, target: str) -> _Recorded:
+        """Record the outcome of a block before its result leaves the NRF."""
+        return _Recorded(self._audit, event, subject, target)
+
+
+class LabProducer:
+    """A network function that checks every request itself (TS 33.501 clause 13.4.1.1.2).
+
+    It trusts no request because of where it comes from. It also checks the consumer's
+    type against its own profile, so a wrong decision of the NRF is not enough.
+    """
+
+    def __init__(
+        self,
+        profile: NfProfile,
+        nrf_id: str,
+        nrf_key: Key,
+        audit: AuditLog,
+        *,
+        callers: CallerCheck | None = None,
+        sepps: Collection[str] = (),
+        longest_token_s: float = 300.0,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self.profile = profile
+        self._nrf_id, self._nrf_key, self._audit = nrf_id, nrf_key, audit
+        self._callers = callers or CallerCheck(profile.identity.nf_type)
+        self._sepps = frozenset(sepps)
+        self._longest_s = longest_token_s
+        self._clock = _Clock(clock)
+        self._isolated: frozenset[str] = frozenset()
+        self._lock = threading.Lock()
+
+    def isolation_changed(self, instance_id: str, isolated: bool) -> None:
+        """Refuse an isolated function at once instead of when its token ends."""
+        with self._lock:
+            name = {instance_id}
+            self._isolated = self._isolated | name if isolated else self._isolated - name
+
+    def handle(
+        self, caller: NfIdentity, token: str, service: str, s_nssai: str,
+        *, assertion: str | None = None,
+    ) -> str:
+        """Return the consumer's instance id if the request is allowed, or refuse it."""
+        own = self.profile
+        with _Recorded(self._audit, "service_request", caller.instance_id,
+                       own.identity.instance_id):
+            now = self._clock.now()
+            claims = _open(self._nrf_key, _TOKEN, token, _TOKEN_CLAIMS, "token")
+            if claims["issuer"] != self._nrf_id:
+                raise SbaError("token_from_another_issuer")
+            _check_time(claims, now, self._longest_s, "token")
+            if claims["producer_plmn"] != own.identity.plmn:
+                raise SbaError("token_for_another_network")
+            if claims["audience"] not in (own.identity.nf_type, own.identity.instance_id):
+                raise SbaError("token_for_another_audience")
+            if claims["scope"] != service or service not in own.services:
+                raise SbaError("service_not_allowed")
+            if s_nssai not in claims["slices"] or s_nssai not in own.slices:
+                raise SbaError("slice_not_allowed")
+            subject, plmn = claims["subject"], claims["consumer_plmn"]
+            if caller.instance_id in self._sepps:
+                # An assertion cannot be checked across networks, so the SEPPs vouch
+                if plmn == own.identity.plmn or plmn not in own.roaming_plmns:
+                    raise SbaError("network_not_allowed")
+            else:
+                consumer = self._callers.consumer(caller, assertion, now)
+                if (consumer.instance_id, consumer.plmn) != (subject, plmn):
+                    raise SbaError("token_of_another_function")
+                if not own.offers(service, consumer):
+                    raise SbaError("consumer_type_not_allowed")
+            if not self._isolated.isdisjoint({caller.instance_id, subject}):
+                raise SbaError("function_isolated")
+            return subject
+
+
+class LabSepp:
+    """The receiving edge proxy: it ties a message to the network that sent it.
+
+    ``partners`` lists the networks with an N32 connection. It models the checks of
+    TS 33.501 clauses 5.9.3.2 and 13.4.1.2.2, not N32 itself.
+    """
+
+    def __init__(self, identity: NfIdentity, audit: AuditLog, partners: Collection[str]) -> None:
+        self.identity, self._audit, self._partners = identity, audit, frozenset(partners)
+
+    def forward(
+        self, remote_plmn: str, originating_plmn: str, producer: LabProducer, token: str,
+        service: str, s_nssai: str,
+    ) -> str:
+        """Pass a request to a producer. ``remote_plmn`` is what N32 has proved."""
+        with _Recorded(self._audit, "n32_message", remote_plmn, self.identity.instance_id):
+            if remote_plmn not in self._partners:
+                raise SbaError("no_roaming_partner")
+            if originating_plmn != remote_plmn:
+                raise SbaError("network_does_not_match")
+            # Only compared here; the producer checks the seal before it uses a claim
+            if unverified_claim(token, "consumer_plmn") != remote_plmn:
+                raise SbaError("token_of_another_network")
+        return producer.handle(self.identity, token, service, s_nssai)
+
+
+def unverified_claim(text: str, name: str) -> object:
+    """Return one claim without checking the seal. Use it only to refuse, never to allow."""
+    try:
+        claims = json.loads(bytes.fromhex(text.split(".")[0]))
+    except (AttributeError, ValueError):
+        return None
+    return claims.get(name) if isinstance(claims, dict) else None
+
+
+class _Recorded:
+    """Write one audit record when a block ends. If that fails, the block fails."""
+
+    def __init__(self, audit: AuditLog, event: str, subject: str, target: str) -> None:
+        self._audit = audit
+        self._fields = {"event": event, "subject": subject, "target": target}
+
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(self, _kind: object, error: BaseException | None, _trace: object) -> None:
+        if error is None or isinstance(error, SbaError):
+            self._audit.append(
+                **self._fields,
+                outcome="deny" if error else "allow",
+                reason=str(error) if error else "policy_allow",
+                policy_version=POLICY_VERSION,
+            )
+
+
+class NfAction(str, Enum):
+    """What the Hub concludes from a report about a network function."""
+
+    KEEP = "keep"
+    REVIEW = "review"
+    ISOLATE = "isolate"
+
+
+class Enforcer(Protocol):
+    """Where a decision takes effect. ``LabNrf`` is one."""
+
+    def isolate(self, instance_id: str, *, keep_last: bool = True) -> bool: ...
+
+    def release(self, instance_id: str) -> None: ...
+
+
+@dataclass(frozen=True)
+class NfTrustPolicy:
+    """Lab defaults, not agreed values: an operator has to choose its own.
+
+    Without ``automatic_types`` the Hub never isolates anything by itself. For those
+    types it does so after ``reports_needed`` bad reports in a row.
+    """
+
+    isolate_below_trust: float = 0.72
+    review_below_trust: float = 0.90
+    maximum_risk: float = 0.30
+    reports_needed: int = 2
+    automatic_types: frozenset[str] = frozenset()
+
+    def __post_init__(self) -> None:
+        limits = (self.isolate_below_trust, self.review_below_trust, self.maximum_risk)
+        if not all(is_number(value) and 0 <= value <= 1 for value in limits):
+            raise ValueError("trust and risk limits must be between 0 and 1")
+        if self.isolate_below_trust > self.review_below_trust:
+            raise ValueError("the limit for isolation must not be above the one for review")
+        if type(self.reports_needed) is not int or self.reports_needed < 1:
+            raise ValueError("reports_needed must be at least 1")
+        if not isinstance(self.automatic_types, (set, frozenset)):
+            raise ValueError("automatic_types must be a set of NF types")
+
+
+class NfTrustController:
+    """The Hub as decision point for network functions (TR 33.794 clause 8.2).
+
+    It stays outside the signaling path: when the Hub is silent, the NRF and the
+    producers go on with their own checks. An isolation lasts until an operator ends it.
+    """
+
+    def __init__(
+        self, enforcer: Enforcer, audit: AuditLog, policy: NfTrustPolicy | None = None
+    ) -> None:
+        self._enforcer, self._audit = enforcer, audit
+        self._policy = policy or NfTrustPolicy()
+        self._bad_reports: dict[str, int] = {}
+        self._lock = threading.Lock()
+
+    def report(self, nf: NfIdentity, trust_score: float, risk_score: float) -> NfAction:
+        """Judge one report of a monitor, and isolate only what the policy allows."""
+        name, policy = nf.instance_id, self._policy
+        with self._lock:
+            if not all(is_number(x) and 0 <= x <= 1 for x in (trust_score, risk_score)):
+                # A broken monitor is a reason to look, not to cut a function off
+                return self._record(name, "monitor", NfAction.REVIEW, "scores_not_valid")
+            if trust_score >= policy.isolate_below_trust:
+                self._bad_reports.pop(name, None)
+                if trust_score < policy.review_below_trust:
+                    return self._record(name, "monitor", NfAction.REVIEW, "trust_low")
+                if risk_score > policy.maximum_risk:
+                    return self._record(name, "monitor", NfAction.REVIEW, "risk_high")
+                return self._record(name, "monitor", NfAction.KEEP, "policy_allow")
+            self._bad_reports[name] = self._bad_reports.get(name, 0) + 1
+            if nf.nf_type not in policy.automatic_types:
+                reason = "operator_must_decide"
+            elif self._bad_reports[name] < policy.reports_needed:
+                reason = "waiting_for_confirmation"
+            elif not self._enforcer.isolate(name):
+                reason = "last_function_of_its_type"
+            else:
+                return self._record(name, "monitor", NfAction.ISOLATE, "trust_lost")
+            return self._record(name, "monitor", NfAction.REVIEW, reason)
+
+    def isolate(self, instance_id: str, operator: str) -> None:
+        """Isolate on an operator's word, even the last function of its type."""
+        require_name(operator, "operator")
+        with self._lock:
+            # Withdraw first, record second: a failing log must not keep access open
+            self._enforcer.isolate(instance_id, keep_last=False)
+            self._record(instance_id, operator, NfAction.ISOLATE, "operator_decision")
+
+    def release(self, instance_id: str, operator: str) -> None:
+        """End an isolation. Only an operator can."""
+        require_name(operator, "operator")
+        with self._lock:
+            self._record(instance_id, operator, NfAction.KEEP, "operator_release")
+            self._bad_reports.pop(instance_id, None)
+            self._enforcer.release(instance_id)
+
+    def _record(self, name: str, source: str, action: NfAction, reason: str) -> NfAction:
+        """Write the decision, and return it."""
+        self._audit.append(
+            event="nf_trust", subject=source, target=name, outcome=action.value,
+            reason=reason, policy_version=POLICY_VERSION,
+        )
+        return action

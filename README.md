@@ -195,6 +195,7 @@ python -m unittest discover -s tests
 | --- | --- |
 | See a device leave quarantine and its agents reach the PS domain | `python examples/run_hub_demo.py` |
 | See which ground and satellite handovers are accepted | `python examples/run_ntn_demo.py` |
+| See how network functions check each other, and how one is isolated | `python examples/run_zero_trust_sba_demo.py` |
 | Train a telemetry baseline | `security-hub-train-baseline examples/normal_telemetry.jsonl baseline-model.json` |
 | Score new telemetry with it | `security-hub-score-telemetry baseline-model.json examples/mixed_telemetry.jsonl` |
 | Run the bit-flip simulation | `security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing` |
@@ -332,6 +333,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 | [Security algorithms](docs/design/security-algorithms.md) | Algorithms that protect on-device AI agents with a 5G SA core, and new methods being tested |
 | [TN-NTN security](docs/design/ntn-security.md) | Checks for handovers between ground and satellite networks, simulation results, and open-source verification tasks |
 | [Defense in depth](docs/design/defense-in-depth.md) | Controls of each layer, what holds when one fails, devices with and without AI agents, and network changes during a clearance |
+| [Zero trust for the service-based architecture](docs/design/zero-trust-sba.md) | Trust between network functions: tokens, proxies, roaming, micro-segmentation, and isolating a compromised function |
 | [Hub outage and overload](docs/design/hub-outage-security.md) | Threats while the Hub is down, how fast access ends, how fast it returns, and tests under high load |
 | [Agentic AI identity framework](docs/design/agentic-ai-identity-framework.md) | Design and implementation guide for agent identity and access management |
 | [AI infusion in the 6G Core](docs/design/6g-core-ai-infusion.md) | Detailed, diagrammed design based on the supplied 6G Core AI Infusion presentation |
@@ -361,7 +363,9 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   └── dependabot.yml                                          # Weekly dependency updates
 ├── bpf/
 │   ├── ps_domain_filter.bpf.c                                  # eBPF socket filter for on-device agents
-│   └── test_filter.py                                          # Tests the filter in a Linux kernel (root)
+│   ├── sba_segments.bpf.c                                      # XDP filter between network functions
+│   ├── test_filter.py                                          # Tests the filter in a Linux kernel (root)
+│   └── test_segments.py                                        # Tests the XDP filter in a Linux kernel (root)
 ├── deploy/
 │   ├── Dockerfile                                              # Container image for the command-line tools
 │   └── install.sh                                              # Verifies, installs, and smoke-tests the package
@@ -376,7 +380,8 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── ntn-security.md                                     # Ground and satellite handovers (TN-NTN)
 │   │   ├── ota-bit-flip-simulation-design.md                   # Simulation contracts and examples
 │   │   ├── security-algorithms.md                              # Security algorithms for on-device agents and 5G SA
-│   │   └── security-hub-design.md                              # Main design document and diagrams
+│   │   ├── security-hub-design.md                              # Main design document and diagrams
+│   │   └── zero-trust-sba.md                                   # Zero trust between network functions
 │   ├── guides/
 │   │   ├── ai-agents.md                                        # AI agent and ML implementation guide
 │   │   └── deployment.md                                       # Deployment guide
@@ -398,7 +403,8 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── run_clearance_demo.py                                   # Device clearance demo (clearance extra)
 │   ├── run_hub_demo.py                                         # Quarantine and on-device agent demo
 │   ├── run_hub_service_demo.py                                 # Hub service over mutual TLS (clearance extra)
-│   └── run_ntn_demo.py                                         # Ground and satellite handover demo
+│   ├── run_ntn_demo.py                                         # Ground and satellite handover demo
+│   └── run_zero_trust_sba_demo.py                              # Zero trust between network functions demo
 ├── references/
 │   ├── industry/                                               # Vendor and industry publications (PDF)
 │   ├── research/                                               # Academic papers and surveys (PDF)
@@ -413,6 +419,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── measure_hub.py                                          # Load, overload, cut-off time, and takeover of the lab Hub
 │   ├── measure_ntn.py                                          # Attacks the satellite position check
 │   ├── measure_outage.py                                       # What ends, and when, while the Hub is down
+│   ├── measure_sba.py                                          # Latency, attacks, and detection between network functions
 │   ├── release_notes.py                                        # Checks a version tag and prints its notes
 │   └── run_evidence.py                                         # Recreates docs/results.md
 ├── simulations/
@@ -451,6 +458,9 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   ├── orbit.py                                        # Satellite orbits and position checks
 │       │   ├── policy.py                                       # Access policy
 │       │   ├── quarantine.py                                   # Quarantine flow
+│       │   ├── sba.py                                          # Tokens, proxies, and isolation of network functions
+│       │   ├── sba_proxy.py                                    # Proxy that watches signaling between functions
+│       │   ├── segment_filter.py                               # Controls the XDP filter between functions
 │       │   ├── service.py                                      # Hub service and client over mutual TLS
 │       │   ├── slices.py                                       # Allowed slices, the slice watchdog, and a lab core
 │       │   ├── socket_filter.py                                # Controls the eBPF filter
@@ -504,6 +514,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── test_ota_simulation.py                                  # OTA runner and reports
 │   ├── test_readme.py                                          # README contents and structure
 │   ├── test_repository.py                                      # Repository verification agents
+│   ├── test_sba.py                                             # Zero trust between network functions
 │   └── test_service.py                                         # Hub service (clearance extra)
 ├── .gitignore
 ├── CHANGELOG.md                                                # Changes and moved files

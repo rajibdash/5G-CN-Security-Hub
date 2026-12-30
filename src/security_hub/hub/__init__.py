@@ -19,6 +19,18 @@ from .ntn import AccessPath, AccessPathMonitor, NtnPolicy, PathDecision
 from .on_device import BootstrapAgent, PsDomainGateway, agent_subject
 from .policy import AccessContext, AccessDecision, AccessOutcome, AccessPolicy
 from .quarantine import DeviceState, QuarantineController
+from .sba import (
+    CallerCheck,
+    LabNrf,
+    LabProducer,
+    LabSepp,
+    NfIdentity,
+    NfProfile,
+    NfTrustController,
+    NfTrustPolicy,
+    SbaError,
+)
+from .sba_proxy import LabScp, SignalingBaseline, SignalingWatch
 from .slices import LabCore, RemoteSlices, SeveralWatchdogs, SliceControl, SliceWatchdog
 from .witness import AuditWitness, RemoteWitness
 
@@ -35,8 +47,17 @@ __all__ = [
     "AuditLog",
     "AuditWitness",
     "BootstrapAgent",
+    "CallerCheck",
     "DeviceState",
     "LabCore",
+    "LabNrf",
+    "LabProducer",
+    "LabScp",
+    "LabSepp",
+    "NfIdentity",
+    "NfProfile",
+    "NfTrustController",
+    "NfTrustPolicy",
     "NtnPolicy",
     "PathDecision",
     "PsDomainGateway",
@@ -44,6 +65,9 @@ __all__ = [
     "RemoteSlices",
     "SeveralWatchdogs",
     "RemoteWitness",
+    "SbaError",
+    "SignalingBaseline",
+    "SignalingWatch",
     "SliceControl",
     "SliceWatchdog",
     "agent_subject",
