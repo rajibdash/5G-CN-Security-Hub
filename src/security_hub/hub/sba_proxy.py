@@ -2,15 +2,16 @@
 
 """
 Author: Rajib Dash
-Description: Lab model of a proxy (SCP) that watches how network functions behave.
+Description: The checks of a proxy (SCP) that watches how network functions behave.
 """
 
 from __future__ import annotations
 
 import math
 import threading
+import time
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from statistics import median
 
 from security_hub.checks import is_number
@@ -74,7 +75,7 @@ class _Window:
     nf: NfIdentity
     requests: int = 0
     refusals: int = 0
-    unknown: set[Operation] = field(default_factory=set)
+    unknown: bool = False  # The names come from the caller, so they are not kept
 
 
 class SignalingWatch:
@@ -99,7 +100,7 @@ class SignalingWatch:
             window.requests += 1
             window.refusals += refused
             if baseline is None or operation not in baseline.operations:
-                window.unknown.add(operation)
+                window.unknown = True
 
     def finish_window(self) -> tuple[SignalingReport, ...]:
         """Judge every function that was active, and start a new window."""
@@ -125,13 +126,36 @@ class SignalingWatch:
         return SignalingReport(window.nf, trust, tuple(reasons))
 
 
+class RateLimit:
+    """Allow a steady rate and a short burst for each function (token bucket)."""
+
+    def __init__(
+        self, rate_per_s: float, burst: int, clock: Callable[[], float] = time.monotonic
+    ) -> None:
+        if not is_number(rate_per_s) or rate_per_s <= 0 or type(burst) is not int or burst < 1:
+            raise ValueError("the rate and the burst must be positive")
+        self._rate, self._burst, self._clock = rate_per_s, burst, clock
+        self._left: dict[str, tuple[float, float]] = {}
+        self._lock = threading.Lock()
+
+    def allow(self, name: str) -> bool:
+        """Use up one request of this function, if it has one left."""
+        with self._lock:
+            now = self._clock()
+            left, last = self._left.get(name, (float(self._burst), now))
+            left = min(self._burst, left + max(0.0, now - last) * self._rate)
+            allowed = left >= 1
+            self._left[name] = (left - allowed, now)
+            return allowed
+
+
 class LabScp:
-    """Forward requests, refuse isolated functions, and report behavior to the Hub.
+    """Refuse isolated functions, limit rates, and report behavior to the Hub.
 
     The proxy decides nothing about trust itself. It cannot answer for the consumer
-    either: the producer still asks for the consumer's own assertion. The proxy passes
-    on only an assertion of the function that sent the request. Otherwise a stolen token
-    and assertion would work for another function, which the producer cannot see.
+    either: the producer still asks for the consumer's own proof. The proxy passes on only
+    a proof of the function that sent the request. Otherwise a stolen token and proof
+    would work for another function, which the producer cannot see.
     """
 
     def __init__(
@@ -139,8 +163,10 @@ class LabScp:
         identity: NfIdentity,
         watch: SignalingWatch,
         report: Callable[[NfIdentity, float, float], NfAction],
+        limit: RateLimit | None = None,
     ) -> None:
         self.identity, self._watch, self._report = identity, watch, report
+        self._limit = limit
         self._isolated: frozenset[str] = frozenset()
         self._lock = threading.Lock()
 
@@ -150,35 +176,36 @@ class LabScp:
             name = {instance_id}
             self._isolated = self._isolated | name if isolated else self._isolated - name
 
+    def check(self, caller: NfIdentity, proof: str | None) -> None:
+        """Refuse a request that must not be forwarded.
+
+        ``caller`` is what the TLS connection has proved.
+        """
+        if caller.instance_id in self._isolated:
+            raise SbaError("function_isolated")
+        if self._limit and not self._limit.allow(caller.instance_id):
+            raise SbaError("too_many_requests")
+        # The producer checks the signature, and refuses a request without a proof
+        if proof is not None and unverified_claim(proof, "sub") != caller.instance_id:
+            raise SbaError("proof_of_another_function")
+
+    def observe(self, caller: NfIdentity, operation: Operation, refused: bool) -> None:
+        """Count one request and whether it was refused."""
+        self._watch.observe(caller, operation, refused)
+
     def forward(
         self, caller: NfIdentity, producer: LabProducer, token: str, service: str,
-        s_nssai: str, assertion: str | None,
+        s_nssai: str, proof: str | None,
     ) -> str:
-        """Pass one request on. ``caller`` is what the TLS connection has proved."""
-        operation = producer.profile.identity.nf_type, service
-        return self.watch_request(caller, operation, assertion, lambda: producer.handle(
-            self.identity, token, service, s_nssai, assertion=assertion
-        ))
-
-    def watch_request(
-        self, caller: NfIdentity, operation: Operation, assertion: str | None,
-        send: Callable[[], str],
-    ) -> str:
-        """Send a request, however it travels, and count how it ends."""
+        """Pass one request to a producer in the same process."""
         refused = True
         try:
-            if caller.instance_id in self._isolated:
-                raise SbaError("function_isolated")
-            # The producer checks the seal, and refuses a request without an assertion
-            if assertion is not None and (
-                unverified_claim(assertion, "subject") != caller.instance_id
-            ):
-                raise SbaError("assertion_of_another_function")
-            answer = send()
+            self.check(caller, proof)
+            answer = producer.handle(self.identity, token, service, s_nssai, proof=proof)
             refused = False
             return answer
         finally:
-            self._watch.observe(caller, operation, refused)
+            self.observe(caller, (producer.profile.identity.nf_type, service), refused)
 
     def finish_window(self) -> dict[str, tuple[NfAction, tuple[str, ...]]]:
         """Report every active function to the Hub, and return what it concluded.

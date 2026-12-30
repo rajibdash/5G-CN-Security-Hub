@@ -7,6 +7,7 @@ Description: Zero trust between network functions: tokens, a proxy, and an isola
 
 import secrets
 import tempfile
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 
@@ -22,13 +23,14 @@ from security_hub.hub import (
     SbaError,
     verify_audit_log,
 )
-from security_hub.hub.sba import sign_assertion
-from security_hub.keys import SharedKey
+from security_hub.hub.jws import HmacKey
+from security_hub.hub.sba import known_keys, sign_proof
 
-HOME, SERVICE, SLICE = "001-01", "nudm-sdm", "ps"
-AMF_1, AMF_2 = (NfIdentity(f"amf-{n}", "AMF", HOME) for n in (1, 2))
-UDM = NfIdentity("udm-1", "UDM", HOME)
-SCP = NfIdentity("scp-1", "SCP", HOME)
+HOME, SERVICE, SLICE = "001-01", "nudm-sdm", "1"
+NRF, AMF_1, AMF_2, UDM, SCP = (
+    NfIdentity(str(uuid.uuid4()), kind, HOME) for kind in ("NRF", "AMF", "AMF", "UDM", "SCP")
+)
+NAMES = {AMF_1.instance_id: "AMF 1", AMF_2.instance_id: "AMF 2", UDM.instance_id: "UDM"}
 
 
 def show(label: str, request: Callable[[], object]) -> None:
@@ -40,27 +42,32 @@ def show(label: str, request: Callable[[], object]) -> None:
         print(f"{label}: refused ({error})")
 
 
+def pairs(nrf: LabNrf) -> str:
+    """Return which function may connect to which."""
+    return ", ".join(sorted(f"{NAMES[a]} to {NAMES[b]}" for a, b in nrf.segments())) or "none"
+
+
 def main() -> None:
     """Send good and bad requests between lab functions and print each decision."""
     # Shared keys keep the demo free of other packages. A real NRF signs with a private
     # key, so that a producer can check tokens but not create them.
-    nrf_key, amf_key = (SharedKey(secrets.token_bytes(32)) for _ in range(2))
+    nrf_key, amf_key = (HmacKey(secrets.token_bytes(32), kid) for kid in ("nrf", "amf-1"))
     audit_key = secrets.token_bytes(32)
-    certificates = {AMF_1.instance_id: (AMF_1, amf_key)}
+    proofs = known_keys({"amf-1": (AMF_1, amf_key)})
     slices = frozenset({SLICE})
     udm_profile = NfProfile(UDM, slices, {SERVICE: frozenset({"AMF"})})
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "audit.jsonl"
         audit = AuditLog(path, audit_key)
         nrf = LabNrf(
-            NfIdentity("nrf-1", "NRF", HOME), nrf_key, audit,
+            NRF, nrf_key, audit,
             [NfProfile(AMF_1, slices), NfProfile(AMF_2, slices), NfProfile(SCP, slices),
              udm_profile],
-            callers=CallerCheck("NRF", proxies={"scp-1"}, certificates=certificates),
+            callers=CallerCheck("NRF", proxies={SCP.instance_id}, verify_proof=proofs),
         )
         udm = LabProducer(
-            udm_profile, "nrf-1", nrf_key, audit,
-            callers=CallerCheck("UDM", proxies={"scp-1"}, certificates=certificates),
+            udm_profile, NRF.instance_id, {nrf_key.kid: nrf_key}, audit,
+            callers=CallerCheck("UDM", proxies={SCP.instance_id}, verify_proof=proofs),
         )
         nrf.subscribe(udm.isolation_changed)
         for item in (AMF_1, AMF_2, SCP, UDM):
@@ -77,13 +84,13 @@ def main() -> None:
             "The proxy without proof from AMF 1",
             lambda: udm.handle(SCP, token, SERVICE, SLICE),
         )
-        proof = sign_assertion(amf_key, AMF_1, {"UDM"})
+        proof = sign_proof(amf_key, AMF_1, {"UDM"})
         show(
             "The proxy with proof from AMF 1",
-            lambda: udm.handle(SCP, token, SERVICE, SLICE, assertion=proof),
+            lambda: udm.handle(SCP, token, SERVICE, SLICE, proof=proof),
         )
 
-        print(f"Allowed pairs: {sorted(nrf.segments())}")
+        print(f"Allowed pairs: {pairs(nrf)}")
         hub = NfTrustController(
             nrf, audit, NfTrustPolicy(automatic_types=frozenset({"AMF"}))
         )
@@ -97,7 +104,7 @@ def main() -> None:
              lambda: nrf.request_token(AMF_1, "UDM", SERVICE, SLICE))
         for number in (1, 2):
             print(f"Bad report {number} about AMF 2: {hub.report(AMF_2, 0.4, 0.8).value}")
-        print(f"Allowed pairs: {sorted(nrf.segments())}")
+        print(f"Allowed pairs: {pairs(nrf)}")
         print(f"Audit records verified: {verify_audit_log(path, audit_key)[0]}")
 
 

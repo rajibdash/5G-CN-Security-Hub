@@ -2,15 +2,16 @@
 
 """
 Author: Rajib Dash
-Description: Measure what checks between network functions cost and stop (clearance extra and h2).
+Description: Measure what checks between network functions cost and stop (sba extra).
 
 Requests travel over real HTTP/2 connections with TLS 1.3 on this computer. The network
-functions, the traffic, and the attacks are synthetic. ``pip install h2`` is needed.
+functions, the traffic, and the attacks are synthetic.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import platform
 import random
 import socket
@@ -20,14 +21,9 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-
-import h2.config
-import h2.connection
-import h2.events
-import h2.exceptions
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -43,144 +39,139 @@ from security_hub.hub import (  # noqa: E402
     NfProfile,
     NfTrustController,
     NfTrustPolicy,
-    SbaError,
     SignalingBaseline,
     SignalingWatch,
+    jws,
 )
-from security_hub.hub.sba import sign_assertion  # noqa: E402
-from security_hub.hub.service import _identity  # noqa: E402
-from security_hub.keys import PrivateKey  # noqa: E402
+from security_hub.hub.http2 import (  # noqa: E402
+    Handler,
+    Http2Client,
+    Http2Server,
+    Request,
+    Response,
+    _Link,
+    function_context,
+)
+from security_hub.hub.nf_certificates import (  # noqa: E402
+    ProofVerifier,
+    issue_nf_certificate,
+    sign_with_certificate,
+)
+from security_hub.hub.sba_service import (  # noqa: E402
+    PROOF,
+    TARGET,
+    NrfService,
+    ProducerService,
+    ScpService,
+    token_request,
+)
 
-HOME, SDM, UECM, SLICE = "001-01", "nudm-sdm", "nudm-uecm", "ps"
-AMF, SMF, UDM, SCP, NRF = (
-    NfIdentity(f"{kind.lower()}-1", kind, HOME) for kind in ("AMF", "SMF", "UDM", "SCP", "NRF")
+HOME, SDM, UECM, SLICE = "001-01", "nudm-sdm", "nudm-uecm", "1"
+NRF, AMF, SMF, UDM, SCP, SPARE = (
+    NfIdentity(f"{number:08x}-0000-4000-8000-000000000000", kind, HOME)
+    for number, kind in enumerate(("NRF", "AMF", "SMF", "UDM", "SCP", "AMF"), 1)
 )
-ANSWER = b'{"subscribedUeAmbr":{"uplink":"1 Gbps","downlink":"2 Gbps"}}'
+DATA = {"singleNssai": {"sst": 1}, "dnnConfigurations": {"internet": {}}}
+QUERY = "?single-nssai=%7B%22sst%22%3A1%7D"
+ADDRESS = "https://udm.example"
 ROUNDS, REQUESTS = 10, 200
 Headers = dict[str, str]
 
 
 class NoAudit(AuditLog):
-    """Keeps nothing, to show the cost of the checks without the log."""
+    """Keeps only the last reason, to show the cost of the checks without the log."""
 
     def __init__(self) -> None:
         """Open no file."""
+        self.last = ""
 
     def append(self, **fields: str) -> dict[str, object]:
-        """Drop the record."""
+        """Remember why, and drop the record."""
+        self.last = fields["reason"]
         return dict(fields)
 
 
-# --- HTTP/2, one request at a time per connection ------------------------------------
+class WatchedAudit(AuditLog):
+    """The real log. It also remembers the last reason."""
+
+    last = ""
+
+    def append(self, **fields: str) -> dict[str, object]:
+        """Write the record."""
+        self.last = fields["reason"]
+        return super().append(**fields)
 
 
-class Client:
-    """One HTTP/2 connection. It sends a request and waits for the answer."""
-
-    def __init__(self, port: int, tls: ssl.SSLContext | None) -> None:
-        link = socket.create_connection(("127.0.0.1", port), timeout=5)
-        link.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        self._link = tls.wrap_socket(link, server_hostname="localhost") if tls else link
-        self._state = h2.connection.H2Connection(h2.config.H2Configuration(header_encoding="utf-8"))
-        self._state.initiate_connection()
-        self._link.sendall(self._state.data_to_send())
-
-    def get(self, service: str, headers: Mapping[str, str]) -> tuple[int, str]:
-        """Send a GET request and return the status and the body."""
-        stream = self._state.get_next_available_stream_id()
-        self._state.send_headers(stream, [
-            (":method", "GET"), (":scheme", "https"), (":authority", "localhost"),
-            (":path", f"/{service}/v2/imsi-001010000000001/am-data"), *headers.items(),
-        ], end_stream=True)
-        self._link.sendall(self._state.data_to_send())
-        status, body = 0, b""
-        while data := self._link.recv(65_536):
-            for event in self._state.receive_data(data):
-                if isinstance(event, h2.events.ResponseReceived):
-                    status = next(int(value) for name, value in event.headers or [] if name == ":status")
-                elif isinstance(event, h2.events.DataReceived):
-                    body += event.data or b""
-                    self._state.acknowledge_received_data(
-                        event.flow_controlled_length or 0, event.stream_id or stream
-                    )
-                elif isinstance(event, h2.events.StreamEnded):
-                    return status, body.decode()
-            self._link.sendall(self._state.data_to_send())
-        raise OSError("the server closed the connection")
-
-    def close(self) -> None:
-        """End the connection."""
-        self._link.close()
+# --- HTTP/2 without TLS, only to compare with -----------------------------------------
 
 
-class Server:
-    """Answers HTTP/2 requests. ``decide`` raises SbaError to refuse one."""
+class PlainServer:
+    """Answers everybody. The library has no such server on purpose."""
 
-    def __init__(
-        self, tls: ssl.SSLContext | None, decide: Callable[[NfIdentity | None, str, Headers], None]
-    ) -> None:
-        self._tls, self._decide = tls, decide
-        self._socket = socket.create_server(("127.0.0.1", 0))
-        self.port: int = self._socket.getsockname()[1]
+    def __init__(self, handler: Handler) -> None:
+        self._server = Http2Server.__new__(Http2Server)
+        self._server._handler = handler
+        self._listener = socket.create_server(("127.0.0.1", 0))
+        self.port: int = self._listener.getsockname()[1]
         threading.Thread(target=self._accept, daemon=True).start()
 
     def _accept(self) -> None:
         """Serve each connection in its own thread."""
         while True:
-            link, _ = self._socket.accept()
+            link, _ = self._listener.accept()
             threading.Thread(target=self._serve, args=(link,), daemon=True).start()
 
     def _serve(self, link: socket.socket) -> None:
         """Answer the requests of one connection."""
-        try:
-            link.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            caller = None
-            if self._tls:
-                secure = self._tls.wrap_socket(link, server_side=True)
-                name, kind = _identity(secure.getpeercert())
-                link, caller = secure, NfIdentity(name, kind, HOME)
-            state = h2.connection.H2Connection(
-                h2.config.H2Configuration(client_side=False, header_encoding="utf-8")
-            )
-            state.initiate_connection()
-            link.sendall(state.data_to_send())
-            while data := link.recv(65_536):
-                for event in state.receive_data(data):
-                    if isinstance(event, h2.events.RequestReceived):
-                        self._answer(state, event, caller)
-                link.sendall(state.data_to_send())
-        except (OSError, h2.exceptions.ProtocolError):
-            pass  # The client went away, or TLS refused it
-        finally:
-            link.close()
+        link.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        with link:
+            self._server._answer_all(_Link(link, client=False), AMF)  # type: ignore[arg-type]
 
-    def _answer(
-        self, state: h2.connection.H2Connection, event: h2.events.RequestReceived,
-        caller: NfIdentity | None,
-    ) -> None:
-        """Decide one request."""
-        headers = {str(key): str(value) for key, value in event.headers or []}
-        try:
-            self._decide(caller, headers[":path"].split("/")[1], headers)
-            status, body = "200", ANSWER
-        except SbaError as error:
-            status, body = "403", str(error).encode()
-        assert event.stream_id is not None
-        state.send_headers(event.stream_id, [(":status", status)])
-        state.send_data(event.stream_id, body, end_stream=True)
+
+class PlainClient(Http2Client):
+    """Connects without TLS."""
+
+    def __init__(self, port: int) -> None:
+        super().__init__("127.0.0.1", port, ssl.create_default_context(), "")
+
+    def _usable_link(self) -> _Link:
+        """Open the connection once."""
+        if not self._link:
+            raw = socket.create_connection(self._address, 5)
+            raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            self._link = _Link(raw, client=True)  # type: ignore[arg-type]
+        return self._link
 
 
 # --- The levels that are compared -----------------------------------------------------
 
 
+@dataclass(frozen=True)
+class Level:
+    """One level of protection."""
+
+    port: int
+    server: NfIdentity | None  # None is a server without TLS
+    audit: NoAudit | WatchedAudit | None = None
+
+    @property
+    def proxied(self) -> bool:
+        """Return whether requests go through the proxy."""
+        return self.server is SCP
+
+
 class Lab:
-    """Certificates, tokens, and one server for each level of protection."""
+    """Certificates, an NRF, and one server for each level of protection."""
 
     def __init__(self, folder: Path) -> None:
         self._folder = folder
         self.authority = LabCertificateAuthority()
         (folder / "ca.pem").write_bytes(self.authority.certificate_pem)
-        self.nrf_key, self.amf_key, self.smf_key = (PrivateKey() for _ in range(3))
+        revoked = self.authority.revocation_list()
+        (folder / "revoked.pem").write_bytes(revoked)
+        self.keys: dict[str, tuple[jws.Es256Key, bytes]] = {}
+        self._paths: dict[tuple[str, int], tuple[Path, Path]] = {}
+        self.nrf_key = jws.Es256Key(new_key()[0], "nrf")
         slices = frozenset({SLICE})
         strict = NfProfile(
             UDM, slices, {SDM: frozenset({"AMF", "SMF"}), UECM: frozenset({"AMF"})}
@@ -188,105 +179,118 @@ class Lab:
         # 3GPP does not ask the producer to check the consumer's type again
         loose = NfProfile(UDM, slices, dict.fromkeys((SDM, UECM), frozenset({"AMF", "SMF"})))
         profiles = [NfProfile(who, slices) for who in (AMF, SMF, SCP)]
-        self.audit = AuditLog(folder / "audit.jsonl", b"k" * 32)
+        self.audit = WatchedAudit(folder / "audit.jsonl", b"k" * 32)
         self.nrf = LabNrf(NRF, self.nrf_key, self.audit, [*profiles, strict])
         self.wrong_nrf = LabNrf(NRF, self.nrf_key, self.audit, [*profiles, loose])
-        for nrf in (self.nrf, self.wrong_nrf):
+        self.old_nrf = LabNrf(  # Issues tokens that have already expired
+            NRF, self.nrf_key, NoAudit(), [*profiles, strict], clock=lambda: time.time() - 200
+        )
+        for nrf in (self.nrf, self.wrong_nrf, self.old_nrf):
             for who in (AMF, SMF, UDM, SCP):
                 nrf.register(who)
-        callers = CallerCheck("UDM", proxies={"scp-1"}, certificates={
-            "amf-1": (AMF, self.amf_key.public), "smf-1": (SMF, self.smf_key.public),
-        })
-        token_only = LabProducer(loose, "nrf-1", self.nrf_key.public, NoAudit())
-        full = LabProducer(strict, "nrf-1", self.nrf_key.public, self.audit, callers=callers)
+        self.callers = CallerCheck(
+            "UDM", proxies={SCP.instance_id},
+            verify_proof=ProofVerifier(self.authority.certificate_pem, lambda: revoked),
+        )
+        some = NoAudit()
+        token_only = self.producer(loose, some, None)
+        full = self.producer(strict, self.audit, self.callers)
         self.nrf.subscribe(full.isolation_changed)
-        tls = self.server_context(UDM)
-        self.producer = Server(tls, self._check(full))
-        self.scp = LabScp(
+        proxy = LabScp(
             SCP, SignalingWatch({
                 "AMF": SignalingBaseline.learn([10_000] * 20, [0] * 20, {("UDM", SDM)}),
             }),
             NfTrustController(self.nrf, self.audit, NfTrustPolicy()).report,
         )
-        self._onward = threading.local()
-        self.levels: dict[str, tuple[Server, bool]] = {
-            "HTTP/2 without TLS or checks": (Server(None, lambda *_: None), False),
-            "Mutual TLS only": (Server(tls, lambda *_: None), True),
-            "Mutual TLS and token": (Server(tls, self._check(token_only)), True),
-            "All checks and audit log": (self.producer, True),
-            "All checks, through the watching proxy": (
-                Server(self.server_context(SCP), self._forward), True
+
+        def anyone(_caller: NfIdentity, _request: Request) -> Response:
+            return Response(200, {"content-type": "application/json"}, json.dumps(DATA).encode())
+
+        direct = self.serve(UDM, self.service(full))
+        self.nrf_port = self.serve(NRF, NrfService(self.nrf, "").handle)
+        scp = ScpService(proxy, NRF.instance_id, {
+            ADDRESS: ("UDM", lambda: self.client(SCP, Level(direct, UDM))),
+        })
+        self.levels = {
+            "HTTP/2 without TLS or checks": Level(PlainServer(anyone).port, None),
+            "Mutual TLS only": Level(self.serve(UDM, anyone), UDM),
+            "Mutual TLS and token": Level(self.serve(UDM, self.service(token_only)), UDM, some),
+            "All checks and audit log": Level(direct, UDM, self.audit),
+            "All checks, through the watching proxy": Level(
+                self.serve(SCP, scp.handle), SCP, self.audit
             ),
         }
 
-    def _check(self, producer: LabProducer) -> Callable[[NfIdentity | None, str, Headers], None]:
-        """Return a decision that a producer makes from the headers."""
-        def decide(caller: NfIdentity | None, service: str, headers: Headers) -> None:
-            assert caller is not None
-            producer.handle(
-                caller, headers.get("authorization", "").removeprefix("Bearer "), service, SLICE,
-                assertion=headers.get("3gpp-sbi-client-credentials"),
-            )
-        return decide
-
-    def _forward(self, caller: NfIdentity | None, service: str, headers: Headers) -> None:
-        """Act as the proxy: count the request and send it on over a second connection."""
-        assert caller is not None
-        if not hasattr(self._onward, "client"):
-            self._onward.client = Client(self.producer.port, self.client_context(SCP))
-        kept = {k: v for k, v in headers.items() if not k.startswith(":")}
-
-        def send() -> str:
-            status, body = self._onward.client.get(service, kept)
-            if status != 200:
-                raise SbaError(body)
-            return caller.instance_id
-
-        self.scp.watch_request(
-            caller, ("UDM", service), kept.get("3gpp-sbi-client-credentials"), send
+    def producer(
+        self, profile: NfProfile, audit: AuditLog, callers: CallerCheck | None
+    ) -> LabProducer:
+        """Return a producer that trusts the NRF's public key."""
+        return LabProducer(
+            profile, NRF.instance_id, {"nrf": self.nrf_key.public}, audit, callers=callers
         )
 
-    def _files(
-        self, who: NfIdentity, authority: LabCertificateAuthority, server: bool
-    ) -> tuple[Path, Path]:
-        """Write a certificate and its key, and return their paths."""
-        key, public = new_key()
-        stem = f"{who.instance_id}-{server}-{authority is self.authority}"
-        paths = self._folder / f"{stem}.pem", self._folder / f"{stem}.key"
-        paths[0].write_bytes(
-            authority.issue(who.instance_id, who.nf_type, public, server=server)
-        )
-        paths[1].write_bytes(key)
-        return paths
+    def service(self, producer: LabProducer) -> Handler:
+        """Return a producer's service."""
+        return ProducerService(
+            producer, NRF.instance_id, dict.fromkeys((SDM, UECM), lambda _path: DATA)
+        ).handle
 
-    def server_context(self, who: NfIdentity) -> ssl.SSLContext:
-        """Return TLS 1.3 settings that require a client certificate."""
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.minimum_version = ssl.TLSVersion.TLSv1_3
-        context.verify_mode = ssl.CERT_REQUIRED
-        context.load_verify_locations(self._folder / "ca.pem")
-        context.load_cert_chain(*self._files(who, self.authority, True))
-        context.set_alpn_protocols(["h2"])
-        return context
+    def files(self, who: NfIdentity, authority: LabCertificateAuthority) -> tuple[Path, Path]:
+        """Create a function's certificate once, and return the paths for TLS."""
+        name = who.instance_id, id(authority)
+        if name not in self._paths:
+            key, public = new_key()
+            certificate = issue_nf_certificate(authority, who, public)
+            if authority is self.authority:
+                self.keys[who.instance_id] = jws.Es256Key(key, "own"), certificate
+            stem = self._folder / str(len(self._paths))
+            self._paths[name] = stem.with_suffix(".pem"), stem.with_suffix(".key")
+            self._paths[name][0].write_bytes(certificate)
+            self._paths[name][1].write_bytes(key)
+        return self._paths[name]
 
-    def client_context(
-        self, who: NfIdentity, authority: LabCertificateAuthority | None = None
+    def context(
+        self, who: NfIdentity, authority: LabCertificateAuthority | None = None,
+        *, server: bool,
     ) -> ssl.SSLContext:
-        """Return TLS 1.3 settings with a client certificate."""
-        context = ssl.create_default_context(cafile=str(self._folder / "ca.pem"))
-        context.minimum_version = ssl.TLSVersion.TLSv1_3
-        context.load_cert_chain(*self._files(who, authority or self.authority, False))
-        context.set_alpn_protocols(["h2"])
-        return context
+        """Return a function's TLS settings."""
+        return function_context(
+            *self.files(who, authority or self.authority), self._folder / "ca.pem",
+            server=server, revoked=self._folder / "revoked.pem",
+        )
 
-    def headers(self, token: str, proxied: bool, signer: NfIdentity = AMF) -> Headers:
+    def serve(self, who: NfIdentity, handler: Handler) -> int:
+        """Start a server and return its port."""
+        return Http2Server(handler, self.context(who, server=True)).start().port
+
+    def client(
+        self, who: NfIdentity, level: Level, authority: LabCertificateAuthority | None = None
+    ) -> Http2Client:
+        """Return a connection to one level."""
+        if level.server is None:
+            return PlainClient(level.port)
+        return Http2Client(
+            "127.0.0.1", level.port, self.context(who, authority, server=False),
+            level.server.instance_id,
+        )
+
+    def proof(self, who: NfIdentity) -> str:
+        """Return a function's own proof."""
+        self.files(who, self.authority)
+        key, certificate = self.keys[who.instance_id]
+        return sign_with_certificate(key, certificate, who, {"UDM"})
+
+    def headers(self, token: str, level: Level, signer: NfIdentity = AMF) -> Headers:
         """Return the headers of a request, with the signer's proof for a proxy."""
-        result = {"authorization": f"Bearer {token}"}
-        if proxied:
-            result["3gpp-sbi-client-credentials"] = sign_assertion(
-                self.amf_key if signer is AMF else self.smf_key, signer, {"UDM"}
-            )
+        result = {"authorization": f"Bearer {token}"} if token else {}
+        if level.proxied:
+            result |= {TARGET: ADDRESS, PROOF: self.proof(signer)}
         return result
+
+
+def get(client: Http2Client, headers: Headers, service: str = SDM) -> Response:
+    """Ask for the session data of one subscriber."""
+    return client.request("GET", f"/{service}/v2/imsi-001010000000001/sm-data{QUERY}", headers)
 
 
 # --- Measurements ---------------------------------------------------------------------
@@ -295,24 +299,22 @@ class Lab:
 def latency(lab: Lab) -> None:
     """Measure one request after another at each level, in turns."""
     times: dict[str, list[float]] = {name: [] for name in lab.levels}
-    clients = {
-        name: Client(server.port, lab.client_context(AMF) if tls else None)
-        for name, (server, tls) in lab.levels.items()
-    }
+    clients = {name: lab.client(AMF, level) for name, level in lab.levels.items()}
     for name, client in clients.items():  # Warm up, and check that good requests pass
         for _ in range(50):
-            if client.get(SDM, lab.headers(token(lab), "proxy" in name))[0] != 200:
+            if get(client, lab.headers(token(lab), lab.levels[name])).status != 200:
                 raise SystemExit(f"{name}: a good request was refused")
     for number in range(ROUNDS):
         order = list(clients)
         random.Random(number).shuffle(order)
         for name in order:
-            good, proxied = token(lab), "proxy" in name
+            good = token(lab)
             for _ in range(REQUESTS):
                 start = time.perf_counter()  # The proof is made for each request
-                status, _ = clients[name].get(SDM, lab.headers(good, proxied))
+                answer = get(clients[name], lab.headers(good, lab.levels[name]))
                 times[name].append((time.perf_counter() - start) * 1e6)
-                assert status == 200
+                if answer.status != 200:
+                    raise SystemExit(f"{name}: a good request was refused")
     print("| Protection | Median | 95% | 99% | Added to the median |\n| --- | --- | --- | --- | --- |")
     base = statistics.median(next(iter(times.values())))
     for name, values in times.items():
@@ -331,28 +333,33 @@ def token(lab: Lab, who: NfIdentity = AMF, service: str = SDM) -> str:
 
 
 def parts(lab: Lab) -> None:
-    """Measure each check alone, without a network."""
-    good = token(lab)
-    proof = sign_assertion(lab.amf_key, AMF, {"UDM"}, lifetime_s=10)
+    """Measure each check alone, without a network, and one token over the network."""
+    good, proof = token(lab), lab.proof(AMF)
     profile = NfProfile(UDM, frozenset({SLICE}), {SDM: frozenset({"AMF"})})
-    certificates = {"amf-1": (AMF, lab.amf_key.public)}
+    # The proof is used for longer than it lives, so this clock stands still
+    now = time.time()
     producer = LabProducer(
-        profile, "nrf-1", lab.nrf_key.public, NoAudit(),
-        callers=CallerCheck("UDM", proxies={"scp-1"}, certificates=certificates),
+        profile, NRF.instance_id, {"nrf": lab.nrf_key.public}, NoAudit(),
+        callers=lab.callers, clock=lambda: now,
     )
     watch = SignalingWatch({"AMF": SignalingBaseline.learn([10] * 20, [0] * 20, ())})
     record = dict.fromkeys(
         ("event", "subject", "target", "outcome", "reason", "policy_version"), "lab"
     )
+    remote = lab.client(AMF, Level(lab.nrf_port, NRF))
+    form = token_request(AMF, "UDM", SDM, SLICE)
+    if remote.request(*form).status != 200:
+        raise SystemExit("the NRF refused a good token request")
     print("\n| One step | Median |\n| --- | --- |")
     for name, step in {
-        "Check a token (Ed25519) and its claims": lambda: producer.handle(AMF, good, SDM, SLICE),
-        "The same, with the consumer's proof": lambda: producer.handle(
-            SCP, good, SDM, SLICE, assertion=proof),
-        "Create the consumer's proof": lambda: sign_assertion(lab.amf_key, AMF, {"UDM"}),
+        "Check a token (ES256) and its claims": lambda: producer.handle(AMF, good, SDM, SLICE),
+        "The same, with the consumer's proof and certificate": lambda: producer.handle(
+            SCP, good, SDM, SLICE, proof=proof),
+        "Create the consumer's proof": lambda: lab.proof(AMF),
         "Write one audit record": lambda: lab.audit.append(**record),
         "Count one request in the proxy": lambda: watch.observe(AMF, ("UDM", SDM), False),
         "Issue a token, with its audit record": lambda: token(lab),
+        "Get a token from the NRF over HTTP/2": lambda: remote.request(*form),
     }.items():
         values = []
         for _ in range(2_000):
@@ -360,6 +367,7 @@ def parts(lab: Lab) -> None:
             step()
             values.append((time.perf_counter() - start) * 1e6)
         print(f"| {name} | {statistics.median(values):.1f} µs |")
+    remote.close()
 
 
 def attacks(lab: Lab) -> None:
@@ -369,23 +377,15 @@ def attacks(lab: Lab) -> None:
     so that no result looks right by accident.
     """
     issued, misissued = token(lab), lab.wrong_nrf.request_token(SMF, "UDM", UECM, SLICE)
-    short = LabNrf(NRF, lab.nrf_key, NoAudit(), [
-        NfProfile(AMF, frozenset({SLICE})),
-        NfProfile(UDM, frozenset({SLICE}), {SDM: frozenset({"AMF"})}),
-    ], token_lifetime_s=0.01)
-    short.register(AMF)
-    short.register(UDM)
-    expired = short.request_token(AMF, "UDM", SDM, SLICE)
-    forged = sign_forged(issued)
-    time.sleep(0.05)
+    expired, forged = lab.old_nrf.request_token(AMF, "UDM", SDM, SLICE), sign_forged(issued)
     stranger = LabCertificateAuthority("Another authority")
     cases = (  # Who sends it, whose proof goes to the proxy, and the reasons for a refusal
         ("Certificate from another authority", AMF, AMF, stranger, SDM, issued, ()),
-        ("No token", AMF, AMF, None, SDM, "", ("token_not_authentic",)),
-        ("Changed token", AMF, AMF, None, SDM, forged, ("token_not_authentic",)),
+        ("No token", AMF, AMF, None, SDM, "", ("token_missing",)),
+        ("Changed token", AMF, AMF, None, UECM, forged, ("token_not_authentic",)),
         ("Expired token", AMF, AMF, None, SDM, expired, ("token_expired",)),
         ("Stolen token, and stolen proof at the proxy", SMF, AMF, None, SDM, issued,
-         ("token_of_another_function", "assertion_of_another_function")),
+         ("token_of_another_function", "CCA_VERIFICATION_FAILURE")),
         ("Service that the token does not cover", AMF, AMF, None, UECM, issued,
          ("service_not_allowed",)),
         ("Token that the NRF issued by mistake", SMF, SMF, None, UECM, misissued,
@@ -397,16 +397,23 @@ def attacks(lab: Lab) -> None:
     stopped = dict.fromkeys(lab.levels, 0)
     for label, who, signer, authority, service, text, reasons in cases:
         if label.startswith("Isolated"):
-            lab.nrf.isolate("amf-1", keep_last=False)
+            lab.nrf.isolate(AMF.instance_id, keep_last=False)
         row = []
-        for name, (server, tls) in lab.levels.items():
-            headers = lab.headers(text, "proxy" in name, signer)
+        for name, level in lab.levels.items():
+            if level.audit:
+                level.audit.last = ""
+            client = lab.client(who, level, authority)
             try:
-                client = Client(server.port, lab.client_context(who, authority) if tls else None)
-                status, reason = client.get(service, headers)
-                client.close()
+                answer = get(client, lab.headers(text, level, signer), service)
+                status = answer.status
+                # The proxy writes no record of its own, so its answer gives the reason
+                reason = (level.audit.last if level.audit else "") or (
+                    "" if status == 200 else str(json.loads(answer.body).get("cause"))
+                )
             except OSError as error:  # TLS refused the connection
                 status, reason = 0, type(error).__name__
+            finally:
+                client.close()
             passed = status == 200
             if not passed and (reason not in reasons if reasons else status != 0):
                 raise SystemExit(f"{label}, {name}: stopped for another reason: {reason}")
@@ -414,15 +421,13 @@ def attacks(lab: Lab) -> None:
             row.append("gets through" if passed else "stopped")
         print(f"| {label} | " + " | ".join(row) + " |")
     print("| **Stopped** | " + " | ".join(f"**{n} of {len(cases)}**" for n in stopped.values()) + " |")
-    lab.nrf.release("amf-1")
-    lab.nrf.register(AMF)
 
 
 def sign_forged(good: str) -> str:
-    """Return the token with one changed claim and the old signature."""
-    body, seal = good.split(".")
-    changed = bytes.fromhex(body).replace(SDM.encode(), b"nudm-all")
-    return f"{changed.hex()}.{seal}"
+    """Return the token with a wider scope and the old signature."""
+    head, claims, signature = good.split(".")
+    changed = jws.decode(claims).replace(SDM.encode(), UECM.encode())
+    return f"{head}.{jws.encode(changed)}.{signature}"
 
 
 # --- Detection, on synthetic traffic --------------------------------------------------
@@ -510,17 +515,16 @@ def judge(source: random.Random, traffic: Traffic, result: Result) -> None:
         {("UDM", SDM)},
     )
     watch, slices = SignalingWatch({"AMF": baseline}), frozenset({SLICE})
-    spare = NfIdentity("amf-2", "AMF", HOME)
     nrf = LabNrf(
-        NRF, PrivateKey(), NoAudit(), [NfProfile(who, slices) for who in (AMF, spare)]
+        NRF, jws.HmacKey(b"k" * 32, "nrf"), NoAudit(), [NfProfile(who, slices) for who in (AMF, SPARE)]
     )
     nrf.register(AMF)
-    nrf.register(spare)
+    nrf.register(SPARE)
     hub = NfTrustController(nrf, NoAudit(), NfTrustPolicy(automatic_types=frozenset({"AMF"})))
     scp = LabScp(SCP, watch, hub.report)
     for number, now in enumerate(phases(traffic)):
         windows(source, now, watch)
-        action = scp.finish_window()["amf-1"][0].value
+        action = scp.finish_window()[AMF.instance_id][0].value
         if number >= NORMAL_WINDOWS:
             result.actions.append(action)
         if action == "isolate":

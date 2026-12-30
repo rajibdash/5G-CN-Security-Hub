@@ -8,6 +8,7 @@ Description: Lab certificate authority for devices and Hub clients.
 from __future__ import annotations
 
 import ipaddress
+from collections.abc import Collection
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -124,6 +125,41 @@ class LabCertificateAuthority:
             builder = builder.add_extension(
                 x509.SubjectAlternativeName(names), critical=False
             )
+        return builder.sign(self._key, self._hash).public_bytes(
+            serialization.Encoding.PEM
+        )
+
+    def issue_function(
+        self,
+        name: str,
+        role: str,
+        public_key_pem: bytes,
+        alternative_names: Collection[x509.GeneralName],
+        extensions: Collection[x509.ExtensionType],
+        lifetime: timedelta = timedelta(hours=1),
+    ) -> bytes:
+        """Issue a certificate for a network function, which is both client and server."""
+        subject = x509.Name([
+            x509.NameAttribute(NameOID.COMMON_NAME, require_name(name, "name")),
+            x509.NameAttribute(NameOID.ORGANIZATIONAL_UNIT_NAME, require_name(role, "role")),
+        ])
+        now = datetime.now(timezone.utc)
+        builder = (
+            _builder(
+                subject, self._subject, serialization.load_pem_public_key(public_key_pem),
+                self._key,
+            )
+            .not_valid_before(now - _CLOCK_SKEW)
+            .not_valid_after(min(now + lifetime, self._certificate.not_valid_after_utc))
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+            .add_extension(_usage(signs_certificates=False), critical=True)
+            .add_extension(x509.ExtendedKeyUsage([
+                ExtendedKeyUsageOID.CLIENT_AUTH, ExtendedKeyUsageOID.SERVER_AUTH,
+            ]), critical=False)
+            .add_extension(x509.SubjectAlternativeName(alternative_names), critical=False)
+        )
+        for extension in extensions:
+            builder = builder.add_extension(extension, critical=False)
         return builder.sign(self._key, self._hash).public_bytes(
             serialization.Encoding.PEM
         )

@@ -103,7 +103,10 @@ class CodeSafetyAgent:
     }
 
     # The one deliberate exception. It needs client certificates and stays local by default.
-    _NETWORK_MODULE = "src/security_hub/hub/service.py"
+    # Both require a certificate from every client
+    _NETWORK_MODULES = frozenset({
+        "src/security_hub/hub/service.py", "src/security_hub/hub/http2.py",
+    })
 
     def inspect(self, repository: Repository) -> Iterator[Finding]:
         """Read the syntax tree of each Python file. The code is not executed."""
@@ -142,9 +145,9 @@ class CodeSafetyAgent:
                 imported = set()
         for module in sorted(imported & self._UNSAFE_IMPORTS):
             yield f"imports {module}, which can run code from a data file"
-        if name.startswith("src/") and name != self._NETWORK_MODULE:
+        if name.startswith("src/") and name not in self._NETWORK_MODULES:
             for module in sorted(imported & self._NETWORK_IMPORTS):
-                yield f"imports {module}, but only the Hub service may use the network"
+                yield f"imports {module}, but only the Hub and network function servers may use the network"
 
 
 class PurposeAgent:

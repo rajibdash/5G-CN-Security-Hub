@@ -69,6 +69,30 @@ class DeviceStore:
             ).fetchall()
 
 
+class IsolationStore:
+    """The network functions that an NRF must keep isolated after a restart."""
+
+    def __init__(self, path: str | Path) -> None:
+        self._path = Path(path)
+        with Session(self._path, create=True) as database:
+            database.execute("CREATE TABLE IF NOT EXISTS isolated (id TEXT PRIMARY KEY)")
+
+    def add(self, instance_id: str) -> None:
+        """Remember an isolation."""
+        with Session(self._path) as database:
+            database.execute("INSERT OR IGNORE INTO isolated VALUES (?)", (instance_id,))
+
+    def remove(self, instance_id: str) -> None:
+        """Forget an isolation that an operator has ended."""
+        with Session(self._path) as database:
+            database.execute("DELETE FROM isolated WHERE id = ?", (instance_id,))
+
+    def load(self) -> frozenset[str]:
+        """Return every isolated function."""
+        with Session(self._path) as database:
+            return frozenset(row[0] for row in database.execute("SELECT id FROM isolated"))
+
+
 class ActiveLock:
     """Held by the one Hub that may decide, while others on the same host wait.
 

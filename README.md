@@ -453,6 +453,9 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   ├── __init__.py
 │       │   ├── attestation.py                                  # Signed attestation results
 │       │   ├── audit.py                                        # Tamper-evident audit log
+│       │   ├── http2.py                                        # HTTP/2 with mutual TLS (sba extra)
+│       │   ├── jws.py                                          # Signed web tokens
+│       │   ├── nf_certificates.py                              # Certificates of network functions (sba extra)
 │       │   ├── ntn.py                                          # Checks of ground and satellite paths
 │       │   ├── on_device.py                                    # On-device agents and the PS domain
 │       │   ├── orbit.py                                        # Satellite orbits and position checks
@@ -460,6 +463,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   ├── quarantine.py                                   # Quarantine flow
 │       │   ├── sba.py                                          # Tokens, proxies, and isolation of network functions
 │       │   ├── sba_proxy.py                                    # Proxy that watches signaling between functions
+│       │   ├── sba_service.py                                  # NRF, producer, and proxy over HTTP/2 (sba extra)
 │       │   ├── segment_filter.py                               # Controls the XDP filter between functions
 │       │   ├── service.py                                      # Hub service and client over mutual TLS
 │       │   ├── slices.py                                       # Allowed slices, the slice watchdog, and a lab core
@@ -505,6 +509,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── test_docs.py                                            # Documentation links and indexes
 │   ├── test_grants.py                                          # Agent grants
 │   ├── test_hub.py                                             # Policy, quarantine, audit, and PS access
+│   ├── test_jws.py                                             # Signed web tokens
 │   ├── test_ml.py                                              # Telemetry detector
 │   ├── test_nr_aes.py                                          # Real 5G algorithms (clearance extra)
 │   ├── test_ntn.py                                             # Ground and satellite handovers
@@ -515,6 +520,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── test_readme.py                                          # README contents and structure
 │   ├── test_repository.py                                      # Repository verification agents
 │   ├── test_sba.py                                             # Zero trust between network functions
+│   ├── test_sba_service.py                                     # Network functions over HTTP/2 (sba extra)
 │   └── test_service.py                                         # Hub service (clearance extra)
 ├── .gitignore
 ├── CHANGELOG.md                                                # Changes and moved files

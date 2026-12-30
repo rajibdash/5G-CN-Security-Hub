@@ -54,7 +54,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: python -m pip install '.[clearance]' 'pyright[nodejs]==1.1.414' ruff markdown-it-py pygments pypdf h2
+      - run: python -m pip install '.[clearance,sba]' 'pyright[nodejs]==1.1.414' ruff markdown-it-py pygments pypdf
       - run: ruff check .
       - run: pyright
 
@@ -65,7 +65,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: python -m pip install '.[clearance]'
+      - run: python -m pip install '.[clearance,sba]' pyjwt  # PyJWT only checks our tokens
       - run: python -m unittest discover -s tests -v
       - run: python examples/run_clearance_demo.py
       - run: python examples/run_hub_service_demo.py

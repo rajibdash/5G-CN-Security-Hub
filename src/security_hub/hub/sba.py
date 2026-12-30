@@ -2,31 +2,32 @@
 
 """
 Author: Rajib Dash
-Description: Lab model of zero trust between network functions; it sends nothing to a network.
+Description: Zero trust between network functions: the decisions of an NRF, a producer, and a SEPP.
 """
 
 from __future__ import annotations
 
-import json
+import re
 import threading
 import time
+import uuid
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Protocol
 
 from security_hub.checks import is_name, is_number, require_name
-from security_hub.keys import Key
+from security_hub.storage import IsolationStore
 
+from . import jws
 from .audit import AuditLog
 
 POLICY_VERSION = "sba-lab-v1"
-_TOKEN, _ASSERTION = "security-hub-sba-token-v1", "security-hub-sba-assertion-v1"
-_TOKEN_CLAIMS = {
-    "issuer", "subject", "audience", "scope", "slices", "issued_at", "expires_at",
-    "consumer_plmn", "producer_plmn",
-}
-_ASSERTION_CLAIMS = {"subject", "audience", "issued_at", "expires_at"}
+_PLMN = re.compile(r"[0-9]{3}-[0-9]{2,3}")
+_SLICE = re.compile(r"(0|[1-9][0-9]{0,2})(?:-([0-9a-f]{6}))?")
+_SERVICE = re.compile(r"[A-Za-z0-9_:-]+")
+Proof = Callable[[str], tuple["NfIdentity", dict[str, Any]]]
+_CLOCK_SKEW_S = 2  # The clocks of two hosts are never exactly equal
 
 
 class SbaError(ValueError):
@@ -40,20 +41,29 @@ class NfIdentity:
     The caller must establish it, normally from mutual TLS; this module does not.
     """
 
-    instance_id: str
+    instance_id: str  # A UUID of version 4 (TS 29.571 clause 5.3.2)
     nf_type: str
-    plmn: str
+    plmn: str  # Country and network code, such as 001-01
 
     def __post_init__(self) -> None:
         for label in ("instance_id", "nf_type", "plmn"):
             require_name(getattr(self, label), label)
+        try:
+            number = uuid.UUID(self.instance_id)
+        except ValueError:
+            number = None
+        if number is None or number.version != 4 or str(number) != self.instance_id:
+            raise ValueError("instance_id must be a UUID of version 4 in lower case")
+        if not _PLMN.fullmatch(self.plmn):
+            raise ValueError("plmn must look like 001-01")
 
 
 @dataclass(frozen=True)
 class NfProfile:
     """What the operator allows one network function to do.
 
-    ``services`` names, for each service, the NF types that may use it. A partner
+    ``slices`` are written as the slice type, or as type and differentiator: ``1`` or
+    ``1-0000a1``. ``services`` names, for each service, the NF types that may use it. A partner
     network in ``roaming_plmns`` may use the same services from its own NFs.
     """
 
@@ -69,6 +79,10 @@ class NfProfile:
             raise ValueError("slices, networks, and consumer types must be sets of names")
         if not self.slices or not all(is_name(x) for g in [*groups, self.services] for x in g):
             raise ValueError("a profile needs a slice, and valid names everywhere")
+        for item in self.slices:
+            slice_claim(item)
+        if not all(_SERVICE.fullmatch(name) for name in self.services):
+            raise ValueError("a service name has only letters, digits, and _:-")
 
     def offers(self, service: str, consumer: NfIdentity) -> bool:
         """Return whether this function may serve that consumer."""
@@ -94,30 +108,24 @@ class _Clock:
             return self._latest
 
 
-def _seal(key: Key, purpose: str, claims: dict[str, Any]) -> str:
-    """Return sealed claims. The purpose keeps one kind of text from passing as another."""
-    body = json.dumps(claims, sort_keys=True, separators=(",", ":")).encode().hex()
-    return f"{body}.{key.seal(purpose, body)}"
+def slice_claim(s_nssai: str) -> dict[str, object]:
+    """Return a slice in the form of TS 29.571: ``{"sst": 1, "sd": "0000a1"}``."""
+    match = _SLICE.fullmatch(s_nssai)
+    if not match or int(match[1]) > 255:
+        raise ValueError("a slice must look like 1 or 1-0000a1")
+    return {"sst": int(match[1]), **({"sd": match[2]} if match[2] else {})}
 
 
-def _open(key: Key, purpose: str, text: object, names: set[str], label: str) -> dict[str, Any]:
-    """Check the seal before reading the claims, so that forged text is never interpreted."""
-    try:
-        if not isinstance(text, str):
-            raise ValueError
-        body, seal = text.rsplit(".", 1)
-        claims = json.loads(bytes.fromhex(body)) if key.check(purpose, body, seal) else None
-    except ValueError:
-        claims = None
-    if not isinstance(claims, dict) or set(claims) != names:
-        raise SbaError(f"{label}_not_authentic")
-    return claims
+def _plmn_claim(plmn: str) -> dict[str, str]:
+    """Return a network in the form of TS 29.571."""
+    country, network = plmn.split("-")
+    return {"mcc": country, "mnc": network}
 
 
-def _check_time(claims: dict[str, Any], now: float, longest_s: float, label: str) -> None:
+def _check_time(claims: Mapping[str, Any], now: float, longest_s: float, label: str) -> None:
     """Refuse claims from the future, expired ones, and ones that last too long."""
-    issued, expires = claims["issued_at"], claims["expires_at"]
-    if not is_number(issued) or not is_number(expires) or now < issued:
+    issued, expires = claims.get("iat"), claims.get("exp")
+    if type(issued) is not int or type(expires) is not int or now + _CLOCK_SKEW_S < issued:
         raise SbaError(f"{label}_time_not_valid")
     if now >= expires:
         raise SbaError(f"{label}_expired")
@@ -125,35 +133,51 @@ def _check_time(claims: dict[str, Any], now: float, longest_s: float, label: str
         raise SbaError(f"{label}_lasts_too_long")
 
 
-def sign_assertion(
-    key: Key,
+def sign_proof(
+    key: jws.SignKey,
     consumer: NfIdentity,
     audience: Collection[str],
     *,
-    lifetime_s: float = 5.0,
+    lifetime_s: int = 5,
     clock: Callable[[], float] = time.time,
+    **header: object,
 ) -> str:
-    """Return a client credentials assertion: the consumer's own proof through a proxy.
+    """Return a client credentials assertion (TS 29.500 clause 5.2.3.2.11).
 
     ``audience`` lists the NF types that may accept it.
     """
     if isinstance(audience, str):
         raise ValueError("audience must be a collection of NF types")
-    now = clock()
-    return _seal(key, _ASSERTION, {
-        "subject": consumer.instance_id,
-        "audience": sorted(audience),
-        "issued_at": now,
-        "expires_at": now + lifetime_s,
-    })
+    now = int(clock())
+    return jws.sign({
+        "sub": consumer.instance_id, "iat": now, "exp": now + lifetime_s,
+        "aud": sorted(audience),
+    }, key, **header)
+
+
+def known_keys(functions: Mapping[str, tuple[NfIdentity, jws.VerifyKey]]) -> Proof:
+    """Return a check of proofs with keys that were handed out before, by key id.
+
+    It keeps the demo free of other packages. ``ProofVerifier`` needs only the authority.
+    """
+    keys = {kid: key for kid, (_, key) in functions.items()}
+
+    def verify(proof: str) -> tuple[NfIdentity, dict[str, Any]]:
+        try:
+            claims = jws.verify(proof, keys)
+            return functions[jws.read(proof)[0]["kid"]][0], claims
+        except jws.JwsError:
+            raise SbaError("proof_not_authentic") from None
+
+    return verify
 
 
 class CallerCheck:
     """Find out who is really asking, also when a proxy (SCP) forwards the request.
 
-    A proxy proves only its own identity. The consumer behind it must add its own
-    signed assertion; 3GPP leaves that to the operator, and this model always needs it.
-    ``certificates`` stands for the certificates that a real assertion carries.
+    A proxy proves only its own identity. The consumer behind it must add its own signed
+    proof, the client credentials assertion. 3GPP leaves that to the operator, and this
+    model always needs it. ``verify_proof`` checks one, as ``ProofVerifier`` does.
     """
 
     def __init__(
@@ -161,39 +185,33 @@ class CallerCheck:
         own_type: str,
         *,
         proxies: Collection[str] = (),
-        certificates: Mapping[str, tuple[NfIdentity, Key]] | None = None,
-        longest_assertion_s: float = 10.0,
+        verify_proof: Proof | None = None,
+        longest_proof_s: int = 10,
     ) -> None:
         self._own_type = own_type
         self._proxies = frozenset(proxies)
-        self._certificates = dict(certificates or {})
-        self._longest_s = longest_assertion_s
+        self._verify = verify_proof
+        self._longest_s = longest_proof_s
 
-    def consumer(self, caller: NfIdentity, assertion: str | None, now: float) -> NfIdentity:
+    def consumer(self, caller: NfIdentity, proof: str | None, now: float) -> NfIdentity:
         """Return the consumer behind a request, or refuse."""
         if caller.instance_id not in self._proxies:
-            if assertion is not None:
+            if proof is not None:
                 raise SbaError("proxy_not_trusted")
             return caller
-        if assertion is None:
-            raise SbaError("assertion_missing")
-        for identity, key in self._certificates.values():
-            try:
-                claims = _open(key, _ASSERTION, assertion, _ASSERTION_CLAIMS, "assertion")
-            except SbaError:
-                continue
-            # The key belongs to one certificate, and that certificate to one function
-            if claims["subject"] != identity.instance_id:
-                raise SbaError("assertion_for_another_function")
-            _check_time(claims, now, self._longest_s, "assertion")
-            audience = claims["audience"]
-            if not isinstance(audience, list) or self._own_type not in audience:
-                raise SbaError("assertion_for_another_audience")
-            return identity
-        raise SbaError("assertion_not_authentic")
+        if proof is None or self._verify is None:
+            raise SbaError("proof_missing")
+        identity, claims = self._verify(proof)
+        if claims.get("sub") != identity.instance_id:
+            raise SbaError("proof_for_another_function")
+        _check_time(claims, now, self._longest_s, "proof")
+        audience = claims.get("aud")
+        if not isinstance(audience, list) or self._own_type not in audience:
+            raise SbaError("proof_for_another_audience")
+        return identity
 
 
-# TODO: N16 - Replace the lab NRF, producer, and SEPP with adapters for real ones (Q1, Q13).
+# TODO: N16 - Test against real network functions (Q1), and agree on Q13.
 class LabNrf:
     """The NRF as authorization server and enforcement point (TS 33.501 clause 13.4.1).
 
@@ -203,22 +221,31 @@ class LabNrf:
     An isolated function gets no token, finds nobody, and is found by nobody. It cannot
     register again under the same identity until an operator releases it. Tokens that it
     already holds cannot be revoked; they end by themselves, so keep ``token_lifetime_s``
-    short. Subscribers hear of the isolation at once.
+    short. Subscribers hear of the isolation at once. With a ``store``, isolations survive
+    a restart.
+
+    ``maximum_automatic`` limits how many functions can be isolated at a time without an
+    operator, so that a wrong or compromised Hub cannot take down the core. It counts every
+    isolation, also those by an operator.
     """
 
     def __init__(
         self,
         identity: NfIdentity,
-        key: Key,
+        key: jws.SignKey,
         audit: AuditLog,
         profiles: Collection[NfProfile],
         *,
         callers: CallerCheck | None = None,
-        token_lifetime_s: float = 120.0,
+        token_lifetime_s: int = 120,
+        maximum_automatic: int = 1,
+        store: IsolationStore | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        if not is_number(token_lifetime_s) or token_lifetime_s <= 0:
-            raise ValueError("token_lifetime_s must be positive")
+        if type(token_lifetime_s) is not int or token_lifetime_s < 1:
+            raise ValueError("token_lifetime_s must be a whole number from 1")
+        if type(maximum_automatic) is not int or maximum_automatic < 0:
+            raise ValueError("maximum_automatic must be a whole number from 0")
         self._profiles = {item.identity.instance_id: item for item in profiles}
         if len(self._profiles) != len(profiles):
             raise ValueError("each function needs its own instance id")
@@ -227,10 +254,11 @@ class LabNrf:
         self.identity = identity
         self._key, self._audit = key, audit
         self._callers = callers or CallerCheck("NRF")
-        self._lifetime_s = token_lifetime_s
+        self.token_lifetime_s = token_lifetime_s
         self._clock = _Clock(clock)
         self._available: set[str] = set()
-        self._isolated: set[str] = set()
+        self._store, self._maximum_automatic = store, maximum_automatic
+        self._isolated: set[str] = set(store.load()) if store else set()
         self._partners: dict[str, LabNrf] = {}
         self._subscribers: list[Callable[[str, bool], None]] = []
         self._lock = threading.RLock()
@@ -257,58 +285,71 @@ class LabNrf:
         if new:
             self._notify(caller.instance_id, False)
 
+    def deregister(self, caller: NfIdentity) -> None:
+        """Mark a function as gone. It can register again."""
+        with self._lock:
+            with self._recorded("nf_deregister", caller.instance_id, "NRF"):
+                self._known(caller)
+            self._available.discard(caller.instance_id)
+
     def discover(
         self, caller: NfIdentity, nf_type: str, service: str, s_nssai: str,
-        *, assertion: str | None = None,
+        *, proof: str | None = None,
     ) -> tuple[str, ...]:
         """Return the producers that this consumer may use in one slice."""
         with self._lock, self._recorded("nf_discover", caller.instance_id, nf_type):
-            consumer = self._consumer(caller, assertion)
+            consumer = self._consumer(caller, proof)
             self._check_slice(consumer, s_nssai)
             return self._producers(consumer.identity, nf_type, service, s_nssai)
 
     def request_token(
         self, caller: NfIdentity, nf_type: str, service: str, s_nssai: str,
-        *, assertion: str | None = None, plmn: str | None = None,
+        *, proof: str | None = None, plmn: str | None = None, target: str | None = None,
     ) -> str:
         """Return a token for one consumer, service, slice, and short time.
 
         With ``plmn``, the home network's NRF decides after this one has checked the
-        consumer.
+        consumer. With ``target``, the token works only at that one producer. ``service``
+        may name several services with spaces between them; one producer must offer all.
         """
         with self._lock, self._recorded("token_request", caller.instance_id, nf_type):
-            consumer = self._consumer(caller, assertion)
+            consumer = self._consumer(caller, proof)
             self._check_slice(consumer, s_nssai)
             if plmn is None or plmn == self.identity.plmn:
-                return self._issue(consumer.identity, nf_type, service, s_nssai)
+                return self._issue(consumer.identity, nf_type, service, s_nssai, target)
             partner = self._partners.get(plmn)
             if partner is None:
                 raise SbaError("no_roaming_partner")
         # Outside the lock: two networks may ask each other at the same time
         return partner.request_token_for_partner(
-            self.identity.plmn, consumer.identity, nf_type, service, s_nssai
+            self.identity.plmn, consumer.identity, nf_type, service, s_nssai, target
         )
 
     def request_token_for_partner(
         self, serving_plmn: str, consumer: NfIdentity, nf_type: str, service: str,
-        s_nssai: str,
+        s_nssai: str, target: str | None = None,
     ) -> str:
         """Return a token for a partner's function. ``serving_plmn`` is proved by N32."""
         with self._lock, self._recorded("token_request", consumer.instance_id, nf_type):
             if serving_plmn == self.identity.plmn or consumer.plmn != serving_plmn:
                 raise SbaError("network_does_not_match")
-            return self._issue(consumer, nf_type, service, s_nssai)
+            return self._issue(consumer, nf_type, service, s_nssai, target)
 
     def isolate(self, instance_id: str, *, keep_last: bool = True) -> bool:
-        """Cut a function off. Return False if it is the last one of its type.
+        """Cut a function off. Return False if an operator has to decide.
 
-        ``keep_last`` protects the core from an automatic decision that would end a
-        whole service. The caller records why.
+        ``keep_last`` is for automatic decisions. It protects the last function of a type
+        and limits how many can be isolated. The caller records why.
         """
         with self._lock:
             profile = self._profiles.get(instance_id)
             if profile is None:
                 raise ValueError("unknown network function")
+            if instance_id in self._isolated:
+                self._remember(instance_id)  # Saving it may have failed the first time
+                return True
+            if keep_last and len(self._isolated) >= self._maximum_automatic:
+                return False
             # A function that is not available leaves no gap when it is isolated
             if keep_last and instance_id in self._available and not any(
                 self._profiles[name].identity.nf_type == profile.identity.nf_type
@@ -317,12 +358,31 @@ class LabNrf:
                 return False
             self._isolated.add(instance_id)
             self._available.discard(instance_id)
+            failure = None
+            try:
+                self._remember(instance_id)
+            except OSError as error:
+                failure = error  # Others must still hear of it
         self._notify(instance_id, True)
+        if failure:
+            raise failure
         return True
+
+    def nf_type(self, instance_id: str) -> str | None:
+        """Return the type of an enrolled function."""
+        profile = self._profiles.get(instance_id)
+        return profile.identity.nf_type if profile else None
+
+    def _remember(self, instance_id: str) -> None:
+        """Keep an isolation for the next start."""
+        if self._store:
+            self._store.add(instance_id)
 
     def release(self, instance_id: str) -> None:
         """End an isolation. The function must register again before anyone finds it."""
         with self._lock:
+            if self._store:
+                self._store.remove(instance_id)
             self._isolated.discard(instance_id)
         self._notify(instance_id, False)
 
@@ -365,10 +425,10 @@ class LabNrf:
             raise SbaError("function_isolated")
         return profile
 
-    def _consumer(self, caller: NfIdentity, assertion: str | None) -> NfProfile:
+    def _consumer(self, caller: NfIdentity, proof: str | None) -> NfProfile:
         """Return the profile of the consumer. A proxy must be enrolled too."""
         self._known(caller)
-        consumer = self._known(self._callers.consumer(caller, assertion, self._clock.now()))
+        consumer = self._known(self._callers.consumer(caller, proof, self._clock.now()))
         if consumer.identity.instance_id not in self._available:
             raise SbaError("function_not_registered")
         return consumer
@@ -386,28 +446,33 @@ class LabNrf:
             name for name in self._available
             if (profile := self._profiles[name]).identity.nf_type == nf_type
             and s_nssai in profile.slices
-            and profile.offers(service, consumer)
+            and all(profile.offers(item, consumer) for item in service.split(" "))
         ))
         if not found:
             # One answer for "none exists" and "not allowed", so that asking reveals nothing
             raise SbaError("no_authorized_producer")
         return found
 
-    def _issue(self, consumer: NfIdentity, nf_type: str, service: str, s_nssai: str) -> str:
-        """Seal a token if at least one producer may serve the consumer."""
-        self._producers(consumer, nf_type, service, s_nssai)
-        now = self._clock.now()
-        return _seal(self._key, _TOKEN, {
-            "issuer": self.identity.instance_id,
-            "subject": consumer.instance_id,
-            "audience": nf_type,
+    def _issue(
+        self, consumer: NfIdentity, nf_type: str, service: str, s_nssai: str,
+        target: str | None,
+    ) -> str:
+        """Sign a token if a producer may serve the consumer (TS 29.510 clause 6.3.5.2.4)."""
+        found = self._producers(consumer, nf_type, service, s_nssai)
+        if target is not None and target not in found:
+            raise SbaError("no_authorized_producer")
+        now = int(self._clock.now())
+        return jws.sign({
+            "iss": self.identity.instance_id,
+            "sub": consumer.instance_id,
+            "aud": nf_type if target is None else [target],
             "scope": service,
-            "slices": [s_nssai],
-            "issued_at": now,
-            "expires_at": now + self._lifetime_s,
-            "consumer_plmn": consumer.plmn,
-            "producer_plmn": self.identity.plmn,
-        })
+            "iat": now,
+            "exp": now + self.token_lifetime_s,
+            "consumerPlmnId": _plmn_claim(consumer.plmn),
+            "producerPlmnId": _plmn_claim(self.identity.plmn),
+            "producerSnssaiList": [slice_claim(s_nssai)],
+        }, self._key)
 
     def _recorded(self, event: str, subject: str, target: str) -> _Recorded:
         """Record the outcome of a block before its result leaves the NRF."""
@@ -425,16 +490,16 @@ class LabProducer:
         self,
         profile: NfProfile,
         nrf_id: str,
-        nrf_key: Key,
+        nrf_keys: Mapping[str, jws.VerifyKey],
         audit: AuditLog,
         *,
         callers: CallerCheck | None = None,
         sepps: Collection[str] = (),
-        longest_token_s: float = 300.0,
+        longest_token_s: int = 300,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.profile = profile
-        self._nrf_id, self._nrf_key, self._audit = nrf_id, nrf_key, audit
+        self._nrf_id, self._nrf_keys, self._audit = nrf_id, dict(nrf_keys), audit
         self._callers = callers or CallerCheck(profile.identity.nf_type)
         self._sepps = frozenset(sepps)
         self._longest_s = longest_token_s
@@ -450,33 +515,52 @@ class LabProducer:
 
     def handle(
         self, caller: NfIdentity, token: str, service: str, s_nssai: str,
-        *, assertion: str | None = None,
+        *, proof: str | None = None,
     ) -> str:
         """Return the consumer's instance id if the request is allowed, or refuse it."""
         own = self.profile
         with _Recorded(self._audit, "service_request", caller.instance_id,
                        own.identity.instance_id):
             now = self._clock.now()
-            claims = _open(self._nrf_key, _TOKEN, token, _TOKEN_CLAIMS, "token")
-            if claims["issuer"] != self._nrf_id:
+            try:
+                claims = jws.verify(token, self._nrf_keys)
+            except jws.JwsError:
+                raise SbaError("token_not_authentic" if token else "token_missing") from None
+            # Claims that this producer does not know are ignored, as TS 29.510 asks
+            if claims.get("iss") != self._nrf_id:
                 raise SbaError("token_from_another_issuer")
             _check_time(claims, now, self._longest_s, "token")
-            if claims["producer_plmn"] != own.identity.plmn:
+            if claims.get("producerPlmnId") != _plmn_claim(own.identity.plmn):
                 raise SbaError("token_for_another_network")
-            if claims["audience"] not in (own.identity.nf_type, own.identity.instance_id):
+            audience = claims.get("aud")
+            if audience != own.identity.nf_type and not (
+                isinstance(audience, list) and own.identity.instance_id in audience
+            ):
                 raise SbaError("token_for_another_audience")
-            if claims["scope"] != service or service not in own.services:
+            scope = claims.get("scope")
+            if (
+                not isinstance(scope, str)
+                or service not in scope.split(" ")
+                or service not in own.services
+            ):
                 raise SbaError("service_not_allowed")
-            if s_nssai not in claims["slices"] or s_nssai not in own.slices:
+            allowed = claims.get("producerSnssaiList")
+            if (
+                s_nssai not in own.slices
+                or not isinstance(allowed, list)
+                or slice_claim(s_nssai) not in allowed
+            ):
                 raise SbaError("slice_not_allowed")
-            subject, plmn = claims["subject"], claims["consumer_plmn"]
+            subject, network = claims.get("sub"), claims.get("consumerPlmnId")
+            if not isinstance(subject, str):
+                raise SbaError("token_of_another_function")
             if caller.instance_id in self._sepps:
-                # An assertion cannot be checked across networks, so the SEPPs vouch
-                if plmn == own.identity.plmn or plmn not in own.roaming_plmns:
+                # A proof cannot be checked across networks, so the SEPPs vouch
+                if network not in [_plmn_claim(plmn) for plmn in own.roaming_plmns]:
                     raise SbaError("network_not_allowed")
             else:
-                consumer = self._callers.consumer(caller, assertion, now)
-                if (consumer.instance_id, consumer.plmn) != (subject, plmn):
+                consumer = self._callers.consumer(caller, proof, now)
+                if consumer.instance_id != subject or network != _plmn_claim(consumer.plmn):
                     raise SbaError("token_of_another_function")
                 if not own.offers(service, consumer):
                     raise SbaError("consumer_type_not_allowed")
@@ -506,7 +590,7 @@ class LabSepp:
             if originating_plmn != remote_plmn:
                 raise SbaError("network_does_not_match")
             # Only compared here; the producer checks the seal before it uses a claim
-            if unverified_claim(token, "consumer_plmn") != remote_plmn:
+            if unverified_claim(token, "consumerPlmnId") != _plmn_claim(remote_plmn):
                 raise SbaError("token_of_another_network")
         return producer.handle(self.identity, token, service, s_nssai)
 
@@ -514,10 +598,9 @@ class LabSepp:
 def unverified_claim(text: str, name: str) -> object:
     """Return one claim without checking the seal. Use it only to refuse, never to allow."""
     try:
-        claims = json.loads(bytes.fromhex(text.split(".")[0]))
-    except (AttributeError, ValueError):
+        return jws.read(text)[1].get(name)
+    except jws.JwsError:
         return None
-    return claims.get(name) if isinstance(claims, dict) else None
 
 
 class _Recorded:
@@ -617,7 +700,7 @@ class NfTrustController:
             elif self._bad_reports[name] < policy.reports_needed:
                 reason = "waiting_for_confirmation"
             elif not self._enforcer.isolate(name):
-                reason = "last_function_of_its_type"
+                reason = "limit_for_automatic_isolation"
             else:
                 return self._record(name, "monitor", NfAction.ISOLATE, "trust_lost")
             return self._record(name, "monitor", NfAction.REVIEW, reason)

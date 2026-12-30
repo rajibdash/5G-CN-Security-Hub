@@ -22,7 +22,9 @@
 - `scripts/measure_endurance.py` measures many path reports at once, a silent watchdog, and a long run.
 - A design for [zero trust between network functions](docs/design/zero-trust-sba.md), with a lab model in `security_hub.hub.sba`, a demo, and tests. It covers tokens, proxies, roaming, micro-segmentation, and isolating a compromised function.
 - A lab proxy that watches signaling (`security_hub.hub.sba_proxy`), and an XDP filter that separates network functions (`bpf/sba_segments.bpf.c`).
-- `scripts/measure_sba.py` measures what the checks between network functions cost and stop. It needs the `h2` package.
+- An NRF, a producer, and a proxy that run over HTTP/2 and mutual TLS (`security_hub.hub.sba_service`), with the paths, tokens, certificates, and errors of 3GPP as far as the lab uses them. They need the new optional extra `sba`.
+- Isolations of network functions can be stored, so that they survive a restart of the NRF.
+- `scripts/measure_sba.py` measures what the checks between network functions cost and stop. It needs the `sba` extra.
 - The poster is also available as a [JPEG](docs/poster.jpg).
 
 ### Fixed

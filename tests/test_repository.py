@@ -62,6 +62,7 @@ class RepositoryTests(TestCase):
             (CodeSafetyAgent(), "scripts/a.py", "import pickle\n", 1),
             (CodeSafetyAgent(), "scripts/a.py", "def (\n", 1),
             (CodeSafetyAgent(), "src/a.py", "import socket\n", 1),
+            (CodeSafetyAgent(), "src/security_hub/hub/sba_service.py", "import socket\n", 1),
             (CodeSafetyAgent(), "src/a.py", "from urllib.request import urlopen\n", 1),
             (PurposeAgent(), "src/a.py", "f(\n  executable=True)\n", 2),
             (SupplyChainAgent(), workflow, "on: push\n", 0),
@@ -81,6 +82,9 @@ class RepositoryTests(TestCase):
             "import subprocess\nsubprocess.run(['x'], shell=False)\n"
         )
         self.assertEqual(self.inspect(CodeSafetyAgent(), {"src/a.py": text}), [])
+        for name in ("service", "http2"):
+            files = {f"src/security_hub/hub/{name}.py": "import socket\n"}
+            self.assertEqual(self.inspect(CodeSafetyAgent(), files), [])
         self.assertEqual(
             self.inspect(DocumentationAgent(), {"a.md": "```\n[x](no.md)\n```\n"}),
             ["pyproject.toml:1"],
