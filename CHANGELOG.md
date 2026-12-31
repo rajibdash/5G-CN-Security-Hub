@@ -53,6 +53,7 @@
 - **Changed imports:** the agent modules moved to `security_hub.agents.identity` and `security_hub.agents.analysis`. Names imported from `security_hub.agents` itself work as before.
 - Fixed: the tests stopped with an import error when they were started with `discover -s tests`, as the CI does. The type check needed packages that the CI did not install. One test needed a file that the source archive does not have, which stopped the delivery check.
 - Removed the page with BibTeX entries for the sources. The entry for this project stays in the README.
+- The PDF edition is now a research report: a full cover picture, a title page, an abstract with keywords, chapters from introduction to conclusion, numbered figures, and numbered references. The new page on [research questions and method](docs/project/research-method.md) belongs to it.
 - A chapter on [security contexts](docs/design/security-hub-design.md#security-contexts): the keys, counters, and states of 3GPP, the context that the Hub decides with, how both meet, and which attacks stay open.
 - `AGENTS.md` with the rules and commands for AI tools, and quick links at the top of the README.
 - `validators.toml` links each claim to its proof, and `scripts/data/validate_claims.py` checks all of them offline in seconds.

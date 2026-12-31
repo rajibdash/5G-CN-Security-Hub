@@ -351,7 +351,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 | --- | --- |
 | [Project poster](docs/poster/poster.md) | One-page visual summary of the problem, architecture, flows, results, and status |
 | [Complete design document](docs/design/security-hub-design.md) | Main design: layered controls, network flows, zero-trust access, and vulnerability review |
-| [Full PDF edition](docs/security-hub-framework-design-for-5g-core-networks.pdf) | Consolidated, print-formatted documentation authored by Rajib Dash |
+| [Full PDF edition](docs/security-hub-framework-design-for-5g-core-networks.pdf) | The whole work as one research report by Rajib Dash, with abstract, numbered figures, and references |
 | [Scope and limitations](docs/project/scope.md) | Which functions of the design are built, partly built, or missing, what the AI part is, and who can use this repository |
 | [Customer delivery guide](DELIVERY.md) | Package contents, installation, demonstrations, and limitations |
 | [Deployment guide](docs/guides/deployment.md) | Direct and container installation, checks, safe operation, and removal |
@@ -502,12 +502,14 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── deployment.md                                       # Deployment guide
 │   │   └── pypi.md                                             # Project page shown on PyPI
 │   ├── poster/                                                 # The project on one page
+│   │   ├── cover.svg                                           # Cover picture of the PDF edition
 │   │   ├── poster.jpg                                          # Poster image as JPEG, for sharing
 │   │   ├── poster.md                                           # One-page visual summary
 │   │   └── poster.svg                                          # Poster image shown in poster.md
 │   ├── project/                                                # Scope, state, and conclusions of the project
 │   │   ├── conclusion.md                                       # Conclusions and next steps
 │   │   ├── reference-synthesis.md                              # Summary of the reference material
+│   │   ├── research-method.md                                  # Abstract, research questions, and method
 │   │   ├── scope.md                                            # Scope, limitations, and who can use it
 │   │   ├── status.md                                           # Status tracker
 │   │   └── use-cases.md                                        # What the Hub is for, and what is not covered

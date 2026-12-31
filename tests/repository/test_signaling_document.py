@@ -156,3 +156,39 @@ class PrintTests(TestCase):
                 self.assertEqual(opening.count("style="), 1)
                 self.assertEqual(after.partition("<defs")[2], before.partition("<defs")[2])
         self.assertEqual(fit("<svg>no size</svg>"), "<svg>no size</svg>")
+
+    def test_the_report_has_every_design_document_and_all_its_parts(self) -> None:
+        import build_pdf  # type: ignore[import-not-found]
+
+        sources = {part.source for part in build_pdf.PARTS}
+        design = {path.relative_to(ROOT).as_posix() for path in (ROOT / "docs/design").glob("*.md")}
+        self.assertEqual(design - sources, set())
+        labels = [part.label for part in build_pdf.PARTS]
+        chapters = [name for name in labels if name.startswith("Chapter")]
+        self.assertEqual(chapters, [f"Chapter {n}" for n in range(1, len(chapters) + 1)])
+        book = build_pdf.Book("1 January 2027", "")
+        text = book.html({})
+        places = [text.index(mark) for mark in (
+            '<section class="cover"><svg', "<h2>Abstract</h2>", "<h2>Keywords</h2>",
+            "<h2>Table of Contents</h2>", "<h2>List of Figures</h2>", 'id="chapter-1"',
+            'id="references"', 'id="chapter-a"')]
+        self.assertEqual(places, sorted(places))
+        self.assertIn(f'<div class="author">{build_pdf.AUTHOR}</div>', text[:places[1]])
+        self.assertLessEqual(len(book.keywords.split(";")), 10)
+        cited = {int(number) for number in re.findall(r'href="#reference-(\d+)"', text)}
+        listed = [int(number) for number in re.findall(r'<li id="reference-(\d+)"', text)]
+        self.assertEqual(sorted(cited), listed)
+        self.assertGreater(len(listed), 20)
+
+    def test_only_works_of_others_are_references(self) -> None:
+        import build_pdf  # type: ignore[import-not-found]
+
+        works = build_pdf.References()
+        here = build_pdf.REPOSITORY + "/blob/main/"
+        self.assertEqual(works.cite("#chapter-4", "Design"), 0)
+        self.assertEqual(works.cite(here + "README.md", "README"), 0)
+        self.assertEqual(works.cite("https://a.example/x#5", "clause 5"), 1)
+        self.assertEqual(works.cite(here + "references/research/5g-bit-flipping-attack.pdf", "Kim"), 2)
+        self.assertEqual(works.cite("https://a.example/x/", "The name of <A>"), 1)
+        self.assertIn("The name of &lt;A&gt;. ", works.html())
+        self.assertIn("Bit-Flipping Attack Exploration", works.html())

@@ -2,7 +2,11 @@
 
 """
 Author: Rajib Dash
-Description: Build the consolidated PDF edition from the repository Markdown.
+Description: Build the PDF edition, a research report, from the repository Markdown.
+
+The order follows the usual one of technical reports, as NIST describes it after ANSI/NISO
+Z39.18: cover, title page, abstract and keywords, contents, list of figures, body, references,
+and appendices. Links to other works become numbered references.
 
 Requires Google Chrome or Chromium plus ``pip install markdown-it-py pygments
 pypdf``. Mermaid is loaded from a pinned CDN URL unless ``--mermaid`` names a
@@ -38,11 +42,15 @@ OUTPUT = ROOT / "docs" / "security-hub-framework-design-for-5g-core-networks.pdf
 REPOSITORY = "https://github.com/rajibdash/5G-CN-Security-Hub"
 MERMAID = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js"
 TITLE = "Security Hub Framework Design for 5G Core Networks"
+SUBTITLE = "Access security for devices, AI agents, and network functions in mission-critical 5G and 6G"
+AUTHOR = "Rajib Dash"
+COVER = ROOT / "docs/poster/cover.svg"
+FRONT = "docs/project/research-method.md"  # Has the abstract and the keywords
 
 
 @dataclass(frozen=True)
 class Part:
-    """One part of the PDF: a source document, its title, and its summary."""
+    """One chapter or appendix: a source document, its title, and its summary."""
 
     label: str
     title: str
@@ -50,46 +58,56 @@ class Part:
     summary: str
     sections: tuple[str, ...] = ()  # Level-two headings to print; empty means all
     image: str = ""  # SVG file to print below the part opener
+    group: str = ""  # Set for the first chapter of a group
 
     @property
     def number(self) -> str:
-        """The part number or appendix letter."""
+        """The chapter number or appendix letter."""
         return self.label.split()[-1]
 
     @property
     def anchor(self) -> str:
         """The link target of the part's first page."""
-        return f"part-{self.number.lower()}"
+        return f"chapter-{self.number.lower()}"
 
 
 PARTS = (
     Part(
-        "Part 1",
-        "Project Poster",
-        "docs/poster/poster.md",
-        "A visual summary of the whole project: the problem, the architecture, how a "
-        "device gets access, the simulation results, and what exists today.",
-        image="docs/poster/poster.svg",
-    ),
-    Part(
-        "Part 2",
+        "Chapter 1",
         "Overview and Background",
         "README.md",
         "Explains why a Security Hub is needed: operational resilience, AI-related "
         "cryptographic risk, and the move to post-quantum cryptography. It then lists "
         "the telecom security standards that the design builds on.",
         ("Overview", "Background", "Mission-Critical Standards"),
+        group="Introduction",
     ),
     Part(
-        "Part 3",
+        "Chapter 2",
+        "Research Questions and Method",
+        "docs/project/research-method.md",
+        "States the questions of this work with short answers, its contributions, the method, "
+        "and what limits the validity of the results.",
+        ("Research questions", "Contributions", "Method", "Threats to validity"),
+    ),
+    Part(
+        "Chapter 3",
+        "Security Reference Synthesis",
+        "docs/project/reference-synthesis.md",
+        "Summarizes the source publications, their limits, and what each one means for "
+        "the Security Hub design.",
+    ),
+    Part(
+        "Chapter 4",
         "Security Hub Design for 5G Core Networks",
         "docs/design/security-hub-design.md",
         "The main design. It covers recommended technologies, layered controls, the 5G "
         "SA, EPC, and EN-DC network flows, zero-trust access, cyberphysical security, "
         "and a review of 5G control-plane and user-plane vulnerabilities.",
+        group="Design",
     ),
     Part(
-        "Part 4",
+        "Chapter 5",
         "Implementation Design Notes",
         "docs/design/design-notes.md",
         "Turns the design into components. It describes where the Hub sits, how it "
@@ -97,7 +115,7 @@ PARTS = (
         "untrusted device is held in a quarantine slice.",
     ),
     Part(
-        "Part 5",
+        "Chapter 6",
         "Security Algorithms for On-Device AI Agents",
         "docs/design/security-algorithms.md",
         "Lists every security algorithm that protects an on-device AI agent with a 5G SA "
@@ -105,7 +123,38 @@ PARTS = (
         "still open.",
     ),
     Part(
-        "Part 6",
+        "Chapter 7",
+        "Zero Trust for the Service-Based Architecture",
+        "docs/design/zero-trust-sba.md",
+        "Covers trust between network functions: how each request is checked, how "
+        "micro-segmentation, API security, and eBPF fit together, how a compromised "
+        "function is isolated, and how this maps to NIST and 3GPP.",
+    ),
+    Part(
+        "Chapter 8",
+        "Security of the SA Core, the PS Domain, and the AI Domain",
+        "docs/design/ps-and-ai-domain-security.md",
+        "Goes through every function of the 5G standalone core with its threat and state, "
+        "and shows how AI agents on devices and at edge sites could attack the PS domain "
+        "through the AI domain, what stops each attack, and what stays open.",
+    ),
+    Part(
+        "Chapter 9",
+        "Agentic AI Identity and Access Management",
+        "docs/design/agentic-ai-identity-framework.md",
+        "Shows how AI agents receive verifiable identities, narrow and short-lived "
+        "permissions, and coordinated revocation, and gives a phased plan for adding "
+        "these controls around a 5G core.",
+    ),
+    Part(
+        "Chapter 10",
+        "Security of Voice over 5G and 6G",
+        "docs/design/voice-security.md",
+        "Covers voice calls over 5G (VoNR) and what is known about them in 6G: attacks, the "
+        "checks of each step, emergency calls, and hidden data in a voice flow.",
+    ),
+    Part(
+        "Chapter 11",
         "Security When Ground and Satellite Networks Connect",
         "docs/design/ntn-security.md",
         "Describes what changes when a device moves between a ground network and a "
@@ -114,7 +163,7 @@ PARTS = (
         "verify it with open-source 5G software.",
     ),
     Part(
-        "Part 7",
+        "Chapter 12",
         "Security When the Hub Is Down or Overloaded",
         "docs/design/hub-outage-security.md",
         "Describes the threats while the Hub is down, frozen, or overloaded, how fast "
@@ -122,14 +171,14 @@ PARTS = (
         "withdraws network slices.",
     ),
     Part(
-        "Part 8",
+        "Chapter 13",
         "Hubs on Several Hosts",
         "docs/design/several-hubs.md",
         "Describes how several Hubs work as one, how another one takes over within seconds "
         "without forgetting a decision, which faults were tested, and what stays open.",
     ),
     Part(
-        "Part 9",
+        "Chapter 14",
         "Defense in Depth for the Security Hub",
         "docs/design/defense-in-depth.md",
         "Goes through each layer from the AI agent to the operator: its controls, what "
@@ -138,46 +187,7 @@ PARTS = (
         "clearance.",
     ),
     Part(
-        "Part 10",
-        "Zero Trust for the Service-Based Architecture",
-        "docs/design/zero-trust-sba.md",
-        "Covers trust between network functions: how each request is checked, how "
-        "micro-segmentation, API security, and eBPF fit together, how a compromised "
-        "function is isolated, and how this maps to NIST and 3GPP.",
-    ),
-    Part(
-        "Part 11",
-        "Security of the SA Core, the PS Domain, and the AI Domain",
-        "docs/design/ps-and-ai-domain-security.md",
-        "Goes through every function of the 5G standalone core with its threat and state, "
-        "and shows how AI agents on devices and at edge sites could attack the PS domain "
-        "through the AI domain, what stops each attack, and what stays open.",
-    ),
-    Part(
-        "Part 12",
-        "Security of Voice over 5G and 6G",
-        "docs/design/voice-security.md",
-        "Covers voice calls over 5G (VoNR) and what is known about them in 6G: attacks, the "
-        "checks of each step, emergency calls, and hidden data in a voice flow.",
-    ),
-    Part(
-        "Part 13",
-        "Threat and Risk Analysis",
-        "docs/design/threat-and-risk-analysis.md",
-        "Rates each threat and shows what prevents, detects, and stops it, with a test as "
-        "proof. It also lists the threats that nothing here handles, and the weaknesses "
-        "of the code.",
-    ),
-    Part(
-        "Part 14",
-        "Agentic AI Identity and Access Management",
-        "docs/design/agentic-ai-identity-framework.md",
-        "Shows how AI agents receive verifiable identities, narrow and short-lived "
-        "permissions, and coordinated revocation, and gives a phased plan for adding "
-        "these controls around a 5G core.",
-    ),
-    Part(
-        "Part 15",
+        "Chapter 15",
         "6G Access-Stratum Security",
         "docs/design/6g-access-stratum-security.md",
         "Looks ahead to 6G radio security: 256-bit algorithms, authenticated "
@@ -185,7 +195,7 @@ PARTS = (
         "against false base stations, and key separation.",
     ),
     Part(
-        "Part 16",
+        "Chapter 16",
         "AI Infusion in the 6G Core",
         "docs/design/6g-core-ai-infusion.md",
         "Compares AI placed inside network functions with a separate AI subsystem, and "
@@ -193,57 +203,62 @@ PARTS = (
         "authority over network actions.",
     ),
     Part(
-        "Part 17",
+        "Chapter 17",
+        "Threat and Risk Analysis",
+        "docs/design/threat-and-risk-analysis.md",
+        "Rates each threat and shows what prevents, detects, and stops it, with a test as "
+        "proof. It also lists the threats that nothing here handles, and the weaknesses "
+        "of the code.",
+        group="Threats",
+    ),
+    Part(
+        "Chapter 18",
         "OTA Bit-Flip Simulation Design",
         "docs/design/ota-bit-flip-simulation-design.md",
         "Specifies a safe, isolated simulation of bit-flipping attacks on encrypted 5G "
         "traffic, with worked examples, outcome metrics, acceptance gates, and the "
         "status of the current implementation.",
+        group="Experiments",
     ),
     Part(
-        "Part 18",
+        "Chapter 19",
         "AI Agents and ML Baseline Guide",
         "docs/guides/ai-agents.md",
         "A practical guide to the prototype code: safety boundaries, components, "
         "training the baseline model, and running the demonstrations.",
     ),
     Part(
-        "Part 19",
-        "Deployment Guide",
-        "docs/guides/deployment.md",
-        "Explains how to install the prototype directly or in a container, check that "
-        "it works, operate it safely in a lab, and remove it.",
-    ),
-    Part(
-        "Part 20",
-        "Simulation Results",
-        "docs/evidence/results.md",
-        "Lists how many altered packets each protection mode let through, measured over "
-        "five independent runs of 5,000 packets for each attack.",
-    ),
-    Part(
-        "Part 21",
-        "Claims and Measurements",
-        "docs/evidence/measurements.md",
-        "Compares each claim with the measured value, shows plots of the results, and names "
-        "the claims that do not hold.",
-    ),
-    Part(
-        "Part 22",
+        "Chapter 20",
         "Use Cases",
         "docs/project/use-cases.md",
         "Describes twelve uses of the Hub, how to try each one, the test that proves it, and "
         "the cases that are not covered.",
     ),
     Part(
-        "Part 23",
+        "Chapter 21",
+        "Simulation Results",
+        "docs/evidence/results.md",
+        "Lists how many altered packets each protection mode let through, measured over "
+        "five independent runs of 5,000 packets for each attack.",
+        group="Results",
+    ),
+    Part(
+        "Chapter 22",
+        "Claims and Measurements",
+        "docs/evidence/measurements.md",
+        "Compares each claim with the measured value, shows plots of the results, and names "
+        "the claims that do not hold.",
+    ),
+    Part(
+        "Chapter 23",
         "Scope and Limitations",
         "docs/project/scope.md",
         "Defines what the project covers and what it does not, lists its limitations and "
         "their consequences, compares the design with the code, and says who can use it.",
+        group="Discussion and Conclusion",
     ),
     Part(
-        "Part 24",
+        "Chapter 24",
         "Conclusion",
         "docs/project/conclusion.md",
         "Summarizes what the design establishes, what the prototype shows, the limits "
@@ -251,13 +266,22 @@ PARTS = (
     ),
     Part(
         "Appendix A",
-        "Security Reference Synthesis",
-        "docs/project/reference-synthesis.md",
-        "Summarizes the source publications, their limits, and what each one means for "
-        "the Security Hub design.",
+        "Project Poster",
+        "docs/poster/poster.md",
+        "A visual summary of the whole project: the problem, the architecture, how a "
+        "device gets access, the simulation results, and what exists today.",
+        image="docs/poster/poster.svg",
+        group="Appendices",
     ),
     Part(
         "Appendix B",
+        "Deployment Guide",
+        "docs/guides/deployment.md",
+        "Explains how to install the prototype directly or in a container, check that "
+        "it works, operate it safely in a lab, and remove it.",
+    ),
+    Part(
+        "Appendix C",
         "Repository Guide and Sources",
         "README.md",
         "Lists the commands for getting started, the files in the repository, the "
@@ -266,20 +290,35 @@ PARTS = (
     ),
 )
 
+REFERENCES_ROW = (
+    '<tr><td><a href="#references">References</a></td><td><strong>Works of others</strong><br>'
+    'Numbered in the order in which the text mentions them.</td><td class="page">{}</td></tr>'
+)
+
 STYLE = """
 @page { size: A4; margin: 20mm 17mm 18mm;
   @top-left { content: "Security Hub Framework Design for 5G Core Networks"; font: 8pt Helvetica, Arial, sans-serif; color: #5b6b7c; }
-  @bottom-left { content: "Rajib Dash | EDITION_DATE"; font: 8pt Helvetica, Arial, sans-serif; color: #5b6b7c; }
+  @bottom-left { content: "Rajib Dash | Research report | EDITION_DATE"; font: 8pt Helvetica, Arial, sans-serif; color: #5b6b7c; }
   @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 8pt Helvetica, Arial, sans-serif; color: #5b6b7c; } }
-@page cover { @top-left { content: none; } @bottom-left { content: none; } @bottom-right { content: none; } }
+@page cover { margin: 0; @top-left { content: none; } @bottom-left { content: none; } @bottom-right { content: none; } }
 PART_PAGES
 * { box-sizing: border-box; }
 body { font: 10pt/1.5 Helvetica, Arial, sans-serif; color: #1c2733; margin: 0; }
-.cover { page: cover; padding-top: 55mm; }
-.cover h1 { font-size: 32pt; line-height: 1.15; border: 0; margin: 0 0 8mm; }
-.cover .sub { font-size: 13pt; color: #44566a; margin-bottom: 40mm; }
-.cover dt { font-size: 8pt; color: #5b6b7c; margin-top: 5mm; }
-.cover dd { margin: 0; font-size: 11pt; }
+.cover { page: cover; position: relative; width: 100%; aspect-ratio: 210 / 296.8; overflow: hidden; color: #fff; }
+.cover > svg { position: absolute; left: 0; top: 0; width: 100%; height: auto; }
+.cover .top { position: absolute; left: 20mm; right: 20mm; top: 17mm; }
+.cover .kind { font-size: 10.5pt; font-weight: bold; letter-spacing: 1.2mm; color: #5cc8ff; }
+.cover h1 { font-size: 30pt; line-height: 1.12; border: 0; color: #fff; margin: 4mm 0; padding: 0; }
+.cover .sub { font-size: 12.5pt; line-height: 1.4; text-wrap: balance; color: #d9ecfb; }
+.cover .foot { position: absolute; left: 20mm; right: 20mm; bottom: 13mm; display: flex; justify-content: space-between; align-items: flex-end; font-size: 10pt; color: #d9ecfb; }
+.cover .author { font-size: 21pt; font-weight: bold; color: #fff; } .cover .right { text-align: right; }
+.titlepage h1 { font-size: 25pt; border: 0; margin: 22mm 0 4mm; padding: 0; } .titlepage .sub { font-size: 13pt; color: #44566a; }
+.titlepage .by { font-size: 15pt; font-weight: bold; margin: 14mm 0 10mm; } .titlepage table { font-size: 9.5pt; }
+.titlepage th { width: 38mm; } .abstract p { font-size: 10.5pt; line-height: 1.6; text-align: justify; }
+.group { font-size: 12.5pt; font-weight: bold; color: #fff; background: #12395f; padding: 1mm 3mm; margin-top: 6mm; break-after: avoid; }
+.guide .group td { font-size: 8.5pt; color: #fff; background: #12395f; font-weight: bold; }
+sup.cite { font-size: 6.5pt; line-height: 0; } sup.cite a { overflow-wrap: normal; }
+.references li { font-size: 9pt; margin-bottom: 1.6mm; padding-left: 2mm; break-inside: avoid; } .references .publisher { color: #44566a; }
 .front, article { break-before: page; }
 h1, h2, h3, h4, h5 { color: #12395f; line-height: 1.25; break-after: avoid; }
 h1 { font-size: 21pt; border-bottom: 2px solid #12395f; padding-bottom: 3mm; margin-top: 0; }
@@ -369,6 +408,44 @@ def resolve_link(source: str, target: str, anchors: set[str]) -> str:
     kind = "tree" if path.endswith("/") else "blob"
     suffix = f"#{fragment}" if fragment else ""
     return f"{REPOSITORY}/{kind}/main/{resolved}{suffix}"
+
+
+class References:
+    """Numbers the works of others in the order in which the text links to them."""
+
+    def __init__(self) -> None:
+        self._titles: dict[str, str] = {}
+        library = (ROOT / "references/README.md").read_text(encoding="utf-8")
+        self._library = {
+            f"{REPOSITORY}/blob/main/references/{path}": (title, publisher)
+            for title, path, publisher in re.findall(
+                r"^\| \[(.+?)\]\(([\w/.-]+\.pdf)\) \| (.+?) \|", library, re.MULTILINE)
+        }
+
+    def cite(self, link: str, text: str) -> int:
+        """Return the number of a work, or 0 if the link leads into this project."""
+        link = link.partition("#")[0].rstrip("/")
+        if not link.startswith("http") or (
+            link.startswith(REPOSITORY) and link not in self._library
+        ):
+            return 0
+        text = " ".join(text.split())
+        # The longest text names a work best. Others only say "clause 5"
+        if len(text) > len(self._titles.setdefault(link, text)) and not text.startswith("http"):
+            self._titles[link] = text
+        return list(self._titles).index(link) + 1
+
+    def html(self) -> str:
+        """Return the list of all works that were cited."""
+        items = []
+        for number, (link, text) in enumerate(self._titles.items(), 1):
+            title, publisher = self._library.get(link, (text, ""))
+            publisher = publisher.rstrip(".")
+            shown = "" if title.startswith("http") else html.escape(title) + ". "
+            by = f'<span class="publisher">{html.escape(publisher)}.</span> ' if publisher else ""
+            address = html.escape(link)
+            items.append(f'<li id="reference-{number}">{shown}{by}<a href="{address}">{address}</a></li>')
+        return "<ol>" + "".join(items) + "</ol>"
 
 
 def render_code(content: str, language: str) -> str:
@@ -483,7 +560,8 @@ def heading_anchors(part: Part, tokens: list[Token]) -> dict[int, str]:
 
 
 def render_part(
-    part: Part, tokens: list[Token], ids: dict[int, str], anchors: set[str]
+    part: Part, tokens: list[Token], ids: dict[int, str], anchors: set[str],
+    references: References,
 ) -> tuple[str, list[Entry], list[Entry]]:
     """Return a part as HTML, with its contents entries and diagrams."""
     sections, diagrams = [], []
@@ -491,6 +569,16 @@ def render_part(
         part, [heading_text(tokens[i + 1]) for i in ids if tokens[i].tag == "h2"]
     )
     heading = part.title
+
+    def figure(title: str, content: str) -> str:
+        """Number a figure, add it to the list, and return it with its caption."""
+        anchor = f"{part.anchor}-figure-{len(diagrams) + 1}"
+        title = re.sub(r"^Figure \d+ \S ", "", title)  # The source has a number of its own
+        caption = f"Figure {part.number}.{len(diagrams) + 1}. {title}"
+        diagrams.append(Entry(2, anchor, caption))
+        return (f'<figure id="{anchor}">{content}'
+                f"<figcaption>{html.escape(caption)}</figcaption></figure>")
+
     for index, token in enumerate(tokens):
         if index in ids:
             token.attrSet("id", ids[index])
@@ -506,26 +594,34 @@ def render_part(
                 if level == 2 or numbered != title:
                     sections.append(Entry(level, ids[index], numbered))
         elif token.type == "fence" and token.info.strip() == "mermaid":
-            anchor = f"{part.anchor}-diagram-{len(diagrams) + 1}"
             named = re.search(r"^\s*accTitle: (.+)$", token.content, re.MULTILINE)
             title = named[1] if named else heading
-            repeats = sum(entry.title.startswith(title) for entry in diagrams)
-            caption = title + (f" ({repeats + 1})" if repeats else "")
-            diagrams.append(Entry(2, anchor, caption))
-            token.type, token.content = "html_block", (
-                f'<figure id="{anchor}"><div class="mermaid">'
-                f"{html.escape(token.content)}</div>"
-                f"<figcaption>{html.escape(caption)}</figcaption></figure>"
+            token.type, token.content = "html_block", figure(
+                title, f'<div class="mermaid">{html.escape(token.content)}</div>'
             )
+        href = text = ""
         for child in token.children or []:
+            alternative = child.content
             if child.type == "image" and str(child.attrGet("src")).endswith(".svg"):
                 # Inline, because the page is printed without access to other files
                 picture = (ROOT / part.source).parent / str(child.attrGet("src"))
                 child.type = "html_inline"
-                child.content = fit(picture.read_text(encoding="utf-8"))
+                drawing = fit(picture.read_text(encoding="utf-8"))
+                if token.children == [child]:  # Alone in its paragraph, so it is a figure
+                    drawing = figure(alternative, drawing)
+                    tokens[index - 1].hidden = tokens[index + 1].hidden = True
+                child.content = drawing
             if child.type == "link_open":
                 href = resolve_link(part.source, str(child.attrGet("href")), anchors)
                 child.attrSet("href", href)
+                text = ""
+            elif child.type == "link_close" and token.type == "inline" and index - 1 not in ids:
+                if number := references.cite(href, text):
+                    child.type, child.tag = "html_inline", ""
+                    child.content = (f'</a><sup class="cite"><a href="#reference-{number}">'
+                                     f"[{number}]</a></sup>")
+            else:
+                text += child.content
     markdown = MarkdownIt("commonmark", {"html": True}).enable("table")
     markdown.add_render_rule(
         "fence",
@@ -559,8 +655,9 @@ class Book:
         parsed = [(part, parse(part)) for part in PARTS]
         identifiers = [heading_anchors(part, tokens) for part, tokens in parsed]
         anchors = {anchor for ids in identifiers for anchor in ids.values()}
+        self.references = References()
         self.parts = [
-            (part, *render_part(part, tokens, ids, anchors))
+            (part, *render_part(part, tokens, ids, anchors, self.references))
             for (part, tokens), ids in zip(parsed, identifiers)
         ]
         self.diagrams = [entry for *_, found in self.parts for entry in found]
@@ -568,7 +665,56 @@ class Book:
             anchor
             for part, _, sections, found in self.parts
             for anchor in (part.anchor, *(e.anchor for e in (*sections, *found)))
-        ]
+        ] + ["references"]
+        project = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        self.version = re.findall(r'^version = "(.+)"$', project, re.MULTILINE)[0]
+        front = (ROOT / FRONT).read_text(encoding="utf-8")
+        self.abstract, self.keywords = (
+            front.split(f"\n## {name}\n")[1].split("\n## ")[0].strip()
+            for name in ("Abstract", "Keywords")
+        )
+
+    def cover(self) -> str:
+        """Return the cover: the picture on the full page, the title, and the author."""
+        picture = COVER.read_text(encoding="utf-8")
+        return (
+            f'<section class="cover">{picture}<div class="top"><div class="kind">RESEARCH REPORT</div>'
+            f'<h1>{TITLE}</h1><div class="sub">{SUBTITLE}</div></div>'
+            f'<div class="foot"><div>Author<div class="author">{AUTHOR}</div></div>'
+            f'<div class="right">{self.edition}<br>Version {self.version}, research prototype<br>'
+            f'{REPOSITORY.removeprefix("https://")}</div></div></section>'
+        )
+
+    def title_page(self) -> str:
+        """Return the page that identifies the report, followed by abstract and keywords."""
+        rows = "".join(f"<tr><th>{name}</th><td>{value}</td></tr>" for name, value in (
+            ("Type of document", "Research report with a software prototype. Self-published, not peer reviewed"),
+            ("Date and version", f"{self.edition}, describes the state after version {self.version}"),
+            ("Repository", f'<a href="{REPOSITORY}">{REPOSITORY.removeprefix("https://")}</a>'),
+            ("License", "GPL-3.0-only. The publications in the references belong to their publishers"),
+            ("How to cite", f"See section C.4, or use: {AUTHOR}, <em>{TITLE}</em>, {self.edition}"),
+            ("Cover picture", "The vision of this work: devices and AI agents reach the core only through "
+                              "the Hub, one that is not trusted is stopped, and a person decides. "
+                              "It is an illustration, not a network plan"),
+        ))
+        return (
+            f'<section class="front titlepage"><h1>{TITLE}</h1><div class="sub">{SUBTITLE}</div>'
+            f'<div class="by">{AUTHOR}</div><table>{rows}</table>'
+            "<h2>Disclaimer</h2><p>This is a research design and an isolated prototype. It is not a "
+            "production security product, not evidence of compliance with 3GPP, and was never connected "
+            "to a commercial core or a radio. Check standards against the applicable edition before use.</p>"
+            '</section><section class="front abstract"><h2>Abstract</h2>'
+            f'{MarkdownIt("commonmark").render(self.abstract)}'
+            f"<h2>Keywords</h2><p>{html.escape(self.keywords)}</p></section>"
+        )
+
+    def reference_list(self) -> str:
+        """Return the list of the works that the text cites."""
+        return (
+            '<article id="references" class="references"><h1>References</h1><p>These works are linked '
+            "from the text, in the order of their first mention. Titles are those used in the text or "
+            f"in the reference library of the project.</p>{self.references.html()}</article>"
+        )
 
     def html(self, pages: dict[str, int]) -> str:
         """Return the complete document with the given page numbers."""
@@ -578,8 +724,24 @@ class Book:
                 f"<i></i><b>{pages.get(anchor, 0)}</b></a>"
             )
 
+        groups = [part.group for part in PARTS if part.group]
+
+        def group(part: Part, form: str) -> str:
+            """Return a line for the group, if this chapter is its first one."""
+            if not part.group:
+                return ""
+            number = groups.index(part.group)
+            name = part.group if number == len(groups) - 1 else (
+                f"Part {('I', 'II', 'III', 'IV', 'V', 'VI')[number]}: {part.group}")
+            before = ""
+            if number == len(groups) - 1:
+                before = REFERENCES_ROW.format(pages.get("references", 0)) if "<tr" in form else (
+                    row("part", "references", "References"))
+            return before + form.format(name)
+
         contents = "".join(
-            row("part", part.anchor, f"{part.label}. {part.title}")
+            group(part, '<div class="group">{}</div>')
+            + row("part", part.anchor, f"{part.label}. {part.title}")
             + "".join(row(f"l{e.level}", e.anchor, e.title) for e in sections)
             for part, _, sections, _ in self.parts
         )
@@ -590,7 +752,8 @@ class Book:
             if found
         )
         glance = "".join(
-            f'<tr><td><a href="#{part.anchor}">{part.label}</a></td>'
+            group(part, '<tr class="group"><td colspan="3">{}</td></tr>')
+            + f'<tr><td><a href="#{part.anchor}">{part.label}</a></td>'
             f"<td><strong>{html.escape(part.title)}</strong><br>"
             f"{html.escape(part.summary)}</td>"
             f'<td class="page">{pages.get(part.anchor, 0)}</td></tr>'
@@ -605,21 +768,18 @@ class Book:
         style = STYLE.replace("EDITION_DATE", self.edition).replace(
             "PART_PAGES", part_pages
         )
-        body = "".join(article for _, article, _, _ in self.parts)
+        body = "".join(
+            (self.reference_list() if part.label == "Appendix A" else "") + article
+            for part, article, _, _ in self.parts
+        )
         return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{TITLE}</title>
 <style>{style}{HtmlFormatter().get_style_defs(".highlight")}</style></head><body>
-<section class="cover"><h1>{TITLE}</h1>
-<div class="sub">Architecture, mission-critical security, AI-enabled operations, 6G research directions, and implementation guidance</div>
-<dl><dt>Author</dt><dd>Rajib Dash</dd><dt>Edition</dt><dd>{self.edition}, research design</dd>
-<dt>Repository</dt><dd><a href="{REPOSITORY}">{REPOSITORY.removeprefix("https://")}</a></dd></dl></section>
-<section class="front"><h2>About This Document</h2>
-<p>This document proposes a Network Security Hub that assesses and clears devices before they access a 5G Core network. It describes the design, the supporting research, and a small software prototype.</p>
-<p>It is a research design and an isolated prototype, not a production 5G security product or evidence of standards compliance. Check standards and external publications against the applicable edition before implementation.</p>
-<p>Sections are numbered by part. Where the text of a part mentions another section by number, it means a section of the same part: "Section 5" in Part 10 is section 10.5.</p>
-<h2>Document Guide</h2>
-<table class="guide"><thead><tr><th style="width: 23mm">Part</th><th>What it covers</th><th style="width: 14mm">Page</th></tr></thead><tbody>{glance}</tbody></table></section>
+{self.cover()}{self.title_page()}
+<section class="front"><h2>Document Guide</h2>
+<p>Sections and figures are numbered by chapter. Where the text mentions another section by number, it means a section of the same chapter: "Section 5" in Chapter 7 is section 7.5. Numbers in brackets, such as [1], lead to the references.</p>
+<table class="guide"><thead><tr><th style="width: 23mm">Chapter</th><th>What it covers</th><th style="width: 14mm">Page</th></tr></thead><tbody>{glance}</tbody></table></section>
 <section class="front toc"><h2>Table of Contents</h2>{contents}</section>
-<section class="front toc diagrams"><h2>List of Diagrams</h2>{figures}</section>
+<section class="front toc diagrams"><h2>List of Figures</h2>{figures}</section>
 {body}<script src="{html.escape(self.mermaid)}"></script><script>{RENDER}</script></body></html>"""
 
 
@@ -707,15 +867,16 @@ def main() -> None:
         writer.add_metadata(
             {
                 "/Title": TITLE,
-                "/Author": "Rajib Dash",
-                "/Subject": "Consolidated documentation for the 5G Core Security Hub",
+                "/Author": AUTHOR,
+                "/Subject": SUBTITLE,
+                "/Keywords": book.keywords,
             }
         )
         args.output.parent.mkdir(parents=True, exist_ok=True)
         writer.write(args.output)
     print(
         f"Created {args.output}: {len(reader.pages)} pages, "
-        f"{len(book.diagrams)} diagrams"
+        f"{len(book.diagrams)} figures"
     )
 
 

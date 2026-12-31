@@ -7,12 +7,13 @@ New here? Start with the [poster](poster/poster.md), then see on the [scope page
 | Document | Read it to |
 | --- | --- |
 | [Poster](poster/poster.md) | See the problem, architecture, flows, and results in one place |
-| [PDF edition](security-hub-framework-design-for-5g-core-networks.pdf) | Read or print the documents as one file |
+| [PDF edition](security-hub-framework-design-for-5g-core-networks.pdf) | Read or print everything as one research report, with abstract, numbered figures, and references |
 
 ## Project
 
 | Document | Read it to |
 | --- | --- |
+| [Research questions and method](project/research-method.md) | See the abstract, the questions with short answers, the method, and what limits the results |
 | [Scope and limitations](project/scope.md) | Compare the design with the code, see what the AI part is, and find out whether the project suits you |
 | [Status tracker](project/status.md) | See what is done, partly done, missing, or waiting for a decision |
 | [Use cases](project/use-cases.md) | See what the Hub is for, how to try each case, and which cases are not covered |

@@ -98,7 +98,7 @@ class Program:
         assert self.process.stdout
         self.process.stdout.close()
         if code:
-            raise AssertionError(f"exit status {code}: {self.errors.read_text()[-3000:]}")
+            raise AssertionError(f"exit status {code}: {self.errors.read_text()[-12000:]}")
 
 
 class NativeTestCase(services.NetworkTestCase):
