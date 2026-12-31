@@ -685,7 +685,7 @@ class FakeKernel:
         if action == "dump":
             entries = [{"key": [f"0x{x}" for x in key.split()]} for key in self.pairs]
             return subprocess.CompletedProcess(command, 0, json.dumps(entries).encode())
-        key = " ".join(rest[2:14])
+        key = " ".join(rest[2:38])
         (self.pairs.add if action == "update" else self.pairs.discard)(key)
         return subprocess.CompletedProcess(command, 0, b"")
 
@@ -702,11 +702,12 @@ class SegmentFilterTests(SbaTestCase):
         self.filter = SegmentFilter("/maps", self.nrf.segments, self.addresses)
 
     def test_the_kernel_list_follows_the_nrf(self) -> None:
-        self.kernel.pairs.add("01 01 01 01 02 02 02 02 00 01 00 00")  # Left by an earlier run
+        self.kernel.pairs.add(" ".join(["01"] * 16 + ["02"] * 16 + ["00", "01", "00", "00"]))  # Left by an earlier run
         self.filter.sync()
         self.assertEqual(len(self.kernel.pairs), 6)
         # 10.0.0.1 to 10.0.0.4, port 8443
-        first = "0a 00 00 01 0a 00 00 04 20 fb 00 00"
+        mapped = "00 " * 10 + "ff ff "
+        first = f"{mapped}0a 00 00 01 {mapped}0a 00 00 04 20 fb 00 00"
         self.assertIn(first, self.kernel.pairs)
         self.assertEqual(self.kernel.commands[1], "delete")
         self.nrf.subscribe(self.filter.isolation_changed)
@@ -717,6 +718,13 @@ class SegmentFilterTests(SbaTestCase):
         self.assertEqual(len(self.kernel.pairs), 4)
         self.nrf.register(AMF)
         self.assertIn(first, self.kernel.pairs)
+
+    def test_ipv6_addresses_reach_the_kernel(self) -> None:
+        addresses = {name: (f"fd00::{n}", 8443) for n, name in enumerate(self.addresses, 1)}
+        SegmentFilter("/maps", self.nrf.segments, addresses).sync()
+        self.assertEqual(len(self.kernel.pairs), 6)
+        prefix = "fd " + "00 " * 14
+        self.assertIn(f"{prefix}01 {prefix}04 20 fb 00 00", self.kernel.pairs)
 
     def test_a_failing_filter_does_not_hide_an_isolation_from_others(self) -> None:
         self.nrf.subscribe(self.filter.isolation_changed)
@@ -730,10 +738,17 @@ class SegmentFilterTests(SbaTestCase):
     def test_wrong_addresses_are_refused(self) -> None:
         for changes in list[Any]([
             {ID["amf-1"]: ("10.0.0.2", 1)}, {ID["amf-1"]: ("::1", 1)}, {ID["amf-1"]: ("10.0.0.1", 0)},
-            {ID["amf-1"]: ("10.0.0.1", 65_536)},
+            {ID["amf-1"]: ("10.0.0.1", 65_536)}, {ID["amf-1"]: ("0.0.0.0", 1)},
+            {ID["amf-1"]: ("224.0.0.1", 1)}, {ID["amf-1"]: ("fd00::1", 1)},  # A mixture
+            {ID["amf-1"]: ("::ffff:10.0.0.1", 1)}, {ID["amf-1"]: ("amf.example", 1)},
         ]):
             with self.assertRaises(ValueError):
                 SegmentFilter("/maps", self.nrf.segments, {**self.addresses, **changes})
+        for address in ("::", "ff02::1", "::ffff:10.0.0.1", "fe80::1%eth0", "fd00::1/64", "fd00::2"):
+            changed = {name: (f"fd00::{n}", 1) for n, name in enumerate(self.addresses, 1)}
+            changed[ID["amf-1"]] = (address, 1)
+            with self.subTest(address=address), self.assertRaises(ValueError):
+                SegmentFilter("/maps", self.nrf.segments, changed)
         del self.addresses[ID["udm-1"]]
         with self.assertRaisesRegex(OSError, ID["udm-1"]):
             SegmentFilter("/maps", self.nrf.segments, self.addresses).sync()

@@ -85,7 +85,7 @@ flowchart TB
 
 **Identity comes first.** An IP address says where a packet comes from, not who sent it, and a container's address changes. The lower layers therefore repeat the policy. They do not replace the check of the certificate and the token.
 
-**What the XDP filter lets through:** ARP, TCP to a service port of an allowed pair, and TCP back from that port, unless the packet tries to open a connection. It drops everything else, including IPv6, UDP, fragments, and tagged frames. A new list applies to connections that are already open. If its controller stops, the filter keeps the last list, so that the core goes on working. The filter needs a network that keeps a function from using another one's address.
+**What the XDP filter lets through:** ARP, the two IPv6 messages that find a neighbor's network card, TCP to a service port of an allowed pair, and TCP back from that port, unless the packet tries to open a connection. It drops everything else, including UDP, fragments, tagged frames, IPv6 extension headers, and router advertisements. One list serves IPv4 and IPv6, and an IPv6 packet that poses as an allowed IPv4 address is dropped. A new list applies to connections that are already open. If its controller stops, the filter keeps the last list, so that the core goes on working. The filter needs a network that keeps a function from using another one's address.
 
 A pair in the list means "may communicate directly". If all traffic goes through an SCP, the network policy has to allow the pairs with the SCP instead, and the API layer alone tells the consumers apart.
 
@@ -536,9 +536,9 @@ To check the tests themselves, protections were removed from the code, one at a 
 | N32 between networks | Roaming requests are checked, but passed on inside one program | - |
 | Object-level authorization at other functions than the UDM | Each one needs its own rule, for example "which SMF owns this session" | - |
 | Handover to another AMF without a new authentication, and an SMF in a visited network | Both are refused | A source that the UDM can trust |
-| The rest in C++ | The edge to other networks exists in Python only. The C++ programs use IPv4 and one thread, and read keys only at the start. | - |
+| The rest in C++ | The edge to other networks exists in Python only. The C++ version is described in [native/README.md](../../native/README.md). | - |
 | HTTP/3 | Not built or tested. TS 29.500 v20.0.0 specifies HTTP/2 and does not mention HTTP/3 | A 3GPP decision |
-| The filter in a real cluster | It handles IPv4 with fixed addresses. No container network, real network card, or IPv6 | A test cluster |
+| The filter in a real cluster | It needs fixed addresses, all IPv4 or all IPv6. It was not tested in a container network or with a real network card | A test cluster |
 | Detection on real signaling | All traffic is synthetic | Recorded signaling (Q11) |
 | Which types the Hub may isolate | The list is empty by default | The operator (Q13) |
 
@@ -554,7 +554,7 @@ In the suggested order:
 | 2. Bind an authentication to the AMF that asked for it | A faster AMF can take over a subscriber | The faster AMF is refused |
 | 3. Remember certificates that were already checked | Checking a proof takes about 0.58 ms more than a token alone | Lower latency, and a revoked certificate is still refused at once |
 | 4. A proxy baseline that follows the time of day, like the telemetry model | Growth of 50% sends almost every window to review | Fewer reviews on recorded traffic, with the same detection |
-| 5. IPv6 and container networks in the filter | Real clusters use them | The kernel test, repeated in a cluster |
+| 5. Container networks in the filter | In a cluster, addresses change | The kernel test, repeated in a cluster |
 | 6. Keys in secure hardware, and regular replacement of the NRF's key | The NRF's key can create any token | A producer accepts the old and the new key during the change, and then only the new one |
 | 7. N32 with a second network | Roaming is only modeled | Two separate networks exchange requests through their SEPPs |
 

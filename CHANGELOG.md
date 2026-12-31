@@ -50,6 +50,7 @@
 
 ### Added
 
+- The filter between network functions also works with IPv6. An IPv6 packet that poses as an allowed IPv4 address is dropped, and so are extension headers and router advertisements.
 - Several Hubs that work as one (`security_hub.hub.cluster`): three keepers store every decision, and another Hub takes over in 3 to 4 seconds. See the [design](docs/design/several-hubs.md), `examples/demos/run_cluster_demo.py`, and `scripts/measure/measure_cluster.py`.
 - **Folders have clearer names.** Documents are in `docs/project`, `docs/evidence`, `docs/poster`, `docs/design`, and `docs/guides`. Examples are split into `examples/demos` and `examples/data`. `simulations` is now `external-models`. The tests of the Hub are in the same folders as its code, and those of the C++ programs in `tests/native`.
 - **Changed imports:** the agent modules moved to `security_hub.agents.identity` and `security_hub.agents.analysis`. Names imported from `security_hub.agents` itself work as before.

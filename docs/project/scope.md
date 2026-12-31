@@ -80,7 +80,7 @@ The most important limits come first. The last column names the entry in the [st
 | Keys are files, and one lab authority signs every role | Whoever copies a key can act as its owner | Hardware storage and a managed authority | Q7, L12 |
 | At most 32 connections to the Hub | One client with a certificate can fill them | A design for many clients | L12 |
 | The kernel filters trust root | Whoever has root rights on the host can remove them | A verified boot chain | L13, Q3 |
-| The filter between network functions supports IPv4 and fixed addresses only | It does not fit a container cluster yet | IPv6 and support for container networks | N16 |
+| The filter between network functions needs fixed addresses, all IPv4 or all IPv6 | It does not fit a container cluster yet | Support for container networks | N16 |
 | The C++ programs cover the NRF, the UDM, the proxy, and the gate for AI agents | Roaming and the rest of the Hub run in Python only | More work in C++, if a measurement shows a need | L23 |
 | The gate for AI agents speaks an interface of this project | No product of others can use it as it is | Final interfaces of the AI domain (Q8) | N11 |
 | The interfaces cover a small part of 3GPP | A real network function will miss some operations | Subscriptions, heartbeat, and profile updates | L20 |
@@ -117,7 +117,7 @@ The rows follow the [recommended technologies](../design/security-hub-design.md#
 | --- | --- | --- | --- |
 | Quarantine before access | Lab | States, policy, evidence, and slice authentication with EAP-TLS over a lab NSSAAF and AMF (D46) | The NSSAAF, AMF, and SMF of a vendor (N4, N5) |
 | Signaling with RAN and core | Lab | Events of the AMF, SMF, and NWDAF, reports of a gNB, and withdrawals, in the form of 3GPP | A real gNB and core, NAS protection, NGAP, and Diameter (N4) |
-| Micro-segmentation | Lab | An XDP filter for pairs of network functions | IPv6, container networks, and a real cluster |
+| Micro-segmentation | Lab | An XDP filter for pairs of network functions, for IPv4 and IPv6 | Container networks, and a real cluster |
 | Mutual TLS | Lab | TLS 1.3 with a certificate on both sides, everywhere in the lab | IPsec for N2, N3, and N4 is only read from a report |
 | Rate limits | Partly | Limits in the proxy, the services, and the Hub. A gNB and an AMF report a flood as a sign. | Protection of the radio access and the AMF against signaling floods. The Hub only tells a person. |
 | Intrusion detection (IDS, IPS, NDR) | Missing | The proxy counts requests of each network function. The Hub reads causes, counters, and alarms that others report | Inspection of NGAP, PFCP, GTP-U, or Diameter |

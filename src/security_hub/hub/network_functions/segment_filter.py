@@ -21,14 +21,16 @@ from pathlib import Path
 from ..device.socket_filter import PinnedMaps
 
 _MAP = "allowed_pairs"
+_MAPPED = bytes(10) + b"\xff\xff"  # Before an IPv4 address in the form of IPv6
 
 
 class SegmentFilter(PinnedMaps):
     """Keep the kernel's list of allowed pairs equal to the NRF's list.
 
     ``segments`` returns the pairs (consumer, producer), as ``LabNrf.segments`` does.
-    ``addresses`` gives each function's IPv4 address and service port. If this program
-    stops, the filter keeps its last list, so that the core goes on working.
+    ``addresses`` gives each function's address and service port. All of them are IPv4, or
+    all are IPv6, because the two kinds cannot reach each other. If this program stops, the
+    filter keeps its last list, so that the core goes on working.
     """
 
     def __init__(
@@ -41,9 +43,11 @@ class SegmentFilter(PinnedMaps):
         super().__init__(maps, bpftool)
         self._segments = segments
         self._addresses = {
-            name: (ipaddress.IPv4Address(address).packed, _port(port))
+            name: (_address(address), _port(port))
             for name, (address, port) in addresses.items()
         }
+        if len({address.startswith(_MAPPED) for address, _ in self._addresses.values()}) > 1:
+            raise ValueError("the addresses must all be IPv4, or all be IPv6")
         if len({address for address, _ in self._addresses.values()}) != len(addresses):
             raise ValueError("each function needs its own address")
         self._lock = threading.Lock()
@@ -79,6 +83,19 @@ class SegmentFilter(PinnedMaps):
             }
         except (KeyError, TypeError, ValueError) as error:
             raise OSError(f"cannot read the segment filter: {error}") from error
+
+
+def _address(text: str) -> bytes:
+    """Return the 16 bytes that the filter compares. An IPv4 address becomes ::ffff:a.b.c.d."""
+    address = ipaddress.ip_address(text)
+    if address.is_multicast or address.is_unspecified:
+        raise ValueError(f"{text} is not the address of one function")
+    if isinstance(address, ipaddress.IPv4Address):
+        return _MAPPED + address.packed
+    # The filter drops packets with a mapped address. A zone such as %eth0 is not in a packet
+    if address.ipv4_mapped or address.scope_id:
+        raise ValueError(f"{text} must be written without a zone, and IPv4 in its own form")
+    return address.packed
 
 
 def _port(port: int) -> bytes:
