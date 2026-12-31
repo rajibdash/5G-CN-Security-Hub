@@ -5,6 +5,7 @@ Author: Rajib Dash
 Description: Tests that the verification agents pass here and find planted faults.
 """
 
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -97,3 +98,9 @@ class RepositoryTests(TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(ValueError, "not a readable git checkout"):
                 Repository(directory)
+
+    def test_every_test_file_can_be_found_from_its_folder(self) -> None:
+        # ``discover -s tests`` makes ``tests`` the top. ``from ..hub`` would leave it, and fail
+        for path in sorted((ROOT / "tests").glob("*/*.py")):
+            with self.subTest(path.name):
+                self.assertIsNone(re.search(r"^\s*from \.\.", path.read_text("utf-8"), re.M))

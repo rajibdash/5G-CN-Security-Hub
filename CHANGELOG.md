@@ -47,6 +47,8 @@
 ### Added
 
 - Several Hubs that work as one (`security_hub.hub.cluster`): three keepers store every decision, and another Hub takes over in 3 to 4 seconds. See the [design](docs/design/several-hubs.md), `examples/run_cluster_demo.py`, and `scripts/measure/measure_cluster.py`.
+- `AGENTS.md` with the rules and commands for AI tools, and quick links at the top of the README.
+- `validators.toml` links each claim to its proof, and `scripts/data/validate_claims.py` checks all of them offline in seconds.
 - Signaling between the Hub, the RAN, and the core (`security_hub.hub.core_network`): slice authentication with EAP-TLS, events of the AMF, SMF, and NWDAF, reports of a gNB, and withdrawals over RADIUS and TLS. `CoreSignaling` and `ConnectedHub` join it to a running Hub. See `examples/run_signaling_demo.py`.
 - `HubService.withdraw` returns a device to quarantine when the core reports something about it.
 - The [main design](docs/design/security-hub-design.md) shows every interface, protocol stack, message, and agent, with 17 PlantUML diagrams in `docs/diagrams/`, and compares the project with TS 33.501.
@@ -86,6 +88,7 @@
 ### Fixed
 
 - A server that was closed could still take the first connection of the next one at the same moment, and drop it. `Listener` now ends for certain before its port is free, for HTTP/2 and RADIUS. Too many open files no longer end a server.
+- The training times on the claims page did not match the stored measurement. A test now compares them.
 - In the PDF edition, wide drawings were cut off on the right. They now shrink to the page.
 - A bootstrap agent that restarts removes the agents that an earlier one left in the filter. Before, they kept their access.
 - The `sba` extra requires `h2` 4.4.1 and `hpack` 4.2.0. Older versions have known vulnerabilities, one of which lets a crafted header take very long to read.

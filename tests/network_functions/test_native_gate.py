@@ -38,9 +38,9 @@ from security_hub.hub.access.policy import AccessDecision, AccessOutcome
 from security_hub.hub.ai_domain.gate import Effect, GateDecision, GateOutcome
 from security_hub.keys import KeyRing, PrivateKey
 
-from ..hub import test_ai_domain as ai
-from ..hub import test_ps_domain as ps
-from ..hub.lab import GOOD, KEY
+from tests.hub import test_ai_domain as ai
+from tests.hub import test_ps_domain as ps
+from tests.hub.lab import GOOD, KEY
 
 ROOT = Path(__file__).resolve().parents[2]
 PROGRAM = Path(os.environ.get("SBA_NATIVE", ROOT / "native/build/sba-native"))

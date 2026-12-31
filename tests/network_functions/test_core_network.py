@@ -833,7 +833,7 @@ class WithdrawalTests(NetworkCase):
             self.aaa_link(HUB, server=AMF.instance_id).disconnect(GPSI, SLICE)
 
     def test_an_old_request_is_refused(self):
-        for shift in (-301, 301):
+        for shift in (-310, 310):  # Up to a second passes, and the time has whole seconds
             with self.assertRaises(Refused):
                 self.aaa_link(HUB, clock=lambda: time.time() + shift).disconnect(GPSI, SLICE)
 

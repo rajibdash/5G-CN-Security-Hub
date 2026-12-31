@@ -11,9 +11,11 @@ import sys
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
-from unittest import TestCase, skipUnless
+from unittest import SkipTest, TestCase, skipUnless
 
 ROOT = Path(__file__).resolve().parents[2]
+if not (ROOT / "scripts").is_dir():
+    raise SkipTest("requires a repository checkout")
 sys.path.insert(0, str(ROOT / "scripts" / "release"))
 
 from render_diagrams import DIAGRAMS, fingerprint  # type: ignore[import-not-found]  # noqa: E402

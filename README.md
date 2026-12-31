@@ -3,11 +3,22 @@
 <p align="center">
   <a href="https://github.com/rajibdash/5G-CN-Security-Hub/actions/workflows/ci.yml"><img src="https://github.com/rajibdash/5G-CN-Security-Hub/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/rajibdash/5G-CN-Security-Hub/actions/workflows/release.yml"><img src="https://github.com/rajibdash/5G-CN-Security-Hub/actions/workflows/release.yml/badge.svg" alt="Release build"></a>
-  <a href="https://github.com/rajibdash/5G-CN-Security-Hub/releases"><img src="https://img.shields.io/github/v/release/rajibdash/5G-CN-Security-Hub?label=version" alt="Latest released version"></a>
+  <a href="https://github.com/rajibdash/5G-CN-Security-Hub/releases/latest"><img src="https://img.shields.io/github/v/release/rajibdash/5G-CN-Security-Hub?label=download&color=0ab887" alt="Download the latest released version"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.10%2B-blue?logo=python&logoColor=white" alt="Python 3.10+"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-blue" alt="License: GPL v3"></a>
   <a href="docs/design/security-hub-design.md"><img src="https://img.shields.io/badge/docs-design%20document-informational" alt="Docs"></a>
   <a href="DELIVERY.md"><img src="https://img.shields.io/badge/status-research%20prototype-orange" alt="Status: Research Prototype"></a>
+</p>
+
+<p align="center">
+  <a href="#getting-started"><strong>Install</strong></a> ·
+  <a href="docs/design/security-hub-design.md">Design</a> ·
+  <a href="docs/use-cases.md">Use cases</a> ·
+  <a href="docs/measurements.md">Claims</a> ·
+  <a href="docs/status.md">Status</a> ·
+  <a href="docs/scope.md">Limits</a> ·
+  <a href="SECURITY.md">Security</a> ·
+  <a href="#citation">Cite</a>
 </p>
 
 <p align="center"><strong>Author:</strong> Rajib Dash</p>
@@ -213,6 +224,7 @@ python -m unittest discover -s tests
 | See the whole Hub at work: one loss of trust ends calls and agent changes, not an emergency call | `python examples/run_whole_hub_demo.py` |
 | See a second Hub take over when the first one fails (clearance extra) | `python examples/run_cluster_demo.py` |
 | See every message between the Hub, a gNB, and the core (sba extra) | `python examples/run_signaling_demo.py` |
+| Check every claim of this project offline, in seconds (Python 3.11 or later) | `python scripts/data/validate_claims.py` |
 | Connect the AUSF of an open-source 5G core | `python scripts/measure/measure_core.py --ausf PATH --commit ID` |
 | Run the network functions in C++ | See [native](native/README.md) |
 | Train a telemetry baseline | `security-hub-train-baseline examples/normal_telemetry.jsonl baseline-model.json` |
@@ -559,7 +571,8 @@ The [documentation index](docs/README.md) helps you choose where to start.
 ├── scripts/
 │   ├── data/                                                   # Creates the example data and the results
 │   │   ├── generate_telemetry.py                               # Recreates the example telemetry
-│   │   └── run_evidence.py                                     # Recreates docs/results.md
+│   │   ├── run_evidence.py                                     # Recreates docs/results.md
+│   │   └── validate_claims.py                                  # Checks every claim in validators.toml, offline
 │   ├── measure/                                                # Measures speed, load, and attacks
 │   │   ├── draw_plots.py                                       # Draws docs/plots from docs/measurements
 │   │   ├── measure_agents.py                                   # What the agents notice, and how often they are wrong
@@ -756,7 +769,8 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── test_plots.py                                       # Plots match the measurements
 │   │   ├── test_readme.py                                      # README contents and structure
 │   │   ├── test_repository.py                                  # Repository verification agents
-│   │   └── test_signaling_document.py                          # Signaling chapter, diagrams, and code agree
+│   │   ├── test_signaling_document.py                          # Signaling chapter, diagrams, and code agree
+│   │   └── test_validators.py                                  # Claims, their proofs, and attempts to fool the check
 │   ├── shared/
 │   │   ├── __init__.py
 │   │   ├── test_checks.py                                      # Shared checks
@@ -769,13 +783,15 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   └── test_ota_simulation.py                              # OTA runner and reports
 │   └── __init__.py
 ├── .gitignore
+├── AGENTS.md                                                   # Rules and commands for AI tools that work here
 ├── CHANGELOG.md                                                # Changes and moved files
 ├── DELIVERY.md                                                 # Customer delivery guide
 ├── LICENSE
 ├── MANIFEST.in                                                 # Extra files for the source archive
 ├── README.md
 ├── SECURITY.md                                                 # Security policy
-└── pyproject.toml                                              # Python package and CLI metadata
+├── pyproject.toml                                              # Python package and CLI metadata
+└── validators.toml                                             # Each claim with the checks that prove it
 ```
 
 Diagrams remain alongside their explanations in the design document. No separate `diagrams/` or `assets/` folder is needed for the current files.
@@ -933,3 +949,5 @@ If you use this work, please cite this article and its author, **Rajib Dash**.
 ```
 
 The article is self-published. It has no DOI and has not been peer reviewed.
+
+<sub>For AI tools: <a href="AGENTS.md">rules, commands, and structure of this repository</a>.</sub>

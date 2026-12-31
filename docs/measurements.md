@@ -25,6 +25,39 @@ This page checks what the project claims against what was measured. Each plot is
 | The satellite check finds false positions | 0.2% accepted at 11 km, but 84.4% at 9 km | Only above about 10 km |
 | The satellite check accepts honest devices | 84.2%, and 53.4% with a wide beam | **No**, too many are refused |
 
+## Claims that tests prove
+
+These claims are not numbers. Each one has tests that run against the code:
+
+| Claim | Tests |
+| --- | --- |
+| A device leaves quarantine only with good evidence | `test_a_device_leaves_quarantine_only_with_good_evidence` |
+| A decision that cannot be recorded gives no access | `test_no_access_is_granted_when_the_audit_log_fails`, `test_no_decision_without_the_witness` |
+| A blocked device stays blocked after a restart | `test_a_restart_keeps_blocks_and_ends_production`, `test_a_rolled_back_store_does_not_release_a_blocked_device` |
+| A changed or shortened audit log is noticed | `test_changes_are_detected`, `test_a_shortened_or_rewritten_log_is_noticed` |
+| A signed request of a device works once | `test_normal_is_cleared_once_and_replay_is_rejected`, `test_a_restart_or_a_second_gateway_does_not_allow_a_replay` |
+| The agents of the Hub advise and never act | `test_intent_planning_is_authorized_and_never_executable`, `test_cross_nf_analysis_is_advisory_and_deduplicates_nfs`, `test_translator_only_emits_authorized_read_only_request` |
+| An AI agent on a device needs a valid grant of its own | `test_each_agent_needs_its_own_valid_grant`, `test_forged_misdirected_and_expired_grants_are_refused` |
+| An AI agent cannot get a change past the gate or approve it itself | `test_random_events_never_break_the_rules`, `test_no_agent_and_no_translator_can_approve` |
+| The gate in C++ and the gate in Python decide the same | `test_random_requests_get_the_same_answer_from_both` |
+| An isolated network function is cut off, also after a restart | `test_an_isolated_function_is_cut_off_in_both_directions`, `test_an_isolation_survives_a_restart` |
+| Only a cleared device passes the slice authentication | `test_a_device_without_clearance_does_not`, `test_a_device_with_a_strange_certificate_is_refused`, `test_from_evidence_over_the_session_to_the_withdrawal` |
+| The core can end the clearance of a device, but not give one | `test_a_device_that_left_the_network_loses_its_clearance`, `test_the_core_cannot_change_a_device_without_clearance` |
+| An emergency call works without a clearance and without the Hub | `test_it_survives_every_loss_of_access`, `test_without_the_hub_only_an_emergency_call_starts` |
+| A Hub that lost its place to another one decides nothing more | `test_a_hub_that_was_overtaken_closes_its_log_and_takes_its_changes_back` |
+
+A test shows that the cases in it work. It does not show that no other case can fail.
+
+## Check every claim
+
+[`validators.toml`](../validators.toml) links each claim of both tables to its proof: a number in a stored measurement, or tests that run at once. This command checks all of them in a few seconds, without a network:
+
+```sh
+python scripts/data/validate_claims.py
+```
+
+It needs Python 3.11 or later. "confirmed, holds: no" means that a weakness was measured and is still described correctly. A claim whose extra or C++ program is missing is "not checked"; with `--strict`, that is a failure. Stored numbers are only compared, not measured again.
+
 ## Altered packets
 
 ![Share of altered packets that the receiver accepted, for four kinds of protection](plots/altered-packets.svg)
@@ -67,9 +100,9 @@ The simple training knows one normal value for the whole day. At night, even thr
 
 | Events | Simple training | Validated training |
 | --- | --- | --- |
-| 20,160 | 0.10 s | 0.33 s |
-| 40,320 | 0.21 s | 0.65 s |
-| 120,960 | 0.64 s | 2.01 s |
+| 20,160 | 0.10 s | 0.34 s |
+| 40,320 | 0.20 s | 0.69 s |
+| 120,960 | 0.63 s | 2.18 s |
 
 This is on one processor core. No GPU is used, and none would help with work this small. The model of the packet simulation takes 33 s with seven worker processes, almost all of it for the simulation itself. Before the simulation was made faster, it took 64 s. The model file is the same to the last byte.
 

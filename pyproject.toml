@@ -47,7 +47,7 @@ where = ["src"]
 [tool.pyright]
 # Also used by Pylance in VS Code
 include = ["src", "tests", "scripts", "examples", "bpf"]
-extraPaths = ["src", "examples", "scripts/measure"]
+extraPaths = ["src", "examples", "scripts/measure", "scripts/data", "scripts/release"]
 pythonVersion = "3.10"
 typeCheckingMode = "standard"
 
