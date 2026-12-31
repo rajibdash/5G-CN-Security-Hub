@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+from collections.abc import Collection, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
@@ -72,6 +73,8 @@ from security_hub.simulation.ota.reporting import LocalJsonlSink, persist_and_ex
 from security_hub.simulation.ota.runner import ExperimentRunner
 from security_hub.storage import ActiveLock, DeviceStore
 
+from tests.hub.lab import NETWORKS
+
 ROOT = Path(__file__).resolve().parents[2]
 # What each device in the high-load test is and does
 KINDS = (
@@ -93,8 +96,9 @@ class RecordingFilter(SocketFilter):
         super().__init__("/maps")
         self.states: list[bool] = []
 
-    def withdraw_all(self) -> None:
+    def follow(self, allowed: Mapping[str, Collection[str]]) -> set[str]:
         """Do nothing: no agent has a cgroup here."""
+        return set()
 
     def set_cleared(self, cleared: bool, age_s: float = 0.0) -> None:
         """Remember the state."""
@@ -119,7 +123,7 @@ class ServiceTests(unittest.TestCase):
         )
         self.gateway = PsDomainGateway(
             self.devices, GrantAuthority("lab", self.grant_key.public),
-            GovernanceAgent({"lab"}, {"ps_domain.connect"}), self.audit,
+            GovernanceAgent({"lab"}, {"ps_domain.connect"}), self.audit, NETWORKS,
         )
         self.service = HubService(
             self.devices, self.gateway, {"d": ["ps"]},
@@ -187,7 +191,7 @@ class ServiceTests(unittest.TestCase):
         )
         gateway = PsDomainGateway(
             devices, GrantAuthority("lab", self.grant_key.public),
-            GovernanceAgent({"lab"}, {"ps_domain.connect"}), self.audit,
+            GovernanceAgent({"lab"}, {"ps_domain.connect"}), self.audit, NETWORKS,
             agent_devices=["agents"],
         )
         service = HubService(
@@ -229,7 +233,7 @@ class ServiceTests(unittest.TestCase):
         self.assertTrue(gateway.device_cleared("agents") is False)  # Not cleared yet
         self.assertEqual(ask("plain", "/v1/state", {}), {
             "device_id": "plain", "state": "production", "agents_allowed": False,
-            "agents": [],
+            "agents": {},
         })
         # Cleared above the higher limit, an agent device loses it when trust drops
         assess("agents", 0.97)
@@ -240,7 +244,7 @@ class ServiceTests(unittest.TestCase):
             with self.subTest(wrong=wrong), self.assertRaises(ValueError):
                 PsDomainGateway(
                     devices, GrantAuthority("lab", self.grant_key.public),
-                    GovernanceAgent({"lab"}, {"ps_domain.connect"}), self.audit,
+                    GovernanceAgent({"lab"}, {"ps_domain.connect"}), self.audit, NETWORKS,
                     agent_devices=wrong,
                 )
 
@@ -248,16 +252,19 @@ class ServiceTests(unittest.TestCase):
         self.client().post("/v1/admit", {})
         self.clear()
         remote = HubGateway(self.client())
-        self.assertEqual(remote.cleared_agents("d"), frozenset())
+        self.assertEqual(remote.cleared_agents("d"), {})
         request = self.connection()
         self.client().post("/v1/connect", request)
-        self.assertEqual(remote.cleared_agents("d"), {"a"})
+        self.assertEqual(remote.cleared_agents("d"), {"a": frozenset(NETWORKS["n"])})
         self.gateway._grants.revoke(request["grant"])
-        self.assertEqual(remote.cleared_agents("d"), frozenset())
+        self.assertEqual(remote.cleared_agents("d"), {})
         self.assertIsNone(remote.cleared_agents("e"))  # Another device's state
-        good = {"device_id": "d", "state": "production", "agents_allowed": True, "agents": []}
+        good = {"device_id": "d", "state": "production", "agents_allowed": True, "agents": {}}
         for wrong in list[Any]([
-            {"agents": "a"}, {"agents": [1]}, {"agents": None}, {"agents_allowed": 0},
+            {"agents": "a"}, {"agents": ["a"]}, {"agents": None}, {"agents_allowed": 0},
+            {"agents": {"": []}}, {"agents": {"a": None}}, {"agents": {"a": "10.0.0.0/8"}},
+            {"agents": {"a": ["10.0.0.0/8", "::/0"]}}, {"agents": {"a": [1]}},
+            {"agents": {"a": ["10.0.0.1/8"]}},
             {"state": "quarantined"}, {"more": 1},
         ]):
             with self.subTest(wrong=wrong), patch.object(
@@ -544,8 +551,8 @@ class ServiceTests(unittest.TestCase):
         times: list[tuple[float, bool]] = []
 
         class Filter(SocketFilter):
-            def withdraw_all(self):
-                pass
+            def follow(self, allowed):
+                return set()
 
             def set_cleared(self, cleared, age_s=0.0):
                 times.append((time.monotonic(), cleared))
@@ -609,7 +616,7 @@ class ServiceTests(unittest.TestCase):
             )
             gateway = PsDomainGateway(
                 devices, GrantAuthority("lab", self.grant_key.public),
-                GovernanceAgent({"lab"}, {"ps_domain.connect"}), audit,
+                GovernanceAgent({"lab"}, {"ps_domain.connect"}), audit, NETWORKS,
             )
             service = HubService(
                 devices, gateway, {"d": ["ps"], "bad": ["ps"]},
@@ -882,7 +889,7 @@ class ServiceTests(unittest.TestCase):
         )
         gateway = PsDomainGateway(
             devices, GrantAuthority("lab", self.grant_key.public, revocations=revocations),
-            GovernanceAgent({"lab"}, {"ps_domain.connect"}), audit,
+            GovernanceAgent({"lab"}, {"ps_domain.connect"}), audit, NETWORKS,
         )
         service = HubService(
             devices, gateway, {name: ["ps"] for name in names},

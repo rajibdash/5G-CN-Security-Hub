@@ -2,7 +2,11 @@
 // Description: The decisions of the gate in front of the PS domain, in the order of Python.
 #include "sba/gate.hpp"
 
+#include <arpa/inet.h>
+
 #include <algorithm>
+#include <array>
+#include <charconv>
 #include <cmath>
 
 #include "sba/settings.hpp"
@@ -13,7 +17,7 @@ namespace {
 constexpr const char* kGateAudience = "ai-domain-gate";
 constexpr const char* kGateVersion = "lab-ai-domain-v1";
 constexpr const char* kPsAudience = "ps-domain-gateway";
-constexpr const char* kPsVersion = "lab-ps-access-v2";
+constexpr const char* kPsVersion = "lab-ps-access-v3";
 constexpr const char* kConnect = "ps_domain.connect";
 constexpr const char* kNoDeadline = "grant_deadline_missing_or_passed";
 constexpr std::size_t kRemembered = 256;  // Requests of one agent
@@ -31,6 +35,52 @@ std::set<std::string> read_names(const Json& value) {
       throw BadInput("expected a name");
     result.insert(item.get<std::string>());
   }
+  return result;
+}
+
+using Address = std::array<unsigned char, 16>;
+
+// An address range such as 10.1.0.0/16.
+struct Range {
+  int family;
+  Address address;
+  std::size_t bits;
+};
+
+bool bit_of(const Address& address, std::size_t bit) {
+  return (address[bit / 8] >> (7 - bit % 8)) & 1;
+}
+
+// Return whether two ranges share an address: the shorter one has the start of the longer one.
+bool overlap(const Range& one, const Range& two) {
+  if (one.family != two.family) return false;
+  for (std::size_t bit = 0; bit < std::min(one.bits, two.bits); ++bit)
+    if (bit_of(one.address, bit) != bit_of(two.address, bit)) return false;
+  return true;
+}
+
+// Read a range. Only the usual form counts, as in read_range of Python.
+Range read_range(const std::string& text) {
+  const std::runtime_error wrong("expected an address range such as 10.1.0.0/16, not " + text);
+  const auto slash = text.find('/');
+  if (slash == std::string::npos) throw wrong;
+  const std::string address = text.substr(0, slash);
+  Range result{address.find(':') == std::string::npos ? AF_INET : AF_INET6, {}, 0};
+  const std::size_t longest = result.family == AF_INET ? 32 : 128;
+  const char* const end = text.data() + text.size();
+  const auto [after, error] = std::from_chars(text.data() + slash + 1, end, result.bits);
+  if (error != std::errc() || after != end || result.bits > longest ||
+      inet_pton(result.family, address.c_str(), result.address.data()) != 1)
+    throw wrong;
+  std::array<char, INET6_ADDRSTRLEN> usual;
+  inet_ntop(result.family, result.address.data(), usual.data(), usual.size());
+  if (text != std::string(usual.data()) + "/" + std::to_string(result.bits)) throw wrong;
+  // The bits behind the fixed part must be 0
+  for (std::size_t bit = result.bits; bit < longest; ++bit)
+    if (bit_of(result.address, bit)) throw wrong;
+  const Range ipv4{AF_INET6, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0, 0, 0, 0}, 96};
+  if (overlap(result, ipv4))
+    throw std::runtime_error(text + " contains the IPv4 addresses, which need their own range");
   return result;
 }
 
@@ -206,6 +256,29 @@ std::map<std::string, ActionRule> read_rules(const Json& value) {
     rule.only_reads = settings.get("only_reads", false);
     rule.check();
     result.emplace(name, std::move(rule));
+  }
+  return result;
+}
+
+Ranges read_networks(const Json& value) {
+  Ranges result;
+  std::vector<std::pair<std::string, Range>> seen;
+  if (!value.is_object()) throw std::runtime_error("the networks must be an object");
+  for (const auto& [name, texts] : value.items()) {
+    if (!is_name(name) || !texts.is_array() || texts.empty())
+      throw std::runtime_error(name + ": expected a list of address ranges");
+    std::vector<Range> ranges;
+    for (const auto& text : texts) {
+      if (!text.is_string()) throw std::runtime_error(name + ": expected address ranges");
+      ranges.push_back(read_range(text.get<std::string>()));
+      result[name].insert(text.get<std::string>());
+    }
+    // Otherwise, an agent without a grant for one network could reach it through the other
+    for (const auto& [other, known] : seen)
+      for (const auto& range : ranges)
+        if (overlap(range, known))
+          throw std::runtime_error("the address ranges of " + name + " and " + other + " overlap");
+    for (const auto& range : ranges) seen.emplace_back(name, range);
   }
   return result;
 }
@@ -559,7 +632,10 @@ std::string PsGateway::reason(const std::string& device, const std::string& subj
   try {
     const Principal principal = grants_.verify(grant, kPsAudience, now);
     if (principal.identity != subject) return "grant_belongs_to_another_agent";
-    return authorize(principal, issuer_, capabilities_, kConnect, network);
+    const std::string found = authorize(principal, issuer_, capabilities_, kConnect, network);
+    // Without addresses, the filter on the device could not open anything
+    if (found == "policy_allow" && !networks_.contains(network)) return "network_has_no_addresses";
+    return found;
   } catch (const DeadlineRefused&) {
     return kNoDeadline;
   } catch (const Refused&) {
@@ -567,8 +643,7 @@ std::string PsGateway::reason(const std::string& device, const std::string& subj
   }
 }
 
-std::optional<std::set<std::string>> PsGateway::cleared_agents(const std::string& device,
-                                                               double at) {
+std::optional<Ranges> PsGateway::cleared_agents(const std::string& device, double at) {
   const std::lock_guard lock(mutex_);
   const double now = time_.at(at);
   if (!devices_.is_cleared_for_agents(device, now)) {
@@ -576,20 +651,25 @@ std::optional<std::set<std::string>> PsGateway::cleared_agents(const std::string
     return std::nullopt;
   }
   auto& agents = agents_of(device, now);
-  // The filter on the device cannot tell networks apart, so one ended grant ends them all
-  std::erase_if(agents, [&](const auto& item) {
-    return guardrails_.is_stopped(device + "/" + item.first) ||
-           std::any_of(item.second.begin(), item.second.end(), [&](const auto& use) {
-             try {
-               grants_.verify(use.second, kPsAudience, now);
-               return false;
-             } catch (const Refused&) {
-               return true;
-             }
-           });
+  Ranges result;
+  std::erase_if(agents, [&](auto& item) {
+    auto& [name, uses] = item;
+    const bool stopped = guardrails_.is_stopped(device + "/" + name);
+    // A grant that no longer counts ends the access to its network, and to no other one
+    std::erase_if(uses, [&](const auto& use) {
+      try {
+        if (!stopped) grants_.verify(use.second, kPsAudience, now);
+        return stopped;
+      } catch (const Refused&) {
+        return true;
+      }
+    });
+    for (const auto& [network, grant] : uses) {
+      const auto& ranges = networks_.at(network);
+      result[name].insert(ranges.begin(), ranges.end());
+    }
+    return uses.empty();
   });
-  std::set<std::string> result;
-  for (const auto& [name, uses] : agents) result.insert(name);
   return result;
 }
 

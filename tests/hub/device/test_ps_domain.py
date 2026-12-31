@@ -28,13 +28,27 @@ from security_hub.hub import (
     agent_subject,
     verify_audit_log,
 )
-from security_hub.hub.device.socket_filter import SocketFilter
+from security_hub.hub.device.socket_filter import SocketFilter, read_range
 
-from tests.hub.lab import GOOD, KEY, HubTestCase
+from tests.hub.lab import GOOD, KEY, NETWORKS, HubTestCase, LabKernel
 
 
 # The eBPF filter itself is tested in a Linux kernel by bpf/test_filter.py.
 # TODO: N6 - Test the filter on a target device.
+# Also the C++ gate refuses these
+WRONG_NETWORKS: tuple[Any, ...] = (
+    {"": ["10.0.0.0/8"]}, {"a": []}, {"a": "10.0.0.0/8"}, {"a": [1]}, {"a": [None]},
+    *({"a": [text]} for text in (
+        "", "/", "10.0.0.0", "10.0.0.1/8", "10.0.0.0/33", "10.0.0.0/-1", "10.0.0.0/08", "10.0.0.0/+8",
+        "10.0.0.0/8 ", " 10.0.0.0/8", "10.0.0/8", "010.0.0.0/8", "10.0.0.0/255.0.0.0", "10.0.0.0/8/8",
+        "2001:DB8::/32", "2001:db8:0::/32", "2001:db8::1/32", "2000::/129", "fe80::%1/64", "example/8",
+        "::/0", "::/80", "::ffff:0:0/96", "::ffff:10.0.0.0/104")),
+    {"a": ["10.0.0.0/8"], "b": ["10.0.0.0/8"]}, {"a": ["10.0.0.0/8"], "b": ["10.1.0.0/16"]},
+    {"a": ["0.0.0.0/0"], "b": ["192.0.2.0/24"]}, {"a": ["2001:db8:1::/48"], "b": ["1.0.0.0/8", "2000::/3"]},
+)
+ADDRESS = {"enterprise-ps": "10.1.2.3", "n2": "10.2.0.1", "internet": "203.0.113.9"}
+
+
 class PsDomainTests(HubTestCase):
     CODE = b"agent v1"
 
@@ -43,11 +57,27 @@ class PsDomainTests(HubTestCase):
         self.grants = GrantAuthority("lab", KEY, clock=lambda: self.now)
         self.gateway = PsDomainGateway(
             self.hub, self.grants,
-            GovernanceAgent({"lab"}, {"ps_domain.connect"}), self.audit,
+            GovernanceAgent({"lab"}, {"ps_domain.connect"}), self.audit, NETWORKS,
         )
         self.bootstrap = BootstrapAgent(
             "d", {"telemetry": hashlib.sha256(self.CODE).hexdigest()}, self.gateway
         )
+
+    def lab_agent(self, *names: str) -> tuple[BootstrapAgent, LabKernel, Any]:
+        """Start agents with a filter. Return also what tells who reaches which network."""
+        kernel, digest = LabKernel(), hashlib.sha256(self.CODE).hexdigest()
+        agent = BootstrapAgent("d", dict.fromkeys(names, digest), self.gateway, kernel)
+        for name in names:
+            (self.path.parent / name).mkdir()
+            agent.start_agent(name, self.CODE, self.path.parent / name)
+
+        def reached() -> set[str]:
+            return {
+                f"{name} {network}" for name in names for network, address in ADDRESS.items()
+                if kernel.reaches(self.path.parent / name, address)
+            }
+
+        return agent, kernel, reached
 
     def grant(self, agent: str = "telemetry", device: str = "d", **changes) -> str:
         return self.grants.issue(**{
@@ -147,7 +177,7 @@ class PsDomainTests(HubTestCase):
         self.clear()
         gateway = PsDomainGateway(
             self.hub, self.grants,
-            LateGovernance({"lab"}, {"ps_domain.connect"}), self.audit,
+            LateGovernance({"lab"}, {"ps_domain.connect"}), self.audit, NETWORKS,
         )
         decision = gateway.connect("d", "telemetry", self.grant(), "enterprise-ps")
         self.assertEqual(decision.reason, "device_not_cleared")
@@ -175,23 +205,7 @@ class PsDomainTests(HubTestCase):
                     self.assertNotIn(record["subject"].split("/")[0], blocked)
 
     def test_the_bootstrap_agent_sets_the_filter(self) -> None:
-        calls = []
-
-        class Filter(SocketFilter):
-            def withdraw_all(self):
-                pass
-
-            def set_cleared(self, cleared, age_s=0.0):
-                calls.append(cleared)
-
-            def approve(self, cgroup):
-                calls.append(f"approve {cgroup}")
-
-            def withdraw(self, cgroup):
-                calls.append(f"withdraw {cgroup}")
-
-        approved = {"telemetry": hashlib.sha256(self.CODE).hexdigest()}
-        agent = BootstrapAgent("d", approved, self.gateway, Filter("/maps"))
+        agent, kernel, _ = self.lab_agent()
         agent.sync()
         self.clear()
         agent.sync()
@@ -200,226 +214,229 @@ class PsDomainTests(HubTestCase):
         with patch.object(self.gateway, "cleared_agents", side_effect=OSError("down")):
             with self.assertRaises(OSError):
                 agent.sync()
-        self.assertEqual(calls, [False, True, False, False])
-        calls.clear()
-        for name, code in (("telemetry", self.CODE), ("telemetry", b"new"), ("x", self.CODE)):
-            agent.start_agent(name, code, "g")
-        self.assertEqual(calls, ["withdraw g"] * 3)  # Closed until a connection is allowed
-        self.assertEqual(agent._cgroups, {})  # Neither may ever be opened
+        self.assertEqual(kernel.leases, [False, True, False, False])
 
     def test_the_filter_follows_the_grant_of_each_agent(self) -> None:
-        opened: set[str] = set()
-        broken = False
-
-        class Filter(SocketFilter):
-            cleared = False
-
-            def withdraw_all(self):
-                pass
-
-            def set_cleared(self, cleared, age_s=0.0):
-                self.cleared = cleared
-
-            def approve(self, cgroup):
-                opened.add(str(cgroup))
-
-            def withdraw(self, cgroup):
-                if broken:
-                    raise OSError("bpftool failed")
-                opened.discard(str(cgroup))
-
-        digest = hashlib.sha256(self.CODE).hexdigest()
-        socket_filter = Filter("/maps")
-        agent = BootstrapAgent(
-            "d", {"telemetry": digest, "other": digest}, self.gateway, socket_filter
-        )
-        agent.start_agent("telemetry", self.CODE, "t")
-        agent.start_agent("other", self.CODE, "o")
+        agent, kernel, reached = self.lab_agent("telemetry", "other")
         self.clear()
         self.assertTrue(agent.sync())
-        self.assertEqual(opened, set())  # Cleared, but no agent has shown a grant
+        self.assertEqual(reached(), set())  # Cleared, but no agent has shown a grant
 
         def connect(name: str, grant: str, network: str = "enterprise-ps") -> str:
             return agent.connect(name, self.CODE, grant, network).reason
 
         first, other = self.grant(lifetime_s=100), self.grant("other", lifetime_s=50)
         self.assertEqual(connect("telemetry", first, "internet"), "target_outside_principal_scope")
-        self.assertEqual(opened, set())
+        self.assertEqual(reached(), set())
         self.assertEqual(connect("telemetry", first), "policy_allow")
-        self.assertEqual(opened, {"t"})  # At once
+        self.assertEqual(reached(), {"telemetry enterprise-ps"})  # At once
         connect("other", other)
-        agent.sync()
-        self.assertEqual(opened, {"t", "o"})
+        self.assertEqual(reached(), {"telemetry enterprise-ps", "other enterprise-ps"})
         # A revoked grant closes the open connection of its agent, and of no other
         self.grants.revoke(first)
         agent.sync()
-        self.assertEqual(opened, {"o"})
+        self.assertEqual(reached(), {"other enterprise-ps"})
         self.assertEqual(connect("telemetry", first), "grant_not_valid")
         agent.sync()
-        self.assertEqual(opened, {"o"})
+        self.assertEqual(reached(), {"other enterprise-ps"})
         # A grant that ends does the same. Unlike showing it again, that is no offence.
         self.now = 50.0
         agent.sync()
-        self.assertEqual(opened, set())
+        self.assertEqual(reached(), set())
         self.assertIs(self.hub.state("d"), DeviceState.PRODUCTION)
         # A new grant in time keeps the connection open
         connect("telemetry", self.grant(lifetime_s=10))
         connect("telemetry", self.grant(lifetime_s=100))
         self.now = 61.0
         agent.sync()
-        self.assertEqual(opened, {"t"})
-        # The filter cannot tell networks apart: one lost grant ends all access
-        second = self.grant(targets=["n2"])
-        self.assertEqual(connect("telemetry", second, "n2"), "policy_allow")
-        self.grants.revoke(second)
-        self.assertEqual(self.gateway.cleared_agents("d"), frozenset())
+        self.assertEqual(reached(), {"telemetry enterprise-ps"})
         # A new clearance does not bring back the connections of the old one
-        connect("telemetry", self.grant())
         self.hub.withdraw(["d"], "test")
         self.assertFalse(agent.sync())
-        nonce = self.hub.next_nonce("d")
-        self.hub.submit_evidence("d", nonce, replace(GOOD, device_id="d"))
+        self.hub.submit_evidence("d", self.hub.next_nonce("d"), GOOD)
         self.assertTrue(agent.sync())
-        self.assertEqual(opened, set())
-        self.assertEqual(self.gateway.cleared_agents("d"), frozenset())  # And stays so
-        # If the filter cannot close one agent, it locks them all and tries again
-        third = self.grant()
-        connect("telemetry", third)
-        self.grants.revoke(third)
-        broken = True
-        with self.assertRaises(OSError):
-            agent.sync()
-        self.assertFalse(socket_filter.cleared)
-        broken = False
-        self.assertTrue(agent.sync())
-        self.assertEqual(opened, set())
-        # Restarting an agent closes its place until its next connection
+        self.assertEqual(reached(), set())
+        self.assertEqual(self.gateway.cleared_agents("d"), {})  # And stays so
+        # Restarting an agent closes its place at once, and changed code keeps it closed
         connect("telemetry", self.grant())
-        agent.start_agent("telemetry", self.CODE, "t")
-        self.assertEqual(opened, set())
+        self.assertEqual(reached(), {"telemetry enterprise-ps"})
+        for name, code in (("telemetry", b"new"), ("x", self.CODE)):
+            refused = agent.start_agent(name, code, self.path.parent / "telemetry")
+            self.assertEqual(refused.outcome.value, "deny")
+            agent.sync()
+            self.assertEqual(reached(), set())
         self.hub.recheck(replace(GOOD, trust_score=0.1))
         self.assertIsNone(self.gateway.cleared_agents("d"))
         self.assertIsNone(self.gateway.cleared_agents("unknown"))
 
+    def test_each_network_opens_and_closes_on_its_own(self) -> None:
+        agent, kernel, reached = self.lab_agent("telemetry", "other")
+        self.clear()
+        grants = {name: self.grant(targets=[name]) for name in ADDRESS}
+        for number, (network, grant) in enumerate(grants.items(), 1):
+            self.assertEqual(
+                agent.connect("telemetry", self.CODE, grant, network).reason, "policy_allow")
+            self.assertEqual(reached(), {f"telemetry {name}" for name in [*ADDRESS][:number]})
+        place = self.path.parent / "telemetry"
+        self.assertTrue(kernel.reaches(place, "2001:db8:1::5"))
+        self.assertTrue(kernel.reaches(place, "::ffff:10.1.2.3"))  # The same address as IPv4
+        for outside in ("10.3.0.1", "192.0.2.1", "2001:db8:2::5", "::a01:203", "::1", "127.0.0.1"):
+            with self.subTest(outside=outside):
+                self.assertFalse(kernel.reaches(place, outside))
+        # Nothing changes for the other networks, not even for a moment
+        self.grants.revoke(grants["n2"])
+        kernel.actions.clear()
+        agent.sync()
+        self.assertEqual(reached(), {"telemetry enterprise-ps", "telemetry internet"})
+        self.assertEqual(kernel.actions, ["delete"])
+        self.assertEqual(self.gateway.cleared_agents("d"), {
+            "telemetry": {*NETWORKS["enterprise-ps"], *NETWORKS["internet"]}})
+        # The network that is left goes on until its own grant ends
+        self.grants.revoke(grants["enterprise-ps"])
+        self.grants.revoke(grants["internet"])
+        self.assertEqual(self.gateway.cleared_agents("d"), {})
+        agent.sync()
+        self.assertEqual(kernel.places, {})
+
+    def test_a_network_without_addresses_is_refused(self) -> None:
+        self.clear()
+        grant = self.grant(targets=["elsewhere"])
+        self.assertEqual(self.reason(grant, network="elsewhere"), "network_has_no_addresses")
+        self.assertEqual(self.gateway.cleared_agents("d"), {})
+        # Without a grant, an agent does not learn which networks have addresses
+        self.assertEqual(
+            self.reason(grant, network="hidden"), "target_outside_principal_scope")
+
+    def test_wrong_networks_are_refused(self) -> None:
+        def build(networks: Any) -> PsDomainGateway:
+            return PsDomainGateway(self.hub, self.grants, GovernanceAgent({"lab"}, {"x"}),
+                                   self.audit, networks)
+
+        build({})  # Every connection is refused
+        build({"a": ["10.0.0.0/8", "10.1.0.0/16"], "b": ["2000::/3", "11.0.0.0/8"]})
+        for wrong in WRONG_NETWORKS:
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                build(wrong)
+        for text in (None, 5, b"10.0.0.0/8", ("10.0.0.0", 8), "fe80::%eth0/64"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                read_range(text)
+
     def test_the_filter_changes_only_when_needed(self) -> None:
-        socket_filter = Mock()
-        approved = {"telemetry": hashlib.sha256(self.CODE).hexdigest()}
-        agents = [
-            BootstrapAgent("d", approved, self.gateway, item) for item in (socket_filter, None)
-        ]
+        agent, kernel, reached = self.lab_agent("telemetry")
         self.clear()
         grant = self.grant()
-        for agent in agents:  # Also without a filter
-            agent.sync()
-            refused = agent.start_agent("telemetry", b"changed", "c")
-            self.assertEqual(refused.outcome.value, "deny")
-            self.assertEqual(
-                agent.start_agent("telemetry", self.CODE, "c").reason, "agent_approved"
-            )
+        kernel.actions.clear()
+        for item in (agent, self.bootstrap):  # Also without a filter
             for _ in range(2):
-                decision = agent.connect("telemetry", self.CODE, grant, "enterprise-ps")
+                decision = item.connect("telemetry", self.CODE, grant, "enterprise-ps")
                 self.assertEqual(decision.reason, "policy_allow")
-                self.assertTrue(agent.sync())
-        socket_filter.approve.assert_called_once_with("c")
+                self.assertTrue(item.sync())
+        self.assertEqual(kernel.actions, ["update"] * 2)  # One for each range
+        self.assertEqual(
+            self.bootstrap.start_agent("telemetry", self.CODE, "c").reason, "agent_approved")
 
     def test_a_failed_filter_change_is_not_forgotten(self) -> None:
-        approved = {"telemetry": hashlib.sha256(self.CODE).hexdigest()}
-        failing: set[str] = set()
-        flags = {"left over": 1}  # From an earlier bootstrap agent
-        leases: list[bool] = []
-
-        class Filter(SocketFilter):
-            def _write(self, action: str, cgroup, value: int) -> None:
-                if cgroup == "gone":
-                    raise FileNotFoundError(cgroup)
-                flags[cgroup] = value  # The change may have worked all the same
-                if action in failing:
-                    raise OSError("no answer in time")
-
-            def approve(self, cgroup):
-                self._write("approve", cgroup, 1)
-
-            def withdraw(self, cgroup):
-                if "withdraw" in failing:
-                    raise OSError("failed")
-                self._write("withdraw", cgroup, 0)
-
-            def withdraw_all(self):
-                if "withdraw_all" in failing:
-                    raise OSError("failed")
-                flags.clear()
-
-            def set_cleared(self, cleared, age_s=0.0):
-                leases.append(cleared)
-
-        agent = BootstrapAgent("d", approved, self.gateway, Filter("/maps"))
-
-        def fails(action: str) -> None:
-            """The filter locks for everyone while one change is not confirmed."""
-            failing.add(action)
-            with self.assertRaises(OSError):
-                agent.sync()
-            self.assertFalse(leases[-1])
-            failing.clear()
+        agent, kernel, reached = self.lab_agent("telemetry")
+        place = self.path.parent / "telemetry"
+        self.clear()
 
         def connect(grant: str) -> None:
             agent.connect("telemetry", self.CODE, grant, "enterprise-ps")
 
+        for kind in ("failing", "useless"):  # The change worked all the same, or it did not
+            with self.subTest(kind=kind):
+                broken = getattr(kernel, kind)
+                grant = self.grant()
+                broken.add("update")
+                with self.assertRaises(OSError):
+                    connect(grant)
+                self.assertFalse(kernel.leases[-1])  # Locked for everyone
+                broken.clear()
+                self.grants.revoke(grant)
+                self.assertTrue(agent.sync())
+                self.assertEqual(kernel.places, {})
+                # The grant ends, but the filter does not confirm that it is closed
+                grant = self.grant()
+                connect(grant)
+                self.grants.revoke(grant)
+                broken.add("delete")
+                for _ in range(2 if kind == "useless" else 1):
+                    with self.assertRaises(OSError):
+                        agent.sync()
+                    self.assertFalse(kernel.leases[-1])
+                broken.clear()
+                self.assertTrue(agent.sync())
+                self.assertEqual(kernel.places, {})
+                # An agent comes back with other code while the filter cannot be changed
+                grant = self.grant()
+                connect(grant)
+                broken.add("delete")
+                with self.assertRaises(OSError):
+                    agent.start_agent("telemetry", b"changed", place)
+                broken.clear()
+                self.assertTrue(agent.sync())
+                self.assertEqual(kernel.places, {})
+                agent.start_agent("telemetry", self.CODE, place)
+                agent.sync()
+                self.assertEqual(reached(), {"telemetry enterprise-ps"})
+                self.grants.revoke(grant)
+                agent.sync()
+
+    def test_an_agent_that_has_ended_does_not_lock_out_the_others(self) -> None:
+        agent, kernel, reached = self.lab_agent("telemetry", "other")
         self.clear()
-        fails("withdraw_all")
+        for name in ("telemetry", "other"):
+            agent.connect(name, self.CODE, self.grant(name), "enterprise-ps")
+        gone = self.path.parent / "other"
+        gone.rmdir()
         self.assertTrue(agent.sync())
-        self.assertEqual(flags, {})
-        agent.start_agent("telemetry", self.CODE, "t")
-        # The filter was opened, but the answer got lost, and then the grant ends
-        grant = self.grant()
-        failing.add("approve")
-        with self.assertRaises(OSError):
-            connect(grant)
-        failing.clear()
-        self.assertEqual(flags["t"], 1)
-        self.grants.revoke(grant)
-        agent.sync()
-        self.assertEqual(flags["t"], 0)
-        # An agent comes back with other code while the filter cannot be changed
-        connect(self.grant())
-        self.assertEqual(flags["t"], 1)
-        failing.add("withdraw")
-        with self.assertRaises(OSError):
-            agent.start_agent("telemetry", b"changed", "t")
-        fails("withdraw")
-        self.assertTrue(agent.sync())
-        self.assertEqual(flags["t"], 0)
-        # An agent whose cgroup is gone does not lock out the others
-        agent.start_agent("telemetry", self.CODE, "t")
-        agent._cgroups["gone"] = "telemetry"
-        connect(self.grant())
-        self.assertTrue(agent.sync())
-        self.assertEqual((flags["t"], set(agent._cgroups)), (1, {"t"}))
+        self.assertEqual(set(agent._cgroups), {str(self.path.parent / "telemetry")})
+        self.assertEqual(len(kernel.places), 2)  # Only those of the agent that still runs
+        self.assertTrue(kernel.reaches(self.path.parent / "telemetry", "10.1.0.1"))
         with self.assertRaises(FileNotFoundError):
-            agent.start_agent("telemetry", self.CODE, "gone")
+            agent.start_agent("other", self.CODE, gone)
         self.assertTrue(agent.sync())
-        self.assertEqual(set(agent._open), {"t"})
+
+    def test_an_older_answer_does_not_open_the_filter_again(self) -> None:
+        agent, kernel, reached = self.lab_agent("telemetry")
+        self.clear()
+        grant = self.grant()
+        agent.connect("telemetry", self.CODE, grant, "enterprise-ps")
+        real = self.gateway.cleared_agents
+
+        def late(device_id: str) -> Any:
+            answer = real(device_id)
+            # While this answer is on its way, the grant ends and another thread asks
+            with patch.object(self.gateway, "cleared_agents", side_effect=real):
+                self.grants.revoke(grant)
+                agent.sync()
+            return answer
+
+        with patch.object(self.gateway, "cleared_agents", side_effect=late):
+            agent.sync()
+        self.assertEqual(reached(), set())
 
     def test_connections_belong_to_one_clearance(self) -> None:
         self.clear()
         grant = self.grant()
+        allowed = {"telemetry": frozenset(NETWORKS["enterprise-ps"])}
         self.assertEqual(self.reason(grant), "policy_allow")
-        self.assertEqual(self.gateway.cleared_agents("d"), {"telemetry"})
+        self.assertEqual(self.gateway.cleared_agents("d"), allowed)
         # Nobody asks between the loss of clearance and the next one
         self.hub.withdraw(["d"], "test")
         self.assertIsNone(self.hub.clearance("d"))
         self.hub.submit_evidence("d", self.hub.next_nonce("d"), GOOD)
-        self.assertEqual(self.gateway.cleared_agents("d"), frozenset())
+        self.assertEqual(self.gateway.cleared_agents("d"), {})
         self.assertEqual(self.reason(grant), "policy_allow")
-        self.assertEqual(self.gateway.cleared_agents("d"), {"telemetry"})
+        self.assertEqual(self.gateway.cleared_agents("d"), allowed)
 
     def test_a_late_answer_shortens_the_lease(self) -> None:
-        socket_filter = Mock()
+        socket_filter = Mock(follow=Mock(return_value=set()))
         agent = BootstrapAgent("d", {}, self.gateway, socket_filter)
 
-        def slow(device_id: str) -> frozenset[str]:
+        def slow(device_id: str) -> dict[str, list[str]]:
             time.sleep(0.05)
-            return frozenset()
+            return {}
 
         with patch.object(self.gateway, "cleared_agents", side_effect=slow):
             agent.sync()
@@ -433,20 +450,20 @@ class PsDomainTests(HubTestCase):
         self.assertTrue(before + 1e9 <= until <= time.monotonic_ns() + 1e9)
 
     def test_entries_of_an_earlier_process_are_removed(self) -> None:
-        socket_filter = SocketFilter("/maps")
-        dump = json.dumps([{"key": ["0x01", "0xff"], "value": ["0x01"]}] * 2).encode()
+        dump = json.dumps([{"key": ["0x01", "0xff"], "value": ["0x01"]}]).encode()
         with patch("security_hub.hub.device.socket_filter.subprocess.run") as run:
             run.return_value.stdout = dump
-            socket_filter.withdraw_all()
+            socket_filter = SocketFilter("/maps")
+            for _ in range(2):  # The second time, nothing is left to do
+                socket_filter.follow({})
             self.assertEqual(
                 [call.args[0][3:] for call in run.call_args_list],
-                [["dump", "pinned", "/maps/approved_agents"]]
-                + [["delete", "pinned", "/maps/approved_agents", "key", "hex", "01", "ff"]] * 2,
-            )
+                [["dump", "pinned", "/maps/agent_networks"],
+                 ["delete", "pinned", "/maps/agent_networks", "key", "hex", "01", "ff"]])
             for answer in (b"", b"[{}]", b"[1]", b'[{"key": ["x"]}]'):
                 run.return_value.stdout = answer
                 with self.subTest(answer=answer), self.assertRaises(OSError):
-                    socket_filter.withdraw_all()
+                    SocketFilter("/maps").follow({})
 
     def test_a_wrong_list_of_agent_devices_is_refused(self) -> None:
         self.gateway.enroll_agent_devices(["d"])
@@ -477,8 +494,8 @@ class PsDomainTests(HubTestCase):
         calls, stop = [], threading.Event()
 
         class Filter(SocketFilter):
-            def withdraw_all(self):
-                pass
+            def follow(self, allowed):
+                return set()
 
             def set_cleared(self, cleared, age_s=0.0):
                 calls.append(cleared)
@@ -489,10 +506,10 @@ class PsDomainTests(HubTestCase):
             answer = next(answers, None)
             if answer is None:
                 stop.set()
-                return frozenset()
+                return {}
             if isinstance(answer, OSError):
                 raise answer
-            return frozenset()
+            return {}
 
         with patch.object(self.gateway, "cleared_agents", side_effect=cleared):
             BootstrapAgent("d", {}, self.gateway, Filter("/maps")).run(stop, 0.001)

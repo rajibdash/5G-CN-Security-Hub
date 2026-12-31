@@ -50,6 +50,7 @@ def main() -> None:
             authority,
             GovernanceAgent({"lab-issuer"}, {"ps_domain.connect"}),
             audit,
+            {"enterprise-ps": ["10.1.0.0/16"]},
         )
         bootstrap = BootstrapAgent(
             "sensor-7", {"telemetry": hashlib.sha256(code).hexdigest()}, gateway

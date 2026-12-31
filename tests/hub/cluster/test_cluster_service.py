@@ -36,6 +36,8 @@ from security_hub.hub.service import HubClient, HubServer, HubService, tls_conte
 from security_hub.keys import PrivateKey
 from security_hub.simulation.ota.reporting import LocalJsonlSink
 
+from tests.hub.lab import NETWORKS
+
 LEASE = 1.0
 WAIT_S = 20.0
 
@@ -75,7 +77,7 @@ class ClusterServiceTests(unittest.TestCase):
             attestation=AttestationPolicy("v", self.attestation.public, {"good"}))
         gateway = PsDomainGateway(
             devices, GrantAuthority("lab", self.grants.public),
-            GovernanceAgent({"lab"}, {"ps_domain.connect"}), start.audit)
+            GovernanceAgent({"lab"}, {"ps_domain.connect"}), start.audit, NETWORKS)
         return HubService(
             devices, gateway, {"d": ["ps"], "bad": ["ps"]},
             LocalJsonlSink(self.folder / f"events-{start.epoch}.jsonl"),

@@ -40,7 +40,7 @@ from security_hub.keys import KeyRing, PrivateKey
 
 from tests.hub.ai_domain import test_ai_domain as ai
 from tests.hub.device import test_ps_domain as ps
-from tests.hub.lab import GOOD, KEY
+from tests.hub.lab import GOOD, KEY, NETWORKS
 
 ROOT = Path(__file__).resolve().parents[2]
 PROGRAM = Path(os.environ.get("SBA_NATIVE", ROOT / "native/build/sba-native"))
@@ -96,7 +96,7 @@ class Gates:
             "tls": {name: str(TLS[name]) for name in TLS},
             "gate": {
                 "issuer": "lab", "grant_keys": {"": {"secret": KEY.decode()}},
-                "capabilities": ["ps_domain.connect"], "translators": [], "operators": [ai.OPERATOR],
+                "capabilities": ["ps_domain.connect"], "networks": NETWORKS, "translators": [], "operators": [ai.OPERATOR],
                 "audit": {"path": str(self.log), "key": str(folder / "audit.key")}, **settings,
             },
         }))
@@ -323,12 +323,12 @@ class NativeGateway:
         if reason == "grant_deadline_missing_or_passed":
             self.gates.case.hub.return_for_clearance(device, reason)
         allowed = reason == "policy_allow"
-        return AccessDecision(AccessOutcome.ALLOW if allowed else AccessOutcome.DENY, reason, "lab-ps-access-v2")
+        return AccessDecision(AccessOutcome.ALLOW if allowed else AccessOutcome.DENY, reason, "lab-ps-access-v3")
 
-    def cleared_agents(self, device: str) -> frozenset[str] | None:
+    def cleared_agents(self, device: str) -> dict[str, frozenset[str]] | None:
         self.gates.update()
         found = self.gates.ask("cleared_agents", device=device)
-        return None if found is None else frozenset(found)
+        return None if found is None else {name: frozenset(ranges) for name, ranges in found.items()}
 
     def device_cleared(self, device: str) -> bool:
         return self.cleared_agents(device) is not None
@@ -428,6 +428,16 @@ class StandingTests(NativeAiDomain, ai.StandingTests):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 self.gates.ask("update", **(good | change))
         self.assertEqual(self.gates.ask("update", **good), [])
+
+
+    def test_wrong_networks_are_refused_like_in_python(self) -> None:
+        for number, wrong in enumerate(({}, *ps.WRONG_NETWORKS)):
+            with self.subTest(wrong=wrong):
+                if not number:  # No network at all is no mistake
+                    Gates(self, {"networks": wrong}).close()
+                    continue
+                with self.assertRaises(ValueError):
+                    Gates(self, {"networks": wrong})
 
 
 class LimitTests(NativeAiDomain, ai.LimitTests):
@@ -572,7 +582,7 @@ class SameDecisionTests(NativeAiDomain):
         python_rails = ai.AiDomainTestCase.new_guardrails(self)
         self.core, self.guardrails = python_core, python_rails
         self.gateway = ai.PsDomainGateway(
-            self.hub, self.grants, ai.GovernanceAgent({"lab"}, {"ps_domain.connect"}), self.audit)
+            self.hub, self.grants, ai.GovernanceAgent({"lab"}, {"ps_domain.connect"}), self.audit, NETWORKS)
         python = ai.AiDomainTestCase.new_gate(self)
         assert self.gates
         self.now += 2
@@ -630,6 +640,46 @@ class SameDecisionTests(NativeAiDomain):
         self.assertGreater(seen["policy_allow"], 25)
 
 
+class SameConnectionTests(NativeAiDomain):
+    """The Python gateway and the C++ gateway get the same connections."""
+
+    def test_random_connections_get_the_same_answer_from_both(self) -> None:
+        chance = random.Random(5)
+        native = self.gateway
+        python = ai.PsDomainGateway(
+            self.hub, self.grants, ai.GovernanceAgent({"lab"}, {"ps_domain.connect"}), self.audit,
+            NETWORKS, agent_stopped=self.guardrails.is_stopped)
+        networks = (*NETWORKS, "elsewhere")
+        used: list[str] = []
+        reasons: set[str] = set()
+        sizes: set[int] = set()
+        for step in range(400):
+            agent = chance.choice(("a", "b"))
+            network = chance.choice(networks)
+            grant = self.grants.issue(
+                subject=f"phone-1/{agent}", audience="ps-domain-gateway",
+                capabilities=["ps_domain.connect"], lifetime_s=chance.choice((20, 60, 300)),
+                targets=[network if chance.random() < 0.9 else chance.choice(networks)])
+            answers = [item.connect("phone-1", agent, grant, network).reason for item in (python, native)]
+            used.append(grant)
+            if chance.random() < 0.3:
+                self.grants.revoke(used.pop(chance.randrange(len(used))))
+            if chance.random() < 0.03:
+                self.hub.withdraw(["phone-1"], "test")
+                self.hub.submit_evidence("phone-1", self.hub.next_nonce("phone-1"),
+                                         replace(GOOD, device_id="phone-1"))
+            self.now += chance.choice((0, 0, 1, 7))
+            allowed = [item.cleared_agents("phone-1") for item in (python, native)]
+            with self.subTest(step=step):
+                self.assertEqual(*answers)
+                self.assertEqual(*allowed)
+            reasons.add(answers[0])
+            sizes.add(sum(map(len, allowed[0] or {})))
+        self.assertGreaterEqual(reasons, {
+            "policy_allow", "network_has_no_addresses", "target_outside_principal_scope"})
+        self.assertGreater(len(sizes), 2)
+
+
 CORE, ACCESS, TRANSLATOR = (NfIdentity(f"{number:08x}-0000-4000-8000-000000000000", kind, "001-01")
                             for number, kind in ((20, "AF"), (21, "SMF"), (22, "AF")))
 
@@ -674,7 +724,7 @@ class NetworkTests(TestCase):
                 "hub_id": HUB.instance_id, "translators": [TRANSLATOR.instance_id],
                 "access": [ACCESS.instance_id], "operators": ["alice"], "issuer": "lab",
                 "grant_keys": {"": {"public": self.issuer.raw.hex()}},
-                "capabilities": [*ai.RULES, "ps_domain.connect"],
+                "capabilities": [*ai.RULES, "ps_domain.connect"], "networks": NETWORKS,
                 "rules": {name: as_settings(rule) for name, rule in ai.RULES.items()},
                 "core": {"host": "127.0.0.1", "port": self.core.port, "id": CORE.instance_id},
                 "stopped": str(self.folder / "stopped"),
@@ -877,10 +927,10 @@ class NetworkTests(TestCase):
         good = self.grant(audience="ps-domain-gateway")
         self.assertEqual(connect(good), (200, {"allowed": True, "reason": "policy_allow"}))
         agents = {"device": "phone-1"}
-        self.assertEqual(self.post(ACCESS, "/lab-ps/v1/agents", agents), (200, {"agents": ["helper"]}))
+        self.assertEqual(self.post(ACCESS, "/lab-ps/v1/agents", agents), (200, {"agents": {"helper": ["203.0.113.0/24"]}}))
         self.grants.revoke(good)
         self.gate.maintain()
-        self.assertEqual(self.post(ACCESS, "/lab-ps/v1/agents", agents), (200, {"agents": []}))
+        self.assertEqual(self.post(ACCESS, "/lab-ps/v1/agents", agents), (200, {"agents": {}}))
         ended = self.grant(audience="ps-domain-gateway", lifetime_s=0.01)
         time.sleep(0.05)
         self.assertEqual(connect(ended)[1]["reason"], "grant_deadline_missing_or_passed")

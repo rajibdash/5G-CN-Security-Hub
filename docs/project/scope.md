@@ -190,7 +190,7 @@ The **PS domain** is the packet-switched core with its data networks. The **AI d
 | --- | --- | --- | --- |
 | Which device may enter? | Lab | Quarantine, evidence, and a slice change in a model of the core | A real core |
 | Which AI agent may enter? | Lab | A grant for each agent and network, a kernel filter on the device, and a second check in the Hub | Enforcement of the grant in the network, for example in the UPF. A device that ignores its filter is stopped only by losing its slice. |
-| Which destinations may an agent reach? | Missing | The grant names one network, but the filter does not tell networks apart (L19) | Rules for addresses and services |
+| Which destinations may an agent reach? | Lab | The operator lists the address ranges of each network. The kernel filter opens only those of the networks that the agent has a grant for | Rules for single services and ports, and the same check in the UPF (L19) |
 | Is the session set up correctly? | Missing | Described in the design | Checks of the SMF's decisions and of the PFCP rules in the UPF |
 | Is the traffic itself normal? | Missing | - | Counters of each session from the UPF, and detection of GTP-U abuse |
 | Can a device reach another device, or another slice? | Missing | - | Isolation between sessions and slices, and a test of it |

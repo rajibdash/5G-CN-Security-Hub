@@ -209,20 +209,28 @@ class AiGate {
   std::map<std::tuple<std::string, std::string, std::string>, double> pauses_;
 };
 
+// The address ranges of each network, or of each agent.
+using Ranges = std::map<std::string, std::set<std::string>>;
+
+// Read the networks of the settings. Throw for a wrong range, or if two networks overlap.
+Ranges read_networks(const Json& value);
+
 // Decides whether an agent on a device may reach a network, as PsDomainGateway does.
 class PsGateway {
  public:
-  PsGateway(std::string issuer, std::set<std::string> capabilities, DeviceStates& devices,
-            Grants& grants, Guardrails& guardrails, AuditLog& audit, std::mutex& mutex)
-      : issuer_(std::move(issuer)), capabilities_(std::move(capabilities)), devices_(devices),
-        grants_(grants), guardrails_(guardrails), audit_(audit), mutex_(mutex) {}
+  PsGateway(std::string issuer, std::set<std::string> capabilities, Ranges networks,
+            DeviceStates& devices, Grants& grants, Guardrails& guardrails, AuditLog& audit,
+            std::mutex& mutex)
+      : issuer_(std::move(issuer)), capabilities_(std::move(capabilities)),
+        networks_(std::move(networks)), devices_(devices), grants_(grants),
+        guardrails_(guardrails), audit_(audit), mutex_(mutex) {}
 
   // Return policy_allow, or the reason of the refusal. Throw BadInput for a wrong name.
   std::string connect(const std::string& device, const std::string& agent,
                       const std::string& grant, const std::string& network, double now);
 
-  // Return the agents that may use the network now, or nothing without a clearance.
-  std::optional<std::set<std::string>> cleared_agents(const std::string& device, double now);
+  // Return which ranges each agent may reach now, or nothing without a clearance.
+  std::optional<Ranges> cleared_agents(const std::string& device, double now);
 
  private:
   using InUse = std::map<std::string, std::map<std::string, std::string>>;  // Agent, network
@@ -232,6 +240,7 @@ class PsGateway {
 
   const std::string issuer_;
   const std::set<std::string> capabilities_;
+  const Ranges networks_;
   DeviceStates& devices_;
   Grants& grants_;
   Guardrails& guardrails_;

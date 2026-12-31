@@ -41,6 +41,7 @@ from security_hub.files import parse_json
 
 from .satellite.ntn import AccessPath, AccessPathMonitor, RepeatedReport
 from .device.on_device import PsDomainGateway
+from .device.socket_filter import read_range
 from .parts import HubParts, text_fields as _text
 from .access.policy import AccessContext, AccessDecision, AccessOutcome
 from .access.quarantine import DeviceState, QuarantineController
@@ -282,11 +283,12 @@ class HubService:
     def _state(self, name: str, body: dict) -> dict[str, object]:
         """Tell a device its own state and agents, so that it can set its socket filter."""
         _text(body)
+        agents = self._gateway.cleared_agents(name) or {}
         return {
             "device_id": name,
             "state": self._devices.state(name).value,
             "agents_allowed": self._gateway.allows_agents(name),
-            "agents": sorted(self._gateway.cleared_agents(name) or ()),
+            "agents": {agent: sorted(ranges) for agent, ranges in agents.items()},
         }
 
     def _assess(self, name: str, body: dict) -> dict[str, object]:
@@ -735,8 +737,8 @@ class HubGateway:
         """Ask whether this device is in production and may run agents."""
         return self.cleared_agents(device_id) is not None
 
-    def cleared_agents(self, device_id: str) -> Collection[str] | None:
-        """Ask which agents may use the network now. None means no clearance."""
+    def cleared_agents(self, device_id: str) -> Mapping[str, Collection[str]] | None:
+        """Ask which address ranges each agent may reach now. None means no clearance."""
         try:
             answer = self._client.post("/v1/state", {})
         except ValueError:
@@ -747,9 +749,17 @@ class HubGateway:
             "device_id": device_id,
             "state": DeviceState.PRODUCTION.value,
             "agents_allowed": True,
-        } or not isinstance(agents, list) or not all(map(is_name, agents)):
+        } or not isinstance(agents, dict):
             return None
-        return frozenset(agents)
+        if not all(is_name(name) and isinstance(ranges, list) for name, ranges in agents.items()):
+            return None
+        try:
+            return {
+                name: frozenset(str(read_range(text)) for text in ranges)
+                for name, ranges in agents.items()
+            }
+        except ValueError:
+            return None  # Not even the correct part counts
 
     def connect(
         self, device_id: str, agent_name: str, grant: str, network: str

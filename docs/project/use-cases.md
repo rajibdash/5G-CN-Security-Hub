@@ -35,8 +35,8 @@ The [measurements](../evidence/measurements.md) show how well they work. The [th
 ### U2. Control AI agents on a device
 
 - **Starts when:** an AI agent on a cleared device opens a connection.
-- **Flow:** the agent needs approved code and its own short-lived grant. The Hub decides, and a filter in the Linux kernel opens the network for this agent only.
-- **Goes wrong when:** the grant ends or is revoked. The filter then closes the agent's open connections.
+- **Flow:** the agent needs approved code and its own short-lived grant. The Hub decides, and a filter in the Linux kernel opens the addresses of this network for this agent only.
+- **Goes wrong when:** the grant ends or is revoked. The filter then closes the agent's open connections to that network.
 - **Try it:** `python examples/demos/run_hub_demo.py`; the kernel filter needs Linux and `sudo python3 bpf/test_filter.py`.
 - **Proof:** `test_the_filter_follows_the_grant_of_each_agent`
 - **Still missing:** a test on a target device (I5).

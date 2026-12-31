@@ -65,7 +65,8 @@ def flatten(suite: unittest.TestSuite) -> Iterator[unittest.TestCase]:
 
 def find_tests() -> list[Job]:
     """Return one job for each class of tests. A file that cannot be loaded is a job that fails."""
-    sys.path.insert(0, str(ROOT))
+    # The code of this folder, as in run, and not an older version that is installed
+    sys.path[:0] = [str(ROOT), str(ROOT / "src")]
     found = unittest.TestLoader().discover(str(ROOT / "tests"), top_level_dir=str(ROOT))
     classes: Counter[str] = Counter()
     files: list[str] = []

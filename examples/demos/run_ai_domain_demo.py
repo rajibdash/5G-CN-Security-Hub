@@ -73,6 +73,7 @@ class Lab:
         ), clock=self.clock)
         gateway = PsDomainGateway(
             self.devices, self.grants, GovernanceAgent({"lab"}, {"ps_domain.connect"}), audit,
+            {"internet": ["203.0.113.0/24"]},
             agent_stopped=self.guardrails.is_stopped,
         )
         for host in ("phone-1", "phone-2", "phone-3", "edge-1"):

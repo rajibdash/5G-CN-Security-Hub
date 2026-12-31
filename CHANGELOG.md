@@ -5,8 +5,10 @@
 **Before you upgrade from 0.2.3:**
 
 - Upgrade the Hub and its devices together. The answer to `/v1/state` has a new field, and a device with this version does not open its socket filter without it.
+- `PsDomainGateway` needs `networks`, the address ranges of each network, and the gate in C++ needs the same in its settings. Without ranges, a connection is refused with `network_has_no_addresses`. The ranges must cover everything that an agent needs, also its name server.
+- Load the new `ps_domain_filter.bpf.c`. The map `approved_agents` is now `agent_networks`.
 - Each agent now needs an allowed connection before the socket filter opens for it. A cleared device alone is not enough.
-- A program that has its own socket filter class needs `withdraw_all`, and its `set_cleared` gets the age of the answer as a second argument. One that has its own gateway class needs `cleared_agents`.
+- A program that has its own socket filter class needs `follow` instead of `approve`, and its `set_cleared` gets the age of the answer as a second argument. One that has its own gateway class needs `cleared_agents`, which returns the address ranges of each agent.
 - Imports from `security_hub.hub` and `security_hub.agents` stay the same. Imports of a module inside them change, because the modules are now in folders:
 
 | Before | Now |
@@ -34,7 +36,7 @@
 - `HubClient` starts with the address that answered last, and goes on to the next one if a Hub says that it is not active.
 - An incident that a person has decided stays closed after a restart. Before, reading the log again opened it again.
 - `AuditLog` can confirm many records at once (`batch`) and can be closed.
-- A grant that is revoked or ends also closes the open connections of its agent, at the device's next question to the Hub. Other agents on the device go on.
+- A grant that is revoked or ends also closes the open connections of its agent to that network, at the device's next question to the Hub. Its other networks and other agents on the device go on.
 - After a new clearance, every agent has to connect again.
 - Slice withdrawals are sent while the device states are unlocked, so a slow watchdog no longer holds up other devices with each one. After a missing answer, new clearances are refused at once until the watchdog answers again.
 - `NetworkAnalysisAgent` compares only findings that lie within 5 minutes. Before, it ignored the time.
@@ -50,6 +52,7 @@
 
 ### Added
 
+- The socket filter for AI agents tells networks apart. An agent reaches only the address ranges of the networks that it has a grant for, over IPv4 and IPv6. Before, a grant for one network opened all of them, and the end of one closed all.
 - The filter between network functions also works with IPv6. An IPv6 packet that poses as an allowed IPv4 address is dropped, and so are extension headers and router advertisements.
 - Several Hubs that work as one (`security_hub.hub.cluster`): three keepers store every decision, and another Hub takes over in 3 to 4 seconds. See the [design](docs/design/several-hubs.md), `examples/demos/run_cluster_demo.py`, and `scripts/measure/measure_cluster.py`.
 - **Folders have clearer names.** Documents are in `docs/project`, `docs/evidence`, `docs/poster`, `docs/design`, and `docs/guides`. Examples are split into `examples/demos` and `examples/data`. `simulations` is now `external-models`. The tests of the Hub are in the same folders as its code, and those of the C++ programs in `tests/native`.
@@ -97,6 +100,8 @@
 
 ### Fixed
 
+- The thread check of the C++ programs in the CI no longer reports races inside OpenSSL that are none. It still reports those of this project.
+- An answer of the Hub that arrives late no longer opens the socket filter again after a newer one has closed it.
 - The C++ programs finish reading the certificate of the authority and sort the revocation list before the threads share them. Before, the first requests could make two threads use the same data at once.
 - Each server and client of the Hub refuses settings that allow a version of TLS before 1.3. Before, only the settings made by `tls_context` were safe.
 - A server that was closed could still take the first connection of the next one at the same moment, and drop it. `Listener` now ends for certain before its port is free, for HTTP/2 and RADIUS. Too many open files no longer end a server.

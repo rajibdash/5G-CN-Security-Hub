@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -39,23 +40,29 @@ HOOKS = {
     "agent_egress": "egress",
     "agent_ingress": "ingress",
 }
+# Two networks, both in this computer. The second one also has a range inside another one
+NETWORKS = {
+    "n": ["127.0.0.1/32", "::1/128"],
+    "other": ["127.0.0.2/32", "127.0.0.2/31", "2001:db8::/32"],
+}
+OTHER = "127.0.0.2"
 # An agent that waits until it is in its cgroup, then follows commands
 AGENT = """
 import socket, sys
-link = None
+links = {}
 for line in sys.stdin:
-    command, family, port = line.split()
+    command, address, port = line.split()
+    family = socket.AF_INET6 if ":" in address else socket.AF_INET
     try:
         if command == "connect":
-            link = socket.socket(getattr(socket, family))
+            link = links[address] = socket.socket(family)
             link.settimeout(2)
-            link.connect(("::1" if family == "AF_INET6" else "127.0.0.1", int(port)))
+            link.connect((address, int(port)))
         elif command == "udp":
-            target = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            target.sendto(b"x", ("127.0.0.1", int(port)))
+            socket.socket(family, socket.SOCK_DGRAM).sendto(b"x", (address, int(port)))
         else:
-            link.sendall(b"x")
-            assert link.recv(1) == b"x"
+            links[address].sendall(b"x")
+            assert links[address].recv(1) == b"x"
         print("ok", flush=True)
     except OSError as error:
         print(type(error).__name__, flush=True)
@@ -79,10 +86,10 @@ class Agent:
         )
         (cgroup / "cgroup.procs").write_text(str(self.process.pid))
 
-    def ask(self, command: str, port: int = 0, family: str = "AF_INET") -> str:
+    def ask(self, command: str, port: int = 0, address: str = "127.0.0.1") -> str:
         """Tell the process to use the network, and return what happened."""
         assert self.process.stdin and self.process.stdout
-        self.process.stdin.write(f"{command} {family} {port}\n")
+        self.process.stdin.write(f"{command} {address} {port}\n")
         self.process.stdin.flush()
         return self.process.stdout.readline().strip()
 
@@ -110,10 +117,38 @@ def expect(label: str, actual: str, wanted: str) -> None:
         raise SystemExit(1)
 
 
+def check_networks(agent: Agent, allow: Callable[..., str], end: Callable[[str], None],
+                   port: int, port2: int) -> None:
+    """Test that a grant for one network opens and closes that network only.
+
+    The agent has a grant and an open connection for the network ``n``.
+    """
+    refused = "PermissionError"
+    expect("the other network", agent.ask("connect", port2, OTHER), refused)
+    expect("the same over UDP", agent.ask("udp", port2, OTHER), refused)
+    expect("the same, written as IPv6", agent.ask("connect", port2, "::ffff:" + OTHER), refused)
+    expect("the same over UDP", agent.ask("udp", port2, "::ffff:" + OTHER), refused)
+    expect("its address of IPv6", agent.ask("connect", 9, "2001:db8::1"), refused)
+    expect("no network", agent.ask("connect", port, "127.0.0.9"), refused)
+    expect("the allowed network, written as IPv6",
+           agent.ask("connect", port, "::ffff:127.0.0.1"), "ok")
+    grant = allow("other")
+    expect("the other network with a grant", agent.ask("connect", port2, OTHER), "ok")
+    expect("data in the other network", agent.ask("send", address=OTHER), "ok")
+    expect("data in the first network", agent.ask("send"), "ok")
+    expect("next to its ranges", agent.ask("connect", port, "127.0.0.4"), refused)
+    end(grant)
+    expect("data in the other network after its grant", agent.ask("send", address=OTHER),
+           "TimeoutError")
+    expect("new connection after that", agent.ask("connect", port2, OTHER), refused)
+    expect("the first network goes on", agent.ask("send"), "ok")
+
+
 def check(folder: Path) -> None:
     """Take a device through its states and test the filter in each of them."""
     port = echo_server(socket.AF_INET, "127.0.0.1")
     port6 = echo_server(socket.AF_INET6, "::1")
+    port2 = echo_server(socket.AF_INET, OTHER)
     telemetry, unknown = Agent(CGROUP / "telemetry"), Agent(CGROUP / "miner")
     refused = "PermissionError"
 
@@ -122,7 +157,7 @@ def check(folder: Path) -> None:
     hub = QuarantineController(AccessPolicy(), audit)
     grants = GrantAuthority("lab", b"g" * 32)
     gateway = PsDomainGateway(
-        hub, grants, GovernanceAgent({"lab"}, {"ps_domain.connect"}), audit
+        hub, grants, GovernanceAgent({"lab"}, {"ps_domain.connect"}), audit, NETWORKS
     )
     good = AccessContext("d", "ps", frozenset({"ps"}), True, True, 0.95, 0.1, 1.0)
     code = AGENT.encode()
@@ -131,14 +166,20 @@ def check(folder: Path) -> None:
         SocketFilter(PINS / "maps", lease_s=60),
     )
 
-    def allow() -> str:
+    def allow(network: str = "n") -> str:
         """Let the network decide about a connection with a new grant. Return the grant."""
         grant = grants.issue(
             subject=agent_subject("d", "telemetry"), audience="ps-domain-gateway",
-            capabilities=["ps_domain.connect"], targets=["n"],
+            capabilities=["ps_domain.connect"], targets=[network],
         )
-        expect("the Hub", bootstrap.connect("telemetry", code, grant, "n").reason, "policy_allow")
+        decision = bootstrap.connect("telemetry", code, grant, network)
+        expect("the Hub", decision.reason, "policy_allow")
         return grant
+
+    def end(grant: str) -> None:
+        """Revoke a grant, and let the device hear of it."""
+        grants.revoke(grant)
+        bootstrap.sync()
 
     expect("nothing is set up yet", telemetry.ask("connect", port), refused)
     nonce = hub.admit("d")
@@ -146,7 +187,7 @@ def check(folder: Path) -> None:
     bootstrap.start_agent("miner", code, unknown.cgroup)
     bootstrap.sync()
     expect("approved agent, device in quarantine", telemetry.ask("connect", port), refused)
-    expect("the same over IPv6", telemetry.ask("connect", port6, "AF_INET6"), refused)
+    expect("the same over IPv6", telemetry.ask("connect", port6, "::1"), refused)
     expect("the same over UDP", telemetry.ask("udp", port), refused)
     hub.submit_evidence("d", nonce, good)
     bootstrap.sync()
@@ -154,12 +195,12 @@ def check(folder: Path) -> None:
     grant = allow()
     expect("unknown agent, device cleared", unknown.ask("connect", port), refused)
     expect("unknown agent over UDP", unknown.ask("udp", port), refused)
-    expect("approved agent over IPv6", telemetry.ask("connect", port6, "AF_INET6"), "ok")
+    expect("approved agent over IPv6", telemetry.ask("connect", port6, "::1"), "ok")
     expect("approved agent over UDP", telemetry.ask("udp", port), "ok")
     expect("approved agent, device cleared", telemetry.ask("connect", port), "ok")
     expect("data on the open connection", telemetry.ask("send"), "ok")
-    grants.revoke(grant)
-    bootstrap.sync()
+    check_networks(telemetry, allow, end, port, port2)
+    end(grant)
     expect("open connection after the grant is revoked", telemetry.ask("send"), "TimeoutError")
     expect("new connection after that", telemetry.ask("connect", port), refused)
     allow()

@@ -1137,7 +1137,7 @@ HTTP/1.1 with JSON. The certificate names the caller and its role, so no request
 | Device (H9) | `/v1/admit`, `/v1/nonce` | Empty. Answer: `nonce` |
 | | `/v1/evidence` | `nonce`, `attestation`, `slice` |
 | | `/v1/connect` | `agent`, `grant`, `network` |
-| | `/v1/state` | Empty. Answer: `state`, `agents` |
+| | `/v1/state` | Empty. Answer: `state`, `agents_allowed`, `agents` with the address ranges that each may reach |
 | Monitor | `/v1/assessment` | `device_id`, `trust_score`, `risk_score` |
 | | `/v1/function/assessment` | `instance_id`, `trust_score`, `risk_score` |
 | Network | `/v1/path` | `device_id`, `sequence`, `reported_at`, `rat_type`, `base_station`, `ciphering`, `integrity`, `key_source`, `protected_links`, `satellite_link` |
@@ -1163,7 +1163,7 @@ HTTP/1.1 with JSON. The certificate names the caller and its role, so no request
 | Hub to gate | `POST /lab-ai/v1/reviews/{ref}/approve` or `/reject` | `operator` |
 | Hub to gate | `POST /lab-ai/v1/agents/stop` or `/lab-ai/v1/agents/resume` | `agent`, `operator` |
 | Access function to gate | `POST /lab-ps/v1/connections` | `device`, `agent`, `grant`, `network` |
-| Access function to gate | `POST /lab-ps/v1/agents` | `device`. Answer: `agents` |
+| Access function to gate | `POST /lab-ps/v1/agents` | `device`. Answer: `agents` with the address ranges that each may reach |
 | Gate to core | `PUT /lab-core/v1/changes/{ref}` | `agent`, `action`, `target`, `parameters`, `endsAt` |
 | Gate to core | `DELETE /lab-core/v1/changes/{ref}`, or all at the start | Empty |
 | Gate to core | `POST /lab-core/v1/readings` | `agent`, `action`, `target`, `parameters` |

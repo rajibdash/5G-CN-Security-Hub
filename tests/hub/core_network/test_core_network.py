@@ -44,6 +44,7 @@ from security_hub.hub.response.desk import AUDIENCE, IncidentDesk  # noqa: E402
 from security_hub.hub.service import HubService, tls_context  # noqa: E402
 from security_hub.keys import SharedKey  # noqa: E402
 from security_hub.simulation.ota.reporting import LocalJsonlSink  # noqa: E402
+from tests.hub.lab import NETWORKS  # noqa: E402
 from tests.hub.network_functions.test_sba_service import Holder  # noqa: E402
 
 NRF, HUB, AMF, SMF, NWDAF, NSSAAF, GNB, GNB_2 = (
@@ -1293,7 +1294,7 @@ class RunningHubTests(NetworkCase):
             GovernanceAgent({"lab"}, {f"incident.{item.value}" for item in Action}),
             self.audit, ["alice"], devices=subscribers, device_of=subscribers.device_of)
         gateway = PsDomainGateway(
-            self.real, self.grants, GovernanceAgent({"lab"}, {"ps_domain.connect"}), self.audit)
+            self.real, self.grants, GovernanceAgent({"lab"}, {"ps_domain.connect"}), self.audit, NETWORKS)
         self.hub = HubService(
             self.real, gateway, {SUPI: [SLICE]}, LocalJsonlSink(self.folder / "events"),
             parts=HubParts(incidents=self.desk))

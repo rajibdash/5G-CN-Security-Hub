@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Collection, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -61,8 +62,9 @@ class Filter(SocketFilter):
     def __init__(self) -> None:
         self.cleared, self.changed = False, threading.Condition()
 
-    def withdraw_all(self) -> None:
+    def follow(self, allowed: Mapping[str, Collection[str]]) -> set[str]:
         """Do nothing: no agent has a cgroup here."""
+        return set()
 
     def set_cleared(self, cleared: bool, age_s: float = 0.0) -> None:
         """Keep the newest state."""
@@ -90,7 +92,7 @@ def hub(
     )
     gateway = PsDomainGateway(
         devices, GrantAuthority("lab", GRANT_KEY),
-        GovernanceAgent({"lab"}, {"ps_domain.connect"}), audit,
+        GovernanceAgent({"lab"}, {"ps_domain.connect"}), audit, {"n": ["10.1.0.0/16"]},
     )
     service = HubService(
         devices, gateway, {f"{prefix}{number}": ["ps"] for prefix in "do" for number in range(DEVICES)},

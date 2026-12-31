@@ -35,7 +35,7 @@ from security_hub.hub.response.desk import IncidentDesk
 from security_hub.hub.response.signals import from_audit_record
 from security_hub.keys import SharedKey
 
-from tests.hub.lab import GOOD, KEY, HubTestCase
+from tests.hub.lab import GOOD, KEY, NETWORKS, HubTestCase
 
 DEVICE, EDGE = HostKind.DEVICE, HostKind.EDGE
 RATE, ROUTE, LOCATION, SLICE = "rate.raise", "route.set", "location.read", "slice.change"
@@ -93,7 +93,7 @@ class AiDomainTestCase(HubTestCase):
         self.grants = GrantAuthority("lab", KEY, clock=lambda: self.now)
         self.guardrails = self.new_guardrails()
         self.gateway = PsDomainGateway(
-            self.hub, self.grants, GovernanceAgent({"lab"}, {"ps_domain.connect"}), self.audit,
+            self.hub, self.grants, GovernanceAgent({"lab"}, {"ps_domain.connect"}), self.audit, NETWORKS,
             agent_stopped=lambda name: self.guardrails.is_stopped(name),
         )
         self.core = Core()
@@ -425,11 +425,11 @@ class StandingTests(AiDomainTestCase):
         )
         connect = lambda: self.gateway.connect("phone-1", "helper", grant, "internet").reason  # noqa: E731
         self.assertEqual(connect(), "policy_allow")
-        self.assertEqual(self.gateway.cleared_agents("phone-1"), {"helper"})
+        self.assertEqual(self.gateway.cleared_agents("phone-1"), {"helper": {"203.0.113.0/24"}})
         for _ in range(5):  # Tries to reach other devices through the AI domain
             self.ask(HELPER, RATE, "phone-2")
         self.assertTrue(self.guardrails.is_stopped(HELPER))
-        self.assertEqual(self.gateway.cleared_agents("phone-1"), frozenset())
+        self.assertEqual(self.gateway.cleared_agents("phone-1"), {})
         self.assertEqual(connect(), "agent_stopped")
         self.assertEqual(self.ask(), "agent_stopped")
         self.assertIs(self.hub.state("phone-1"), DeviceState.PRODUCTION)  # The device goes on

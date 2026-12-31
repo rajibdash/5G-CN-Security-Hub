@@ -59,7 +59,7 @@ class Lab:
             attestation=AttestationPolicy("lab-verifier", self._attestation.public, {"good"}))
         gateway = PsDomainGateway(
             devices, GrantAuthority("lab-issuer", self._grants.public),
-            GovernanceAgent({"lab-issuer"}, {"ps_domain.connect"}), start.audit)
+            GovernanceAgent({"lab-issuer"}, {"ps_domain.connect"}), start.audit, {"production-ps": ["10.1.0.0/16"]})
         return HubService(devices, gateway, {"phone-1": ["production-ps"]},
                           LocalJsonlSink(self.folder / "events.jsonl"),
                           revocations=LogRevocations(start.state, start.audit))

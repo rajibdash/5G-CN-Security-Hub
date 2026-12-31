@@ -67,6 +67,7 @@ def run(folder: Path) -> None:
         GrantAuthority("lab-issuer", grant_key.public, revocations=revocations),
         GovernanceAgent({"lab-issuer"}, {"ps_domain.connect"}),
         audit,
+        {"enterprise-ps": ["10.1.0.0/16"]},
     )
     service = HubService(
         devices, gateway, {"sensor-7": ["production-ps"]},

@@ -5,8 +5,11 @@ Description: The check harness must notice failures, missing tests, and skipped 
 
 import contextlib
 import io
+import os
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -61,11 +64,18 @@ class HarnessTests(unittest.TestCase):
 
     def test_every_test_belongs_to_a_job(self) -> None:
         # In a process of its own, because this one may have loaded the tests by other names
-        found = check.run(check.Job("list", (sys.executable, "-c", (
-            "import sys; sys.path.insert(0, 'scripts'); import check\n"
-            "for job in check.find_tests(): print(job.name, job.tests)"))))
-        self.assertEqual(found.problem, "", found.output)
-        jobs = dict(re.findall(r"^(tests\.\S+) (\d+)$", found.output, re.MULTILINE))
+        with tempfile.TemporaryDirectory() as folder:
+            # Another version of the package is installed. It must not be the one that counts
+            (Path(folder) / "security_hub.py").write_text("raise ImportError('the wrong one')")
+            found = subprocess.run(
+                (sys.executable, "-c", (
+                    "import sys; sys.path.insert(0, 'scripts'); import check\n"
+                    "for job in check.find_tests(): print(job.name, job.tests)")),
+                cwd=check.ROOT, env={**os.environ, "PYTHONPATH": folder}, capture_output=True,
+                text=True, timeout=100)
+        self.assertEqual(found.returncode, 0, found.stderr)
+        self.assertNotIn("the wrong one", found.stdout + found.stderr)
+        jobs = dict(re.findall(r"^(tests\.\S+) (\d+)$", found.stdout, re.MULTILINE))
         own = sum(name.startswith("test_") for name in dir(HarnessTests))
         self.assertEqual(jobs.get("tests.repository.test_check.HarnessTests"), str(own))
         self.assertGreater(sum(map(int, jobs.values())), 500)

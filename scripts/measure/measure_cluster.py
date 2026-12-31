@@ -57,7 +57,7 @@ def service(folder: Path, name: str, audit: AuditLog, state: LogState | None) ->
         attestation=AttestationPolicy("v", ATTESTATION_KEY, {"good"}))
     gateway = PsDomainGateway(
         devices, GrantAuthority("lab", GRANT_KEY),
-        GovernanceAgent({"lab"}, {"ps_domain.connect"}), audit)
+        GovernanceAgent({"lab"}, {"ps_domain.connect"}), audit, {"n": ["10.1.0.0/16"]})
     return HubService(
         devices, gateway, {f"d{number}": ["ps"] for number in range(100_000)},
         LocalJsonlSink(folder / f"{name}-events.jsonl"),

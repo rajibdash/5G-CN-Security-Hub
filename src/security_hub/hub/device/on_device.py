@@ -7,7 +7,8 @@ Description: Lab model of on-device agents reaching the PS domain.
 Two checks stand one behind the other:
 
 - ``BootstrapAgent`` runs on the device. It starts first, compares the code of each other
-  agent with an approved hash, and opens the kernel filter only for agents that are cleared.
+  agent with an approved hash, and opens the kernel filter only for agents that are cleared,
+  and only towards the networks that they were allowed.
 - ``PsDomainGateway`` runs in the network and decides again from its own knowledge.
 
 If the device is honest, the first check stops a bad agent early. If the device itself is
@@ -33,12 +34,12 @@ from security_hub.models import DecisionOutcome
 from ..audit.audit_log import AuditLog
 from ..access.policy import AccessDecision, AccessOutcome
 from ..access.quarantine import DeviceState, QuarantineController
-from .socket_filter import SocketFilter
+from .socket_filter import SocketFilter, read_range
 
 CAPABILITY = "ps_domain.connect"
 AUDIENCE = "ps-domain-gateway"
 DEADLINE_REASON = "grant_deadline_missing_or_passed"
-_VERSION = "lab-ps-access-v2"
+_VERSION = "lab-ps-access-v3"
 
 
 def agent_subject(device_id: str, agent_name: str) -> str:
@@ -59,8 +60,13 @@ class PsDomainGateway:
     trust score to leave quarantine. Without the list, every device may run agents,
     so every device needs the higher score.
 
+    ``networks`` names each network and the address ranges behind it, for example
+    ``{"enterprise": ["10.1.0.0/16"]}``. The filter on the device lets an agent reach only
+    the ranges of the networks that it was allowed. A name server needs a range too. A
+    network that is not in the list is refused.
+
     An allowed connection lasts as long as its grant. When a grant ends or is revoked,
-    ``cleared_agents`` no longer names the agent, and its device closes the filter.
+    ``cleared_agents`` no longer has the ranges of its network, and the device closes them.
 
     ``agent_stopped`` tells whether another check has stopped an agent, for example
     ``Guardrails.is_stopped``. An agent that misbehaves in the AI domain then loses its
@@ -73,9 +79,11 @@ class PsDomainGateway:
         grants: GrantAuthority,
         governance: GovernanceAgent,
         audit: AuditLog,
+        networks: Mapping[str, Collection[str]],
         agent_devices: Collection[str] | None = None,
         agent_stopped: Callable[[str], bool] = lambda _subject: False,
     ) -> None:
+        self._networks = read_networks(networks)
         self._agent_devices = _device_names(agent_devices)
         self._agent_stopped = agent_stopped
         self._devices = devices
@@ -105,12 +113,12 @@ class PsDomainGateway:
             return False
         return state is DeviceState.PRODUCTION and self.allows_agents(device_id)
 
-    def cleared_agents(self, device_id: str) -> Collection[str] | None:
-        """Return the agents that may use the network now, or None without clearance.
+    def cleared_agents(self, device_id: str) -> Mapping[str, Collection[str]] | None:
+        """Return which address ranges each agent may reach now, or None without clearance.
 
-        One grant that no longer counts ends all access of its agent, because the filter
-        cannot tell networks apart. The agent returns with its next allowed connection.
-        After a loss of clearance, every agent has to connect again.
+        A grant that no longer counts ends the access to its network, and to no other one.
+        A stopped agent loses all of them. After a loss of clearance, every agent has to
+        connect again.
         """
         with self._devices.hold():
             if not self.device_cleared(device_id):
@@ -118,11 +126,16 @@ class PsDomainGateway:
                 return None
             agents = self._agents_of(device_id)
             for name, grants in list(agents.items()):
-                if self._agent_stopped(agent_subject(device_id, name)) or not all(
-                    map(self._still_counts, grants.values())
-                ):
+                stopped = self._agent_stopped(agent_subject(device_id, name))
+                for network, grant in list(grants.items()):
+                    if stopped or not self._still_counts(grant):
+                        del grants[network]
+                if not grants:
                     del agents[name]
-            return frozenset(agents)
+            return {
+                name: frozenset().union(*(self._networks[network] for network in grants))
+                for name, grants in agents.items()
+            }
 
     def _agents_of(self, device_id: str) -> dict[str, dict[str, str]]:
         """Return the grants in use since the present clearance, never older ones."""
@@ -196,6 +209,8 @@ class PsDomainGateway:
         decision = self._governance.authorize(principal, CAPABILITY, network)
         if decision.outcome is not DecisionOutcome.ALLOW:
             return decision.reason
+        if network not in self._networks:
+            return "network_has_no_addresses"  # The filter could not open anything
         # Last, in case the checks above changed the state
         if not self.device_cleared(device_id):
             return "device_not_cleared"
@@ -211,6 +226,27 @@ def _device_names(names: Collection[str] | None) -> frozenset[str] | None:
     return frozenset(names)
 
 
+def read_networks(networks: Mapping[str, Collection[str]]) -> dict[str, frozenset[str]]:
+    """Check an operator's networks and their address ranges.
+
+    Ranges of two networks must not overlap. Otherwise, an agent that lost the grant for one
+    of them could still reach a part of it through the other.
+    """
+    result: dict[str, frozenset[str]] = {}
+    seen = []
+    for name, texts in networks.items():
+        require_name(name, "network")
+        if isinstance(texts, str) or not texts:
+            raise ValueError(f"{name}: expected a collection of address ranges")
+        ranges = [read_range(text) for text in texts]
+        for other, known in seen:
+            if any(item.version == known.version and item.overlaps(known) for item in ranges):
+                raise ValueError(f"the address ranges of {name} and {other} overlap")
+        seen += [(name, item) for item in ranges]
+        result[name] = frozenset(texts)
+    return result
+
+
 class Gateway(Protocol):
     """What a device needs: a ``PsDomainGateway``, or a ``HubGateway`` over the network."""
 
@@ -218,8 +254,8 @@ class Gateway(Protocol):
         """Return whether the Hub allows this device now."""
         ...
 
-    def cleared_agents(self, device_id: str) -> Collection[str] | None:
-        """Return the agents with an allowed connection, or None if that is not known."""
+    def cleared_agents(self, device_id: str) -> Mapping[str, Collection[str]] | None:
+        """Return the address ranges of each agent, or None if that is not known."""
         ...
 
     def connect(
@@ -235,8 +271,8 @@ class BootstrapAgent:
 
     An agent must be on the approved list with unchanged code, the network must have
     cleared the device, and it must have allowed a connection of this agent whose grant
-    still counts. With a ``socket_filter``, the kernel enforces all of this, also for
-    connections that are already open. ``run`` keeps it up to date.
+    still counts. With a ``socket_filter``, the kernel enforces all of this for each network,
+    also for connections that are already open. ``run`` keeps it up to date.
     """
 
     def __init__(
@@ -254,49 +290,41 @@ class BootstrapAgent:
         self._approved = dict(approved_agents)
         self._gateway = gateway
         self._filter = socket_filter
-        self._lock = threading.Lock()  # For the two below, and the filter's agents
+        self._lock = threading.Lock()  # For the filter and everything below
         self._cgroups: dict[str, str] = {}  # Started agents: cgroup and name
-        # Cgroups that the filter lets through. False: perhaps, because a change failed
-        self._open: dict[str, bool] = {}
-        self._emptied = False  # Whether entries of an earlier process are gone
+        self._asked = self._followed = 0  # Numbers of the questions to the Hub
 
     def sync(self) -> bool:
         """Set the filter to the device's present state. Any doubt locks it."""
-        cleared, asked_at = False, time.monotonic()
+        with self._lock:
+            self._asked += 1
+            number = self._asked
+        agents, asked_at = None, time.monotonic()
         try:
             agents = self._gateway.cleared_agents(self.device_id)
+        finally:
+            with self._lock:
+                # Two threads may ask, and the answers may arrive in another order. An older
+                # one must not open what a newer one has closed
+                if number > self._followed:
+                    self._followed = number
+                    self._follow(agents, asked_at)
+        return agents is not None
+
+    def _follow(self, agents: Mapping[str, Collection[str]] | None, asked_at: float) -> None:
+        """Set the ranges of every started agent, and then renew the lease or end it."""
+        if self._filter is None:
+            return
+        cleared = False
+        try:
             if agents is not None:
-                with self._lock:
-                    self._follow(agents)
+                for cgroup in self._filter.follow({
+                    cgroup: agents[name] for cgroup, name in self._cgroups.items() if name in agents
+                }):
+                    del self._cgroups[cgroup]  # The agent has ended
                 cleared = True
         finally:
-            if self._filter:
-                self._filter.set_cleared(cleared, time.monotonic() - asked_at)
-        return cleared
-
-    def _follow(self, agents: Collection[str]) -> None:
-        """Open the filter for these agents, and close it for every other cgroup."""
-        if self._filter and not self._emptied:
-            self._filter.withdraw_all()
-            self._open.clear()
-            self._emptied = True
-        for cgroup in {*self._cgroups, *self._open}:
-            self._set(cgroup, self._cgroups.get(cgroup) in agents)
-
-    def _set(self, cgroup: str, opened: bool) -> None:
-        """Open or close the filter for one cgroup, if that is a change."""
-        if self._filter is None or self._open.get(cgroup) is (True if opened else None):
-            return
-        self._open[cgroup] = False  # Unknown, until the filter confirms
-        try:
-            (self._filter.approve if opened else self._filter.withdraw)(cgroup)
-        except FileNotFoundError:  # The agent has ended, and its cgroup is gone
-            self._cgroups.pop(cgroup, None)
-            opened = False
-        if opened:
-            self._open[cgroup] = True
-        else:
-            del self._open[cgroup]
+            self._filter.set_cleared(cleared, time.monotonic() - asked_at)
 
     def run(self, stop: threading.Event, interval_s: float = 1.0) -> None:
         """Call ``sync`` until told to stop, then lock the filter.
@@ -326,9 +354,7 @@ class BootstrapAgent:
             key = str(cgroup)
             self._cgroups.pop(key, None)
             if self._filter:
-                self._open[key] = False  # If this fails, sync tries again
                 self._filter.withdraw(key)  # Also after a restart of this agent
-                del self._open[key]
             if not reason:
                 self._cgroups[key] = agent_name
         if reason:
@@ -346,11 +372,8 @@ class BootstrapAgent:
         if not self._gateway.device_cleared(self.device_id):
             return self._deny("sockets_locked")
         decision = self._gateway.connect(self.device_id, agent_name, grant, network)
-        if decision.outcome is AccessOutcome.ALLOW:
-            with self._lock:  # At once, not only at the next sync
-                for cgroup, name in list(self._cgroups.items()):
-                    if name == agent_name:
-                        self._set(cgroup, True)
+        if decision.outcome is AccessOutcome.ALLOW and self._filter:
+            self.sync()  # The filter opens at once, not only at the next turn
         return decision
 
     def _code_problem(self, agent_name: str, code: bytes) -> str:

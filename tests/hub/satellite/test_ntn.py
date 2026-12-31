@@ -42,6 +42,8 @@ from security_hub.hub.service import HubService
 from security_hub.keys import SharedKey
 from security_hub.simulation.ota.reporting import LocalJsonlSink
 
+from tests.hub.lab import NETWORKS
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "examples/demos"))
 import run_ntn_demo as lab  # noqa: E402
 
@@ -564,7 +566,7 @@ class HandoverTests(TestCase):
             attestation=AttestationPolicy("v", SharedKey(KEY), {"good"}),
         )
         gateway = PsDomainGateway(
-            self.devices, self.grants, GovernanceAgent({"lab"}, {"ps_domain.connect"}), audit
+            self.devices, self.grants, GovernanceAgent({"lab"}, {"ps_domain.connect"}), audit, NETWORKS
         )
         self.service = HubService(
             self.devices, gateway, {"sensor-7": ["ps"]}, LocalJsonlSink(folder / "events"),

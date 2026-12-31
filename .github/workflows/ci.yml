@@ -130,6 +130,10 @@ jobs:
             compiler: clang++
             options: -DSANITIZE_THREADS=ON
     name: native (${{ matrix.name }})
+    env:
+      # OpenSSL is not built with the thread check, which then misses its atomic operations and
+      # reports races in its tables that are none. The races of this project are still found
+      TSAN_OPTIONS: ignore_noninstrumented_modules=1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

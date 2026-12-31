@@ -79,7 +79,7 @@ Json as_json(const GateDecision& decision) {
 GateRole::GateRole(const Json& value, double now)
     : settings_(value, "gate",
                 {"hub_id", "translators", "operators", "access", "core", "issuer", "grant_keys",
-                 "longest_grant_s", "capabilities", "rules", "valid_s", "review_s",
+                 "longest_grant_s", "capabilities", "networks", "rules", "valid_s", "review_s",
                  "reviews_per_host", "requests_per_minute", "refusals_until_stop", "stopped",
                  "audit"}),
       log_(open_log(settings_)),
@@ -93,8 +93,9 @@ GateRole::GateRole(const Json& value, double now)
               longest_grant(settings_)),
       gate_(read_policy(settings_), devices_, grants_, guardrails_, log_, mutex_, now),
       gateway_(settings_.get<std::string>("issuer"),
-               settings_.get<std::set<std::string>>("capabilities"), devices_, grants_,
-               guardrails_, log_, mutex_) {}
+               settings_.get<std::set<std::string>>("capabilities"),
+               read_networks(settings_.object("networks")), devices_, grants_, guardrails_, log_,
+               mutex_) {}
 
 Handler GateRole::serve(Loop& loop, bool first) {
   if (services_.empty()) peers_ = read_peers(settings_);

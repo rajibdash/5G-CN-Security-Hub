@@ -132,7 +132,7 @@ python -m unittest tests.native.test_sba_native tests.native.test_native_operati
 python scripts/measure/measure_sba.py --native native/build
 ```
 
-`SBA_NATIVE` names a program in another folder, and `SBA_THREADS` the number of its threads. `-DSANITIZE=ON` stops the program at memory errors and undefined behavior, and `-DSANITIZE_THREADS=ON` when two threads use the same data without a lock. `-DFUZZ=ON` builds the fuzz test, which needs Clang with libFuzzer:
+`SBA_NATIVE` names a program in another folder, and `SBA_THREADS` the number of its threads. `-DSANITIZE=ON` stops the program at memory errors and undefined behavior, and `-DSANITIZE_THREADS=ON` when two threads use the same data without a lock. On Linux, the latter also needs `TSAN_OPTIONS=ignore_noninstrumented_modules=1`, because it reports false races inside OpenSSL otherwise. `-DFUZZ=ON` builds the fuzz test, which needs Clang with libFuzzer:
 
 ```sh
 cmake -S native -B native/build/fuzz -DCMAKE_CXX_COMPILER=clang++ -DFUZZ=ON -DSANITIZE=ON
@@ -155,7 +155,7 @@ On Alpine Linux, libFuzzer itself reports a leak of 56 bytes, also for an empty 
 | `producer` | `nrf_id`, `nrf_keys`, `slices`, `services`, `proxies`, `longest_token_s`, `audit`, `contents`, `isolations` (a file), and `subscribers` (`confirmation_s`, `sessions_per_period`, `period_s`, `maximum`, and a `file`) |
 | `nrf` | `hub_id`, `key`, `kid`, `profiles`, `proxies`, `token_lifetime_s`, `maximum_automatic`, `isolations` (a file), `receivers`, and `audit` |
 | `proxy` | `nrf_id`, `hub_id`, `routes`, `rate` (`per_second`, `burst`), `usual`, and `isolations` (a file) |
-| `gate` | `hub_id`, `translators`, `access`, `operators`, `core` (`host`, `port`, `id`), `issuer`, `grant_keys`, `capabilities`, `rules`, `audit`, and optionally `longest_grant_s`, `valid_s`, `review_s`, `reviews_per_host`, `requests_per_minute`, `refusals_until_stop`, and `stopped` (a file) |
+| `gate` | `hub_id`, `translators`, `access`, `operators`, `core` (`host`, `port`, `id`), `issuer`, `grant_keys`, `capabilities`, `networks` (the address ranges of each), `rules`, `audit`, and optionally `longest_grant_s`, `valid_s`, `review_s`, `reviews_per_host`, `requests_per_minute`, `refusals_until_stop`, and `stopped` (a file) |
 
 Each entry of `profiles` has an `id`, a `type`, its `slices`, and optionally `services` and an `address` (`host`, `port`, and `versions`), which a consumer learns from discovery.
 

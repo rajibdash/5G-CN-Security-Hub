@@ -115,7 +115,7 @@ def run(folder: Path) -> None:
         AccessPolicy(), audit,
         attestation=AttestationPolicy("lab-verifier", attestation_key.public, {SOFTWARE}))
     gateway = PsDomainGateway(
-        devices, grants, GovernanceAgent({"lab-issuer"}, {"ps_domain.connect"}), audit)
+        devices, grants, GovernanceAgent({"lab-issuer"}, {"ps_domain.connect"}), audit, {"enterprise-ps": ["10.1.0.0/16"]})
     subscribers = Subscribers(devices, {IMSI: PHONE})
     gate = AiDomainGate(
         translators={"translator-1"}, operators={"alice"}, devices=devices, gateway=gateway,

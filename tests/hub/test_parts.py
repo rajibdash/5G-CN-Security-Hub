@@ -54,6 +54,7 @@ from security_hub.simulation.ota.reporting import LocalJsonlSink
 from .lab import KEY
 from tests.hub.ai_domain.test_ai_domain import RATE, RULES
 from tests.hub.ai_domain.test_ai_domain import Core as AgentCore
+from tests.hub.lab import NETWORKS
 from tests.hub.satellite.test_ntn import NOW, as_json, lab
 from tests.hub.voice.test_voice import BASELINE, BUSY, GATEWAY, PROXY, SPEECH, BrokenAudit
 from tests.hub.voice.test_voice import Core as VoiceCore
@@ -95,7 +96,7 @@ class JoinedTestCase(TestCase):
             AccessPolicy(), self.audit, slices=self.slices, clock=clock,
             attestation=AttestationPolicy("v", SharedKey(KEY), {"good"}))
         gateway = PsDomainGateway(
-            self.devices, self.grants, GovernanceAgent({"lab"}, {"ps_domain.connect"}), self.audit)
+            self.devices, self.grants, GovernanceAgent({"lab"}, {"ps_domain.connect"}), self.audit, NETWORKS)
         subscribers = Subscribers(self.devices, {IMSI: PHONE})
         self.guard = VoiceGuard(
             proxies={PROXY}, core=self.calls, cleared=subscribers.cleared, audit=self.audit,

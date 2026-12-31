@@ -66,7 +66,8 @@ struct Lab {
     policy_of_gate.capabilities = {"rate.raise", "ps_domain.connect"};
     policy_of_gate.rules = {{"rate.raise", ActionRule{{HostKind::device}}}};
     gate = std::make_unique<AiGate>(policy_of_gate, devices, *grants, *guardrails, *log, mutex, 0);
-    gateway = std::make_unique<PsGateway>("lab", policy_of_gate.capabilities, devices, *grants,
+    gateway = std::make_unique<PsGateway>("lab", policy_of_gate.capabilities,
+                                          Ranges{{"internet", {"192.0.2.0/24"}}}, devices, *grants,
                                           *guardrails, *log, mutex);
     const Json agents = {{"phone/a", {{"kind", "device"}, {"key", {{"secret", std::string(32, 'a')}}}}}};
     DeviceStates::Snapshot state;
