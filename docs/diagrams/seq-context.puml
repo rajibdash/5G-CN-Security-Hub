@@ -1,0 +1,40 @@
+' Author: Rajib Dash
+' Description: The life of the 3GPP security context next to the life of a clearance of the Hub.
+@startuml seq-context
+!include style.iuml
+title The security context of 3GPP and the clearance of the Hub live side by side
+participant Device as UE
+participant gNB as GNB
+participant "AMF, SEAF" as AMF
+participant "AUSF, UDM" as AUSF
+participant "Security Hub" as HUB $HUB
+== The 3GPP context starts ==
+UE -> AMF : REGISTRATION REQUEST
+AMF -> AUSF : primary authentication (5G-AKA or EAP-AKA')
+AUSF --> AMF : K_SEAF, the SEAF derives K_AMF
+note over UE, AMF : NAS context: **partial**. COUNT = 0
+AMF -> UE : NAS SECURITY MODE COMMAND (integrity)
+UE -> AMF : NAS SECURITY MODE COMPLETE (integrity, encrypted)
+note over UE, AMF : NAS context: **full** and **current**
+AMF -> GNB : INITIAL CONTEXT SETUP REQUEST: K_gNB
+GNB -> UE : AS SECURITY MODE COMMAND, then COMPLETE
+note over UE, GNB : AS context exists: RRC is protected
+== The Hub decides, without any of these keys ==
+UE -[#2E7D4F]> HUB : H9: evidence over TLS 1.3
+note over HUB $HUB : AccessContext: identity, evidence,\ntrust, risk, slice, agents
+HUB -[#2E7D4F]> UE : cleared
+AMF <-[#2E7D4F]> HUB : H1: slice authentication with EAP-TLS, through the NSSAAF
+GNB -> UE : RRC RECONFIGURATION: protection of user data, for each bearer
+== The device becomes idle ==
+note over UE, GNB $BAD : AS context deleted
+note over UE, AMF : NAS context stays
+note over HUB $HUB : Clearance stays while the scores are current
+== The device moves to another gNB ==
+note over UE, AMF : New K_gNB. From whom it came\ndecides who could know it
+GNB -[#2E7D4F]-> HUB : /v1/path (this project): algorithms, source of the key
+note over HUB $HUB : Key known to a satellite, or no protection:\nback to quarantine
+== The device leaves ==
+UE -> AMF : DEREGISTRATION REQUEST
+AMF -[#2E7D4F]> HUB : H2: DEREGISTERED
+note over HUB $HUB : Back to quarantine. The slice is withdrawn
+@enduml

@@ -604,6 +604,159 @@ For procedure and security detail, use the applicable releases of:
 
 The Hub integrations above are proposal-specific and need deployment-specific threat modeling and assurance evidence.
 
+## Security contexts
+
+A security context is what two sides must both remember to protect or judge a connection: who the other side is, which keys and algorithms are in use, and which counters stop repeated messages. Two kinds matter here, and they must not be confused:
+
+| Context | Defined by | Held by | Answers |
+| --- | --- | --- | --- |
+| **5G security context** | 3GPP, TS 33.501 clause 3.1 | Device, AMF, and gNB | Is this message from the right sender, unchanged, new, and secret? |
+| **Context of the Hub for a decision** | This project, `AccessContext` in [policy.py](../../src/security_hub/hub/access/policy.py) | The Hub only | May this device use this slice now? |
+
+**The Hub never holds, receives, or derives a key of the 5G security context.** It cannot decrypt radio or NAS traffic, and an attacker who takes over the Hub finds none of these keys. In return, the Hub depends on what the core and the RAN report about that context.
+
+The clauses in this chapter are those of TS 33.501 V18.7.0. This project does not build the 5G security context. It is described because the decisions of the Hub depend on it.
+
+![Who holds which part of a security context, and that the Hub holds no key of 3GPP](../diagrams/security-contexts.svg)
+
+### The 5G security context
+
+It has two parts (clause 3.1). The NAS part protects signaling between device and core. The AS part protects the radio.
+
+| | 5G NAS security context | 5G AS security context (3GPP access) |
+| --- | --- | --- |
+| **Between** | Device and AMF | Device and gNB |
+| **Keys** | K_AMF. If the context is full, also K_NASint and K_NASenc | K_gNB, and from it K_RRCint, K_RRCenc, K_UPint, and K_UPenc |
+| **Name of the key** | ngKSI | NCC, the counter of the Next Hop key NH |
+| **Counters against repetition** | NAS COUNT of 24 bits, up and down, for each NAS connection (clause 6.4.3.1) | PDCP COUNT of 32 bits, for each bearer and direction (clause 6.5.1) |
+| **Also contains** | Chosen algorithms, security capabilities of the device | Chosen algorithms, security capabilities, security policy for user data and whether it is active |
+| **Starts with** | NAS Security Mode Command (clause 6.7.2) | AS Security Mode Command (clause 6.7.4). User data follows with an RRC Reconfiguration (clause 6.6.2) |
+| **Ends** | Can stay after the device has left the network (clause 6.8.1.1.1) | Deleted when the device becomes idle (clause 6.8.1.2.4) |
+
+Over an untrusted non-3GPP access, such as public Wi-Fi, the AS part is an IPsec association with the key K_N3IWF instead. The Hub does not cover that access.
+
+A context also has a type and a state:
+
+| Word | Meaning (clause 3.1) |
+| --- | --- |
+| **Partial native** | Created by an authentication, but no NAS Security Mode Command yet. It has K_AMF, and no NAS keys |
+| **Full native** | The same after the NAS Security Mode Command, with NAS keys and algorithms |
+| **Mapped** | K_AMF was derived from the keys of a 4G connection, after a move from 4G |
+| **Current** or **non-current** | The one activated last, or a native one that is kept next to it. A non-current one has no AS part |
+
+#### The keys
+
+Each key is derived from one above it (clause 6.2.1). The function only works in one direction, so a stolen lower key does not reveal a higher one.
+
+| Key | Known to, besides the device | Used for |
+| --- | --- | --- |
+| K | UDM/ARPF, and the SIM | The start of everything. It never leaves them |
+| K_AUSF | AUSF | Home network |
+| K_SEAF | SEAF. Deleted once K_AMF exists | Anchor for the serving network |
+| K_AMF | AMF | NAS keys, K_gNB, and NH |
+| K_NASint, K_NASenc | AMF | Integrity and encryption of NAS |
+| K_gNB, NH | gNB, AMF | The keys of the radio |
+| K_RRCint, K_RRCenc | gNB | Integrity and encryption of RRC |
+| K_UPint, K_UPenc | gNB | Integrity and encryption of user data |
+
+#### Algorithms, and what may be left out
+
+| Traffic | Integrity | Encryption |
+| --- | --- | --- |
+| NAS and RRC | Always, except for some first messages and unauthenticated emergency calls | Optional to use (clause 5.2.2). NEA0 means none |
+| User data | **Optional** (clause 5.3.3). The SMF sends a policy: required, preferred, or not needed (clause 6.6.1) | By the same kind of policy |
+
+This is the most important gap for the Hub: 3GPP allows user data without integrity protection. The [bit-flip simulation](ota-bit-flip-simulation-design.md) shows what can then happen. So the Hub asks for more than 3GPP does.
+
+#### What a handover does to the key
+
+| Handover | Where the new key comes from | Who could know it |
+| --- | --- | --- |
+| Xn, from gNB to gNB | The old gNB calculates it and passes it on (clause 6.9.2.3.2) | **The old gNB still knows the new key.** The AMF then supplies a fresh NH, but it protects only the next handover |
+| N2, through the AMF | The AMF supplies a fresh NH, or a new K_gNB (clause 6.9.2.3.3) | Not the old gNB |
+| New K_gNB without moving | The AMF, after a NAS Security Mode Command (clause 6.9.4.4) | Not the gNB of before |
+
+### The context of the Hub
+
+For each request, the Hub builds an `AccessContext` from what it knows. **The device supplies only the name of the slice.** Everything else comes from a certificate, a signed result, a monitor, or a list of the operator.
+
+| Field | Where it comes from | If it is missing or wrong |
+| --- | --- | --- |
+| `device_id` | The client certificate on H9 | No TLS connection, so no request |
+| `identity_verified` | The same certificate, and the revocation list | `identity_not_verified`: refused |
+| `requested_slice` | The device | `slice_not_allowed`: refused |
+| `allowed_slices` | The operator's list | `slice_not_allowed`: refused |
+| `trust_score`, `risk_score` | A monitor, over `/v1/assessment` | Not a number from 0 to 1: `invalid_score`, refused. Older than 60 s: no decision, and a cleared device goes back to quarantine |
+| `attestation_verified` | The signed result of the attestation service, tied to the nonce of the Hub | `attestation_not_verified`: quarantine |
+| `evidence_age_s` | The time in that signed result | `evidence_not_fresh`: quarantine |
+| `runs_agents` | The operator's list. If nobody says otherwise, yes | The stricter limit applies |
+
+The policy then checks in a fixed order, and the first problem decides. The limits are values for the lab. An operator has to choose its own in the [policy file](../../examples/data/access_policy.json).
+
+| Limit | Lab value | Result below or above it |
+| --- | --- | --- |
+| `deny_below_trust` | 0.72 | `trust_too_low`: refused |
+| `maximum_evidence_age_s` | 30.0 | `evidence_not_fresh`: quarantine |
+| `maximum_risk` | 0.3 | `risk_too_high`: quarantine |
+| `production_trust` | 0.9 | `trust_below_production`: quarantine |
+| `production_trust_with_agents` | 0.95 | `trust_below_production_with_agents`: quarantine |
+
+Next to this, the Hub remembers for each device:
+
+- **Its state:** quarantined, in production, or blocked, with the count of failures and the next nonce. Blocks and failures survive a restart if the Hub has a file for them. A device in production starts again in quarantine.
+- **Its path:** the last report of the network about algorithms, the source of the key, and the satellite.
+- **Its agents:** which agents hold a grant, and until when.
+
+### How the two contexts meet
+
+![The life of the 3GPP security context next to the life of a clearance of the Hub](../diagrams/seq-context.svg)
+
+| In the 5G security context | What the Hub learns | What it does |
+| --- | --- | --- |
+| Primary authentication succeeds | Nothing | Nothing. A valid SIM alone clears no device |
+| The slice needs its own authentication (clause 16.3) | H1: EAP-TLS with the certificate of the device | Accepts only a cleared device. This uses its own credentials, not those of the SIM |
+| Encryption or integrity of a session is refused | H2: NGAP cause 30, 37, or 38 | A sign for the incident agent |
+| The check value (MAC-I) of a packet is wrong | H5: alarm `INTEGRITY_VIOLATION`, if the gNB raises one | A sign for the incident agent |
+| The device becomes idle | Nothing | The clearance stays while the scores are current |
+| Handover, new algorithm, or new key | `/v1/path`, a message of this project | Checks the path, see below |
+| The device leaves on every access | H2: `DEREGISTERED` | Back to quarantine, and the slice is withdrawn |
+
+And in the other direction: **a decision of the Hub changes no key and no algorithm.** It gives or takes a slice. If a new key is needed, only the core can supply it.
+
+#### Checks of the path
+
+If the Hub was started with an `AccessPathMonitor`, a device needs an acceptable [path report](../../src/security_hub/hub/satellite/ntn.py), on the ground and over a satellite. These rules judge the security context:
+
+| Reason of the refusal | Rule |
+| --- | --- |
+| `access_type_not_allowed` | The operator does not allow this kind of access |
+| `user_plane_not_encrypted` | User data runs with NEA0 |
+| `user_plane_without_integrity` | User data runs with NIA0, which here also stands for no integrity protection |
+| `key_needs_renewal_by_the_core` | It is not clear where the key came from, or it crossed an unprotected link |
+| `key_known_to_a_previous_satellite` | A gNB in orbit had this key, or calculated it |
+| `link_not_protected_` and the link | A link from orbit has no IPsec |
+
+The path report is simulated. **No standard message brings the algorithms or the source of a key to the Hub**, so a real network would need an extension in the AMF or the gNB (N14 in the [status tracker](../project/status.md)).
+
+### Attacks on a security context
+
+| Attack | What stops it in 3GPP | What the Hub adds | What stays open |
+| --- | --- | --- | --- |
+| Force a weaker algorithm | The device compares its capabilities in the NAS Security Mode Command (clause 6.7.2) | Refuses a path with NEA0 or NIA0 | An operator that allows them, without a path report |
+| Send an old message again | Each COUNT is accepted once (clauses 6.4.3.2 and 6.5.1) | Nonce, sequence, and age of its own messages | - |
+| Same key and counter twice | A COUNT starts at zero only with a new K_AMF (clause 6.4.5), and the key is changed before the count runs out (clause 6.9.4) | Nothing | The Hub cannot see it |
+| Take over a gNB, then follow the device | An N2 handover brings a key that the old gNB does not know | Asks for a key from the core after a gNB in orbit | After an Xn handover on the ground, the Hub accepts the key |
+| Take over the AMF | Little, because it holds K_AMF | The AMF cannot clear a device | It can read signaling, and report falsely (L31) |
+| Steal the SIM or its key | Nothing: it can authenticate | Asks for the certificate and the evidence of the device too | - |
+| Take over the Hub | No key of 3GPP is there | A [witness](hub-outage-security.md) and several Hubs | It can clear or cut off devices |
+
+### What is missing
+
+- The 5G security context itself: 5G-AKA, NAS protection, and PDCP keys are not built. The [scope page](../project/scope.md) leaves them to the operator.
+- A real source for the path report (N14).
+- A sign that the NAS context was mapped from 4G. The Hub treats such a device like any other.
+- Security contexts between networks, such as N32 for roaming (clause 13.2). The Hub has no role there.
+
 ## Signaling between the Hub, the RAN, and the core
 
 This chapter shows every message between the Hub and a network, layer by layer: who sends it, over which interface, with which content, and how it is protected. Each table says whether a message comes from a standard or from this project, and whether it is built.

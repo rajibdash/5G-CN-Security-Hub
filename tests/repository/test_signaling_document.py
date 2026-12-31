@@ -8,6 +8,7 @@ Description: Tests that the signaling chapter, its diagrams, and the code say th
 import json
 import re
 import sys
+from dataclasses import fields
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ if not (ROOT / "scripts").is_dir():
     raise SkipTest("requires a repository checkout")
 sys.path.insert(0, str(ROOT / "scripts" / "release"))
 
+from security_hub.hub.access.policy import AccessContext, AccessPolicy  # noqa: E402
 from render_diagrams import DIAGRAMS, fingerprint  # type: ignore[import-not-found]  # noqa: E402
 
 DOCUMENT = (ROOT / "docs/design/security-hub-design.md").read_text("utf-8")
@@ -61,6 +63,35 @@ class ContentTests(TestCase):
         reasons |= set(re.findall(r'_fail\("([a-z_]+)"\)', (folder / "eap.py").read_text("utf-8")))
         self.assertGreater(len(reasons), 10)
         self.assertEqual({name for name in reasons if f"`{name}`" not in DOCUMENT}, set())
+
+
+class ContextTests(TestCase):
+    """The chapter on security contexts names what the policy and the path monitor really use."""
+
+    def setUp(self) -> None:
+        self.chapter = DOCUMENT.split("\n## Security contexts\n")[1].split("\n## ")[0]
+
+    def test_every_field_and_limit_is_listed_with_its_value(self) -> None:
+        part = self.chapter.split("### The context of the Hub")[1].split("\n### ")[0]
+        fields_part, _, limits_part = part.partition("| Limit | Lab value |")
+        cells = [line.split(" | ")[0] for line in fields_part.splitlines() if line.startswith("| `")]
+        self.assertEqual(sorted(re.findall(r"`(\w+)`", " ".join(cells))),
+                         sorted(field.name for field in fields(AccessContext)))
+        shown = {name: float(value) for name, value in
+                 re.findall(r"^\| `(\w+)` \| ([\d.]+) \|", limits_part, re.M)}
+        self.assertEqual(shown, {field.name: field.default for field in fields(AccessPolicy)
+                                 if field.name != "version"})
+
+    def test_every_reason_is_listed(self) -> None:
+        folder = ROOT / "src/security_hub/hub"
+        policy = (folder / "access/policy.py").read_text("utf-8")
+        reasons = set(re.findall(r'_decide\((?:deny|quarantine), "(\w+)"\)', policy))
+        self.assertEqual(len(reasons), 9)
+        path = (folder / "satellite/ntn.py").read_text("utf-8")
+        path = path.split("def _protection_problem")[1].split("\n    def ")[0]
+        found = set(re.findall(r'return f?"(\w+?)(?:\{.*)?"', path))
+        self.assertEqual(len(found), 6)
+        self.assertEqual({name for name in reasons | found if f"`{name}`" not in self.chapter}, set())
 
 
 @skipUnless(find_spec("cryptography") and find_spec("h2"), "requires the sba extra")

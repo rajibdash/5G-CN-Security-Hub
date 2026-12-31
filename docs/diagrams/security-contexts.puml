@@ -1,0 +1,22 @@
+' Author: Rajib Dash
+' Description: Who holds which part of a security context, and that the Hub holds no key of 3GPP.
+@startuml security-contexts
+!include style.iuml
+title Who holds which part of a security context
+rectangle "**UDM / ARPF** (home network)\nlong-term key K" as UDM
+rectangle "**AUSF** (home network)\nK_AUSF" as AUSF
+rectangle "**SEAF, part of the AMF**\nK_SEAF, deleted once K_AMF exists" as SEAF
+rectangle "**AMF: 5G NAS security context**\nK_AMF and ngKSI\nK_NASint, K_NASenc, algorithms\nNAS COUNT up and down\nsecurity capabilities of the UE\nNH and NCC while connected" as AMF
+rectangle "**gNB: 5G AS security context**\nK_gNB, NH, NCC\nK_RRCint, K_RRCenc, K_UPint, K_UPenc\nalgorithms, PDCP COUNT\nsecurity policy for user data" as GNB
+rectangle "**Device: SIM and phone**\nK in the SIM\nall keys above, derived by itself\nits own key and certificate for the Hub" as UE
+rectangle "**Security Hub: context for a decision**\nidentity from the certificate\nevidence and its age, trust, risk\nallowed slices, state, path report\n**no key of 3GPP**" as HUB $HUB;line:2E7D4F
+UDM -right-> AUSF : authentication data
+AUSF -right-> SEAF : K_SEAF
+SEAF --> AMF : K_AMF
+AMF --> GNB : K_gNB at the start,\nNH and NCC at a handover
+AMF <--> UE : NAS, protected with K_NASint, K_NASenc
+GNB <--> UE : RRC and user data, protected in PDCP
+UE <-[#2E7D4F]right-> HUB : H9: TLS 1.3 with both certificates
+AMF -[#2E7D4F]-> HUB : H2: events, never a key
+GNB -[#2E7D4F]-> HUB : H5: alarms and counters, never a key
+@enduml

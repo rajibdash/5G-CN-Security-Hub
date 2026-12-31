@@ -53,11 +53,12 @@
 - **Changed imports:** the agent modules moved to `security_hub.agents.identity` and `security_hub.agents.analysis`. Names imported from `security_hub.agents` itself work as before.
 - Fixed: the tests stopped with an import error when they were started with `discover -s tests`, as the CI does. The type check needed packages that the CI did not install. One test needed a file that the source archive does not have, which stopped the delivery check.
 - Removed the page with BibTeX entries for the sources. The entry for this project stays in the README.
+- A chapter on [security contexts](docs/design/security-hub-design.md#security-contexts): the keys, counters, and states of 3GPP, the context that the Hub decides with, how both meet, and which attacks stay open.
 - `AGENTS.md` with the rules and commands for AI tools, and quick links at the top of the README.
 - `validators.toml` links each claim to its proof, and `scripts/data/validate_claims.py` checks all of them offline in seconds.
 - Signaling between the Hub, the RAN, and the core (`security_hub.hub.core_network`): slice authentication with EAP-TLS, events of the AMF, SMF, and NWDAF, reports of a gNB, and withdrawals over RADIUS and TLS. `CoreSignaling` and `ConnectedHub` join it to a running Hub. See `examples/demos/run_signaling_demo.py`.
 - `HubService.withdraw` returns a device to quarantine when the core reports something about it.
-- The [main design](docs/design/security-hub-design.md) shows every interface, protocol stack, message, and agent, with 17 PlantUML diagrams in `docs/diagrams/`, and compares the project with TS 33.501.
+- The [main design](docs/design/security-hub-design.md) shows every interface, protocol stack, message, and agent, with 19 PlantUML diagrams in `docs/diagrams/`, and compares the project with TS 33.501.
 - The gate of the AI domain in C++, state that survives a restart, several threads, and IPv6 for the C++ programs. `RemoteGate` connects the Hub to that gate.
 - Agents that work together from a question to a decision: `TelemetryStore`, `InvestigationAgent`, `IncidentAgent`, and the `IncidentDesk`, with `examples/demos/run_agents_demo.py`. Only an operator can block or isolate.
 - A [security design](docs/design/ps-and-ai-domain-security.md) for all functions of the 5G SA core, the PS domain, and the AI domain, with 31 attacks by AI agents on devices and at edge sites.

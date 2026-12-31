@@ -386,6 +386,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 ### Key Sections of the Design Document
 
 - [Core network architectures and flows](docs/design/security-hub-design.md#core-network-architectures-and-flows)
+- [Security contexts](docs/design/security-hub-design.md#security-contexts): which keys and counters 3GPP uses, what the Hub knows, and how both meet
 - [Signaling between the Hub, the RAN, and the core](docs/design/security-hub-design.md#signaling-between-the-hub-the-ran-and-the-core): every interface, layer, and message
 - [How far this follows 3GPP](docs/design/security-hub-design.md#how-far-this-follows-3gpp)
 - [AI agents in detail](docs/design/security-hub-design.md#ai-agents-in-detail)
@@ -445,12 +446,16 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── interfaces.svg                                      # The drawing
 │   │   ├── layer-services.puml                                 # What each layer offers
 │   │   ├── layer-services.svg                                  # The drawing
+│   │   ├── security-contexts.puml                              # Who holds which key, and what the Hub holds
+│   │   ├── security-contexts.svg                               # The drawing
 │   │   ├── seq-ai-request.puml                                 # An AI agent asks for a change
 │   │   ├── seq-ai-request.svg                                  # The drawing
 │   │   ├── seq-clearance.puml                                  # Evidence and slice authentication
 │   │   ├── seq-clearance.svg                                   # The drawing
 │   │   ├── seq-connection.puml                                 # A device connects, on L1 to L3
 │   │   ├── seq-connection.svg                                  # The drawing
+│   │   ├── seq-context.puml                                    # The 3GPP context next to a clearance
+│   │   ├── seq-context.svg                                     # The drawing
 │   │   ├── seq-ran.puml                                        # The RAN reports to the Hub
 │   │   ├── seq-ran.svg                                         # The drawing
 │   │   ├── seq-session.puml                                    # A session is compared with the clearance
