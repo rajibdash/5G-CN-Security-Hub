@@ -800,7 +800,9 @@ class WatchdogTests(HubTestCase):
             time.sleep(0.02)
             revoke(name)
 
-        with patch.object(self.core, "revoke", side_effect=slow):
+        # Each withdrawal is saved, and a slow disk would need more than the second for all
+        with patch.object(self.core, "revoke", side_effect=slow), \
+                patch("security_hub.hub.access.slices.os.fsync"):
             start = time.monotonic()
             confirmed = self.slices.revoke_all(names + ["d1", "unknown"])
             self.assertLess(time.monotonic() - start, 3)

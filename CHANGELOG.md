@@ -102,6 +102,7 @@
 ### Fixed
 
 - The thread check of the C++ programs in the CI no longer reports races inside OpenSSL that are none. It still reports those of this project.
+- The test of many slice withdrawals in one request no longer fails now and then in the CI. It depended on how fast the disk of the computer is.
 - An answer of the Hub that arrives late no longer opens the socket filter again after a newer one has closed it.
 - The C++ programs finish reading the certificate of the authority and sort the revocation list before the threads share them. Before, the first requests could make two threads use the same data at once.
 - Each server and client of the Hub refuses settings that allow a version of TLS before 1.3. Before, only the settings made by `tls_context` were safe.
