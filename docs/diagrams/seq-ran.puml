@@ -1,0 +1,30 @@
+' Author: Rajib Dash
+' Description: Both ways from the radio to the Hub: through the AMF, and directly over H-RAN.
+' Sources: TS 38.413, TS 29.518, TS 28.532, TS 28.552, TS 28.111.
+@startuml seq-ran
+!include style.iuml
+title The RAN and the Hub: through the core, and directly (H-RAN)
+participant "UE or attacker" as UE
+participant gNB
+participant AMF
+participant "Security Hub" as HUB $HUB
+participant "Incident desk\n(a person)" as P
+== Indirect: a lost radio link ==
+UE ->x gNB : **L1** jammed, or **L2** RLC reaches its last retransmission
+gNB -> AMF : **N2** UE CONTEXT RELEASE REQUEST\n(cause: radio-connection-with-ue-lost)
+AMF -[#2E7D4F]> HUB : **H2** COMMUNICATION_FAILURE_REPORT\nranReleaseCode {group 0, value 21}
+HUB -> HUB : count: 5 in 300 s are a weak sign
+== Direct: a flood of connection requests ==
+UE -> gNB : **L1** PRACH, **L3** RRCSetupRequest, again and again
+gNB -> gNB : counter RRC.ConnEstabAtt.mo-Signalling\npasses the limit of the operator
+gNB -[#2E7D4F]> HUB : **H5** POST .../notificationSink\nnotifyThresholdCrossing (cell, counter, value, UP)
+== Direct: an integrity failure ==
+UE -> gNB : **L2** PDCP packet with a wrong MAC-I
+gNB -[#2E7D4F]> HUB : **H5** notifyNewAlarm\n(alarmType INTEGRITY_VIOLATION, severity)
+HUB -> HUB : certificate names this gNB?\nis the cell one of its own? not seen before?
+HUB -> P : incident about a cell. Proposal: investigate
+note over HUB, P
+  There is no command from the Hub to the RAN. Switching a cell off would cut
+  emergency calls. A device is cut off through the core, which tells the gNB over N2.
+end note
+@enduml

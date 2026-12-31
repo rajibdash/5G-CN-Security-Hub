@@ -1,6 +1,10 @@
 """
 Author: Rajib Dash
 Description: Scenario configuration schema and validation.
+
+A scenario file describes one experiment completely, so that anyone can repeat it. Unknown and
+missing fields are errors: a misspelled setting would otherwise change an experiment without
+anyone noticing.
 """
 
 from __future__ import annotations

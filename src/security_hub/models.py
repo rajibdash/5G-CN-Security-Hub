@@ -3,6 +3,10 @@
 """
 Author: Rajib Dash
 Description: Shared data models for events, intents, plans, and decisions.
+
+These classes have no behavior. The agents exchange them, so that every agent speaks of the
+same things. Two rules are built into the defaults: an identity is not verified unless a
+credential was checked, and a plan can never be executed without a person.
 """
 
 from __future__ import annotations
@@ -48,7 +52,8 @@ class ComputeClass(str, Enum):
 class Principal:
     """An identity. It is unverified unless ``from_credential`` created it.
 
-    ``GrantAuthority.verify`` is the only caller of ``from_credential``.
+    ``from_credential`` has two callers: ``GrantAuthority.verify``, and the gate of the AI
+    domain after it has checked an agent's signature. The second one gives no rights.
     """
 
     identity: str
@@ -119,11 +124,15 @@ class Placement:
 
 @dataclass(frozen=True)
 class AgentPlan:
-    """A proposal for a person to review. The defaults keep it from being executed."""
+    """A proposal for a person to review. The defaults keep it from being executed.
+
+    ``steps`` only read data. ``InvestigationAgent`` carries them out.
+    """
 
     intent_id: str
     placement: Placement
     recommendation: str
+    steps: tuple[str, ...] = ()
     human_approval_required: bool = True
     executable: bool = False
 
@@ -153,10 +162,12 @@ class NetworkEvent:
 
 @dataclass(frozen=True)
 class AnomalyAssessment:
-    """The result of scoring one event."""
+    """The result of scoring one event. ``metric`` is the one furthest from normal."""
 
     event_id: str
     nf_id: str
+    occurred_at: float  # Seconds since 1970
+    metric: str
     anomaly: bool
     score: float
     threshold: float

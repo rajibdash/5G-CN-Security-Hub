@@ -1,0 +1,28 @@
+' Author: Rajib Dash
+' Description: Protocol stack of the control plane, after TS 38.300 clause 4.4.2 and TS 23.501 clause 8.2.
+@startuml stack-control-plane
+!include style.iuml
+title Control plane: UE, gNB, AMF, and SMF
+skinparam rectangle {
+  BackgroundColor transparent
+  BorderColor transparent
+}
+rectangle R [
+|= UE |= Uu |= gNB, radio side |= gNB, core side |= N2 |= AMF, radio side |= AMF, core side |= N11 |= SMF |
+|<#E8F1FB> NAS-SM (L3) | ---- | ---- | ---- | ---- | ---- | ---- | ---- |<#E8F1FB> NAS-SM (L3) |
+|<#E8F1FB> NAS-MM (L3) | ---- | ---- | ---- | ---- |<#E8F1FB> NAS-MM (L3) |  |  |  |
+|<#DDF3E4> RRC (L3) | <-> |<#DDF3E4> RRC (L3) |<#E8F1FB> NGAP | <-> |<#E8F1FB> NGAP |<#E8F1FB> Nsmf (JSON) | <-> |<#E8F1FB> Nsmf (JSON) |
+|<#DDF3E4> PDCP (L2) | <-> |<#DDF3E4> PDCP (L2) |<#E8F1FB> SCTP (L4) | <-> |<#E8F1FB> SCTP (L4) |<#E8F1FB> HTTP/2 | <-> |<#E8F1FB> HTTP/2 |
+|<#FBE3E1> RLC (L2) | <-> |<#FBE3E1> RLC (L2) |<#DDF3E4> IP + IPsec (L3) | <-> |<#DDF3E4> IP + IPsec (L3) |<#DDF3E4> TLS / TCP (L4) | <-> |<#DDF3E4> TLS / TCP (L4) |
+|<#FBE3E1> MAC (L2) | <-> |<#FBE3E1> MAC (L2) | data link (L2) | <-> | data link (L2) | IP (L3) | <-> | IP (L3) |
+|<#FBE3E1> PHY (L1) | radio |<#FBE3E1> PHY (L1) | physical (L1) | fibre | physical (L1) | L2 and L1 | fibre | L2 and L1 |
+]
+note bottom of R
+  ---- : passes through unread. <-> : both sides speak this protocol.
+  Green: encrypted and with proof of origin. RRC gets this from PDCP, but only on SRB1 to SRB3
+  after the security mode command. SRB0 and broadcast never have it.
+  Red: no such protection. That includes MAC control elements and the scheduling (DCI) in PHY.
+  NAS protects its own content between UE and AMF, whatever lies below.
+  IPsec on N2 is the operator's decision (TS 33.501 clause 9.2).
+end note
+@enduml

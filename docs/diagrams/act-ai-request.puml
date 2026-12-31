@@ -1,0 +1,65 @@
+' Author: Rajib Dash
+' Description: The checks of the gate, in the order of gate.py and gate.cpp.
+@startuml act-ai-request
+!include style.iuml
+!pragma useVerticalIf on
+title The gate in front of the PS domain: every check, in order
+start
+:A signed request and a grant arrive;
+if (Translator known by its certificate?) then (no)
+  #FBE3E1:translator_not_known;
+  stop
+(yes) elseif (Signed by the agent, with this grant?) then (no)
+  #FBE3E1:request_not_authentic;
+  stop
+(yes) elseif (New, at most 10 s old,\nfrom after the start of the gate?) then (no)
+  #FBE3E1:request_too_old_or_early, request_used_before,
+  request_from_before_the_start;
+  stop
+(yes) elseif (Agent not stopped, budget left, names plain?) then (no)
+  #FBE3E1:agent_stopped, budget_used_up, input_not_plain;
+  stop
+(yes) elseif (Host cleared? Grant valid, and of this agent?) then (no)
+  #FBE3E1:host_not_cleared, grant_has_ended, grant_not_valid,
+  grant_belongs_to_another_agent;
+  stop
+(yes) elseif (Issuer, capability, and target allowed?) then (no)
+  #FBE3E1:capability_not_granted_to_principal,
+  target_outside_principal_scope, and others;
+  stop
+(yes) elseif (Values within the rule? Own device,\nor a cleared one at this site?) then (no)
+  #FBE3E1:action_not_known, value_outside_its_limits,
+  target_is_another_device, target_not_cleared,
+  target_not_at_this_site;
+  stop
+(yes) elseif (Does it change something?) then (no)
+  :Audit record, then ask the core.
+  An answer that holds a secret is kept back;
+  #DDF3E4:Data to the agent;
+  stop
+(yes) elseif (No other change in force, pause over,\nlimits of host and network kept?) then (no)
+  #FBE3E1:another_change_is_in_force, pause_not_over,
+  limit_of_the_host, limit_of_the_network;
+  stop
+else (yes)
+endif
+if (Great impact?) then (yes)
+  :A person decides within 300 s.
+  Then every check runs again;
+  if (Approved, and still allowed?) then (no)
+    #FBE3E1:rejected, or the new reason;
+    stop
+  else (yes)
+  endif
+else (no)
+endif
+:Audit record, then the change in the core;
+if (Core confirms?) then (no)
+  #FBE3E1:core_did_not_confirm: the change is taken back;
+  stop
+else (yes)
+endif
+#DDF3E4:In force until its time is over
+or one of its reasons ends;
+stop
+@enduml

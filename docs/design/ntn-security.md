@@ -2,7 +2,7 @@
 
 A device can reach the 5G core through a cell on the ground, a **terrestrial network (TN)**, or through a satellite, a **non-terrestrial network (NTN)**. This document describes what changes for security when a device moves between the two, what the Security Hub checks, and how to verify it with open-source 5G software.
 
-**What exists:** a [path monitor](../../src/security_hub/hub/ntn.py), its [orbit and position calculations](../../src/security_hub/hub/orbit.py), a [demo](../../examples/run_ntn_demo.py), tests, and [simulations](#11-simulation-results) with SGP4, ProVerif, and ns-3. All input is simulated. Nothing here has been connected to a satellite, a radio, or a 5G core.
+**What exists:** a [path monitor](../../src/security_hub/hub/satellite/ntn.py), its [orbit and position calculations](../../src/security_hub/hub/satellite/orbit.py), a [demo](../../examples/demos/run_ntn_demo.py), tests, and [simulations](#11-simulation-results) with SGP4, ProVerif, and ns-3. All input is simulated. Nothing here has been connected to a satellite, a radio, or a 5G core.
 
 ## 1. Short answer
 
@@ -11,6 +11,7 @@ A device can reach the 5G core through a cell on the ground, a **terrestrial net
 - **A device's own position is not proof.** The Hub compares it with radio delays that the network measured. A single geostationary satellite cannot provide this proof.
 - **Keys must not outlive a satellite.** After a device leaves a base station in orbit, it needs a key that this base station never knew.
 - **No ground contact means no access,** because the Hub could not withdraw the access.
+- **An emergency call is the exception.** No rule on this page ends one or refuses one ([section 7](#voice-and-emergency-calls-over-a-satellite)).
 - **3GPP gap:** TS 33.501, the main 5G security specification, does not mention satellites at all in version 20.3.0. The satellite rules are spread over other documents, listed in [section 8](#8-what-3gpp-says).
 
 ## 2. The two kinds of satellite
@@ -67,6 +68,7 @@ TS 33.501 clauses 9.2 to 9.4 require IPsec to be implemented for N2, N3, and Xn.
 | A report is made unusable so that the old path stays valid | A report has many fields, some from the device | An unusable report that names the device ends the access. Otherwise the old path expires within 15 minutes. | Tested |
 | The satellite works without ground contact | Requests are stored and answered later | Refuses access | Tested |
 | Jamming of the satellite or of GNSS | Signals from space are weak: a few milliwatts nearby are enough ([section 11](#11-simulation-results)) | Cannot prevent it. Access ends when the device loses the Hub or the evidence expires. | Simulated, not prevented |
+| Calls after a move to an unsafe path | A handover can happen in the middle of a call | Ends normal calls in the same request that refuses the path. An emergency call goes on. | Tested |
 | Attack on the satellite's own control link | A different system, outside 5G | Nothing | Out of scope |
 
 ## 4. A handover between ground and satellite
@@ -129,7 +131,7 @@ The check was attacked with 2,000 random satellite passes for each case:
 | A relay adds 30 microseconds | 40.2% | Does not match: 59.9% |
 | A relay adds 100 microseconds | 0% | Does not match |
 
-To repeat it, run `python scripts/measure_ntn.py`. It takes about ten seconds.
+To repeat it, run `python scripts/measure/measure_ntn.py`. It takes about ten seconds.
 
 **What this means:**
 
@@ -161,7 +163,7 @@ The limits are in `NtnPolicy`, except the heights of the orbits, which are fixed
 To see it work without any network, run:
 
 ```sh
-python examples/run_ntn_demo.py
+python examples/demos/run_ntn_demo.py
 ```
 
 ## 7. Delay and loss of contact
@@ -175,7 +177,27 @@ The Hub itself may also be reached over the satellite. The longest one-way delay
 | MEO | 198 ms | 1.2 s | 2.2 s |
 | GEO | 272 ms | 1.7 s | 2.7 s |
 
-The device asked the Hub every second. Each row shows the longest of five to ten attempts, with a stand-in for the kernel filter, so slightly longer times are possible. If the Hub cannot be reached at all, the [socket filter](../../bpf/ps_domain_filter.bpf.c) in the device's kernel locks by itself when its lease ends, after five seconds by default. The lease must therefore stay longer than one request plus the interval. To repeat the measurement, run `python scripts/measure_hub.py`.
+The device asked the Hub every second. Each row shows the longest of five to ten attempts, with a stand-in for the kernel filter, so slightly longer times are possible. If the Hub cannot be reached at all, the [socket filter](../../bpf/ps_domain_filter.bpf.c) in the device's kernel locks by itself when its lease ends, after five seconds by default. The lease must therefore stay longer than one request plus the interval. To repeat the measurement, run `python scripts/measure/measure_hub.py`.
+
+### Voice and emergency calls over a satellite
+
+The path rules on this page and the [voice guard](voice-security.md) work together in one Hub:
+
+| Situation | Normal call | Emergency call |
+| --- | --- | --- |
+| Good path over a satellite | Allowed | Allowed |
+| The device moves to a path that the Hub refuses | Ends in the same request, together with the clearance | Goes on |
+| The device is on a refused path, or has none | Refused | Allowed |
+| The satellite has no contact with the ground | Impossible: storing speech and sending it later is no call | Impossible for the same reason. A stored message for help would be another service, and is not covered here. |
+| The Hub does not answer over the satellite | Refused | The P-CSCF asks the policy function directly |
+
+- **Why the exception?** TS 23.501 clause 5.16.4 lets a network serve emergency calls even of a device that it could not authenticate. A person in danger under a satellite may have no other network.
+- **What it costs.** On a path without encryption, others can listen to the emergency call. The Hub records the refused path, so an operator can see it.
+- **The position still matters.** The network may check it for an emergency registration as well (clause 5.4.11.4), so that the call reaches the right country. The Hub does not choose the emergency center.
+- **The delay does not disturb the check of the traffic.** In 20,000 simulated calls with 544 ms more round-trip time, the guard ended 0.14% by mistake, the same as on the ground. How people speak differently on such calls was not modeled.
+- **IMS functions in orbit.** In TS 23.501 clause 5.4.14, two devices under satellites can speak without the ground, with a UPF on board. The counters for the guard then come from orbit. This case is not covered.
+
+Tests: `test_it_survives_every_loss_of_access`, `test_it_starts_for_a_blocked_phone_on_a_refused_path`, `test_a_call_over_a_satellite_still_looks_like_speech`.
 
 ## 8. What 3GPP says
 
@@ -210,13 +232,13 @@ Open5GS and UERANSIM use the AGPL license. Run them as separate programs, and do
 
 ### Tasks
 
-These tasks together are item N15 in the [status tracker](../status.md#not-done). The order puts tasks without radio hardware first.
+These tasks together are item N15 in the [status tracker](../project/status.md#not-done). The order puts tasks without radio hardware first.
 
 | ID | What to verify | Software | Passed when | Needs first |
 | --- | --- | --- | --- | --- |
 | V1 | The core learns that a device uses a satellite | UERANSIM or OCUDU with Open5GS | The policy function receives `NR_LEO`, not `NR` | A change in Open5GS |
 | V2 | User data is encrypted and has integrity protection over a satellite link | OpenAirInterface in simulation, Open5GS | A capture shows 128-NEA2 and 128-NIA2 on the data bearer | Settings changed to `nea2` and `drb_integrity = "yes"` |
-| V3 | An altered packet is dropped over a satellite link | As V2, with bits flipped in the simulated channel | No altered packet is delivered; without integrity protection some are, as in the [simulation results](../results.md) | V2 |
+| V3 | An altered packet is dropped over a satellite link | As V2, with bits flipped in the simulated channel | No altered packet is delivered; without integrity protection some are, as in the [simulation results](../evidence/results.md) | V2 |
 | V4 | A handover between ground and satellite changes the key | OpenAirInterface or OCUDU | The key differs, and after an N2 handover the old base station cannot calculate it | V2 |
 | V5 | A change of satellite or ground station does not lower the protection | OCUDU, with its satellite switch example | The algorithms and the protected links stay the same | V4 |
 | V6 | False satellite data is noticed | OpenAirInterface or OCUDU, isolated | The device loses the connection at worst, and the Hub refuses the orbit data | V2 |
@@ -228,7 +250,7 @@ These tasks together are item N15 in the [status tracker](../status.md#not-done)
 
 ## 10. Limits and open questions
 
-- **The report is a lab format.** No 5G interface delivers all of its fields together. The access type exists in the AMF, the protection of user data in the SMF, and the position in the LMF. Which function could tell the Hub where a key came from is open (Q12 in the [status tracker](../status.md#needs-more-design-information)).
+- **The report is a lab format.** No 5G interface delivers all of its fields together. The access type exists in the AMF, the protection of user data in the SMF, and the position in the LMF. Which function could tell the Hub where a key came from is open (Q12 in the [status tracker](../project/status.md#needs-more-design-information)).
 - **The network is trusted.** A false report from the core is believed. The Hub checks the certificate of the sender and whether the orbit and delays fit together.
 - **The orbit calculation is simple.** It includes the Earth's rotation and flattening, but not air drag or the Moon. That is enough for the 15 minutes it is used.
 - **A satellite between a ground cell and the core** (satellite backhaul) is not recognized. The Hub sees an ordinary ground path and does not ask for protected links.
@@ -237,7 +259,7 @@ These tasks together are item N15 in the [status tracker](../status.md#not-done)
 
 ## 11. Simulation results
 
-Three independent tools checked parts of the rules above. The programs and the commands to run them are in [simulations](../../simulations/README.md). They ran on 29 December 2026.
+Three independent tools checked parts of the rules above. The programs and the commands to run them are in [simulations](../../external-models/README.md). They ran on 29 December 2026.
 
 ### The orbit calculation, compared with SGP4
 
@@ -267,7 +289,7 @@ ProVerif checks whether an attacker can learn a secret in a protocol model. The 
 | Xn handover, followed by a new key from the core | No | Accepted after the new key |
 | No new key | Yes | Refused |
 
-A [test](../../tests/test_ntn.py) runs the same five cases through the Hub and compares its decisions with the results that ProVerif 2.05 gave for this model. It also fails if the list of queries in the model changes. The test does not run ProVerif itself. The model is simple. Peltonen, Sasse, and Basin modelled the four 5G handover protocols in much more detail with Tamarin ([WiSec 2021, summary](https://ssg.aalto.fi/wp-content/uploads/2021/06/demo_day_2021_aleksi_peltonen.pdf)). [5G Handover: When Forward Security Breaks](https://www.scitepress.org/Papers/2023/121284/121284.pdf) describes how forward security of the handover keys is lost. Running those models is left open.
+A [test](../../tests/hub/satellite/test_ntn.py) runs the same five cases through the Hub and compares its decisions with the results that ProVerif 2.05 gave for this model. It also fails if the list of queries in the model changes. The test does not run ProVerif itself. The model is simple. Peltonen, Sasse, and Basin modelled the four 5G handover protocols in much more detail with Tamarin ([WiSec 2021, summary](https://ssg.aalto.fi/wp-content/uploads/2021/06/demo_day_2021_aleksi_peltonen.pdf)). [5G Handover: When Forward Security Breaks](https://www.scitepress.org/Papers/2023/121284/121284.pdf) describes how forward security of the handover keys is lost. Running those models is left open.
 
 ### Jamming, simulated with ns-3
 

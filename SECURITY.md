@@ -28,6 +28,10 @@ One person maintains this project, so there is no guaranteed response time. Plea
 | --- | --- |
 | Device clearance | A tampered, replayed, or expired token is accepted |
 | Hub service | A client acts outside its certificate's name or role, or a device enters production without valid evidence |
+| Between network functions | A stolen, changed, or expired token is accepted, or an isolated function still gets an answer |
+| Subscriber data | An AMF reads or takes over a subscriber that it does not serve, other than by the [known gap](docs/project/status.md#limitations) L25 |
+| AI domain | An AI agent changes something outside its rights, its host, or its limits |
+| C++ programs | A request makes the NRF, the UDM, or the proxy crash, or read or write outside its memory |
 | Agents | A request outside the allowlist is approved, or a plan becomes executable |
 | Command-line tools | A crafted input file writes outside the output folder or runs code |
 | Delivery package | The installer or container does something the deployment guide does not describe |
@@ -39,6 +43,6 @@ These are known limits, not vulnerabilities:
 - The packet simulation uses stand-in cryptography by default. Its optional 5G algorithms are for tests only.
 - A gateway restart clears the list of used tokens, unless it is kept in a file.
 
-The [status tracker](docs/status.md#limitations) lists the other limits.
+The [status tracker](docs/project/status.md#limitations) lists the other limits.
 
 Report flaws in 3GPP specifications or vendor equipment to their owners, not here.

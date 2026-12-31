@@ -1037,6 +1037,6 @@ cryptographic security, and must not drive admission, quarantine, or network
 policy. Reproduce the committed artifact with
 `python -m security_hub.ml.ota_train src/security_hub/ml/pretrained/ota-simulation-anomaly-v2.json`.
 Run the isolated example with
-`security-hub-run-ota examples/ota_packet_scenario.json --demo-context
+`security-hub-run-ota examples/data/ota_packet_scenario.json --demo-context
 --no-pacing`; the demo context is deliberately marked as a non-secret arithmetic
 fixture.

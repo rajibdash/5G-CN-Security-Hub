@@ -1,0 +1,49 @@
+Darwin x86_64, Python 3.12.10
+
+## Speed
+
+One processor core, plain Python, no GPU.
+
+| Step | Time | Per second |
+| --- | --- | --- |
+| Judge one telemetry event | 13.1 µs | 76,367 |
+| Compare one finding with others | 0.3 µs | 3,448,614 |
+| Follow one window of refusals | 0.6 µs | 1,540,386 |
+| Add one sign, 50 open incidents | 33.9 µs | 29,482 |
+
+## Rare forbidden attempts
+
+200 runs of 15 minutes for each row. Normal: about one refused request a minute.
+
+| Attempts per minute | Each window alone | Median minutes | Sum over windows | Median minutes |
+| --- | --- | --- | --- | --- |
+| 0 | 0.0% | - | 0.0% | - |
+| 1.5 | 10.0% | - | 35.5% | - |
+| 3 | 44.0% | - | 93.5% | 4.5 |
+| 6 | 95.5% | 3.5 | 100.0% | 1.7 |
+| 12 | 100.0% | 0.6 | 100.0% | 0.7 |
+| 30 | 100.0% | 0.2 | 100.0% | 0.3 |
+| 60 | 100.0% | 0.2 | 100.0% | 0.2 |
+
+## False alarms
+
+100 simulated days of one function, without any attack.
+
+| Normal refusals | Each window alone, per day | Sum over windows, per day |
+| --- | --- | --- |
+| At random | 0.56 | 0.16 |
+| In groups of three | 18.59 | 25.68 |
+
+## The agents together
+
+100 runs for each row, 10 functions, 15 minutes. Harmful cases concern one function.
+
+| Case | Person told | Proposes to isolate that function | Proposes to isolate another one |
+| --- | --- | --- | --- |
+| Normal traffic | 10% | 0% | 2% |
+| Harmless: three times the load everywhere | 100% | 0% | 0% |
+| Harmless: a wrong setting everywhere | 100% | 0% | 0% |
+| Harmless: a wrong setting at one function | 100% | 99% | 0% |
+| Attack: one forbidden attempt a second | 100% | 99% | 1% |
+| Attack: one forbidden attempt in 10 seconds | 100% | 99% | 0% |
+| Attack: theft at the normal rate | 7% | 0% | 1% |

@@ -1,0 +1,24 @@
+' Author: Rajib Dash
+' Description: Every layer between the radio and the Hub, when the RAN and the core report (H2 to H5).
+' Sources: TS 28.111, TS 28.532, TS 29.508, TS 29.518, TS 29.520, TS 38.413.
+@startuml stack-reports-to-hub
+!include style.iuml
+title How a report about each layer reaches the Security Hub
+skinparam rectangle {
+  BackgroundColor transparent
+  BorderColor transparent
+}
+rectangle R [
+|= Layer |= Seen by the gNB |= H5, direct: gNB to Hub |= N2: gNB to AMF |= H2, H3, H4: core to Hub |=<#DDF3E4> Read by the Hub |
+|<#F5F7FA> NAS (L3) |  no, passes through  |  -  |  NAS inside NGAP  |<#E8F1FB> registration, sessions, analytics |<#DDF3E4> read_amf_, read_smf_, read_nwdaf_notification |
+|<#F5F7FA> RRC (L3) |  attempts, failures  |<#E8F1FB> RRC.ConnEstabAtt, ConnEstabFailCause |  cause  |<#E8F1FB> COMMUNICATION_FAILURE_REPORT |<#DDF3E4> cell_load, radio_failures |
+|<#F5F7FA> PDCP (L2) |  wrong MAC-I  |<#E8F1FB> INTEGRITY_VIOLATION |  cause 30, 37, 38  |<#E8F1FB> COMMUNICATION_FAILURE_REPORT |<#DDF3E4> ran_security_alarm, protection_refused |
+|<#F5F7FA> RLC, MAC (L2) |  link failure  |  -  |  cause 21, 24  |<#E8F1FB> COMMUNICATION_FAILURE_REPORT |<#DDF3E4> radio_failures |
+|<#F5F7FA> PHY (L1) |  link failure  |  -  |  cause 21  |<#E8F1FB> COMMUNICATION_FAILURE_REPORT |<#DDF3E4> radio_failures |
+|= Carried by |  radio  |<#E8F1FB> JSON / HTTP/2 / TLS 1.3 / TCP / IP |  NGAP / SCTP / IP  |<#E8F1FB> JSON / HTTP/2 / TLS 1.3 / TCP / IP |  server of the Hub, both certificates checked  |
+]
+note bottom of R
+  Blue: standard messages, built here. Green: what the code of the Hub makes of them.
+  N2 is a method call in the lab. "-": the Hub reads no counter or alarm about this layer.
+end note
+@enduml

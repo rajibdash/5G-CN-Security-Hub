@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 282" role="img" font-family="-apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+<title>Each check stops attacks that the one before lets through</title>
+<rect width="760" height="282" fill="#ffffff"/>
+<text x="24.0" y="32.0" font-size="17" fill="#191919" text-anchor="start" font-weight="600">Each check stops attacks that the one before lets through</text>
+<text x="24.0" y="53.0" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Attacks stopped, of 12 kinds tried against the lab network functions</text>
+<text x="325.0" y="87.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">HTTP/2 without TLS or checks</text>
+<text x="341.0" y="87.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">0 of 12</text>
+<text x="325.0" y="115.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">Mutual TLS only</text>
+<path d="M335.0 104.0h23.9q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-23.9z" fill="#257de0"/>
+<text x="368.9" y="115.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">1 of 12</text>
+<text x="325.0" y="143.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">Mutual TLS and token</text>
+<path d="M335.0 132.0h163.5q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-163.5z" fill="#257de0"/>
+<text x="508.5" y="143.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">6 of 12</text>
+<text x="325.0" y="171.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">All checks and audit log</text>
+<path d="M335.0 160.0h303.1q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-303.1z" fill="#257de0"/>
+<text x="648.1" y="171.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">11 of 12</text>
+<text x="325.0" y="199.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">All checks, through the watching proxy</text>
+<path d="M335.0 188.0h303.1q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-303.1z" fill="#257de0"/>
+<text x="648.1" y="199.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">11 of 12</text>
+<text x="325.0" y="227.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">C++: all checks and audit log</text>
+<path d="M335.0 216.0h303.1q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-303.1z" fill="#257de0"/>
+<text x="648.1" y="227.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">11 of 12</text>
+<text x="325.0" y="255.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">C++: all checks, through the watching proxy</text>
+<path d="M335.0 244.0h303.1q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-303.1z" fill="#257de0"/>
+<text x="648.1" y="255.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">11 of 12</text>
+<line x1="335.0" y1="70.0" x2="335.0" y2="266.0" stroke="#b3b3b3"/>
+</svg>

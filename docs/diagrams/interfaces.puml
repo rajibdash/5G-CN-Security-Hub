@@ -1,0 +1,63 @@
+' Author: Rajib Dash
+' Description: Every interface between the device, the RAN, the core, and the Security Hub.
+@startuml interfaces
+!include style.iuml
+title Interfaces of the Security Hub
+top to bottom direction
+skinparam nodesep 38
+skinparam ranksep 62
+skinparam linetype polyline
+
+rectangle "**Security Hub**\nAAA server, consumer of events, management consumer" as HUB $HUB;line:2E7D4F;line.bold
+
+rectangle "NSSAAF" as NSSAAF
+rectangle "NWDAF" as NWDAF
+rectangle "SMF" as SMF
+rectangle "AMF" as AMF
+rectangle "NRF" as NRF
+rectangle "SCP\n(proxy)" as SCP
+rectangle "P-CSCF\n(IMS)" as PCSCF
+rectangle "AI domain\n(gate)" as GATE
+rectangle "UDM" as UDM
+rectangle "UPF" as UPF
+rectangle "Data\nnetwork" as DN
+rectangle "gNB (CU, DU, RU)" as GNB
+rectangle "UE (phone, drone) with its AI agents" as UE
+
+HUB <-[#2E7D4F,thickness=2]-> NSSAAF : H1
+HUB <-[#2E7D4F,thickness=2]- NWDAF : H4
+HUB <-[#2E7D4F,thickness=2]- SMF : H3
+HUB <-[#2E7D4F,thickness=2]- AMF : H2
+HUB -[#2E7D4F,thickness=2]-> NRF : H6, H7
+HUB -[#B7791F,dashed,thickness=2]-> SCP : H8
+HUB <-[#B7791F,dashed,thickness=2]- PCSCF : H11
+HUB <-[#B7791F,dashed,thickness=2]-> GATE : H10
+
+NSSAAF -- UDM : N59
+NSSAAF -[#9AA5B1]right- AMF : N58
+SMF -- UPF : N4
+SMF -[#9AA5B1]right- AMF : N11
+UPF -right- DN : N6
+AMF -- GNB : N2
+UPF -- GNB : N3
+GNB -- UE : Uu
+UE .[#9AA5B1]. AMF : N1, inside Uu and N2
+HUB <-[#2E7D4F,thickness=2]- GNB : H5 (H-RAN)
+HUB <-[#B7791F,dashed,thickness=2]- UE : H9
+GATE <-[#B7791F,dashed]- UE : signed request
+
+legend bottom
+  |= |= Between |= What it carries |= Defined by |
+  | <color:#2E7D4F>**H1**</color> | Hub, NSSAAF | RADIUS over TLS: EAP of a device (in), withdrawal of a slice (out) | TS 29.561, RFC 3579, 5176, 6614 |
+  | <color:#2E7D4F>**H2**</color> | AMF to Hub | registration, lost radio links, repeated registrations | TS 29.518 |
+  | <color:#2E7D4F>**H3**</color> | SMF to Hub | new data sessions | TS 29.508 |
+  | <color:#2E7D4F>**H4**</color> | NWDAF to Hub | abnormal behaviour of a device | TS 29.520 |
+  | <color:#2E7D4F>**H5**</color> | gNB to Hub (H-RAN) | crossed limits of radio counters, security alarms | TS 28.532, TS 28.111 |
+  | <color:#2E7D4F>**H6**</color> | Hub to NRF | token request | TS 29.510 |
+  | <color:#B7791F>**H7**</color> | Hub to NRF | isolation of a network function | this project |
+  | <color:#B7791F>**H8**</color> | Hub to SCP | counts of forbidden calls | this project |
+  | <color:#B7791F>**H9**</color> | device to Hub | evidence, and the question "am I cleared?" | this project |
+  | <color:#B7791F>**H10**</color> | Hub and AI domain | cleared devices, keys, reviews, stops | this project |
+  | <color:#B7791F>**H11**</color> | P-CSCF to Hub | registration and calls | this project |
+endlegend
+@enduml

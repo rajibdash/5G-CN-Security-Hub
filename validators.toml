@@ -1,0 +1,391 @@
+# Author: Rajib Dash
+# Description: Every claim of docs/evidence/measurements.md, with the checks that prove it.
+#
+#   python scripts/data/validate_claims.py
+#
+# checks everything offline, in well under a minute. Two kinds of proof exist:
+#
+# [[claim.measured]]  A number in a stored measurement. ``find`` is a regular expression that
+#                     matches exactly once and has one group: the number. ``shown`` is how the
+#                     page writes it, after multiplying with ``scale`` (by default 1).
+#                     ``at_least`` and ``at_most`` say what the claim needs, before ``scale``.
+# tests = [...]       Tests that run now. A test that is skipped proves nothing.
+#
+# ``holds`` is the honest result: "yes", "partly", or "no". For "no", the checks prove that the
+# weakness is still there. When one of them fails, the page has to be updated.
+# ``needs`` names an optional extra (clearance, sba) or "native", the built C++ program.
+
+version = 1
+
+# --- Measured -----------------------------------------------------------------------------
+
+[[claim]]
+id = "M1"
+text = "Encryption alone does not stop altered packets, integrity protection does"
+holds = "yes"
+[[claim.measured]]
+file = "docs/evidence/results.md"
+find = '## Checksum and payload[^#]*?\| Encryption only \|[^|]*\| ([\d.]+)%'
+shown = "50.66"
+at_least = 1
+[[claim.measured]]
+file = "docs/evidence/results.md"
+find = '## Checksum and payload[^#]*?\| Encryption and integrity protection \| (\d+) of 25,000'
+shown = "0"
+at_most = 0
+
+[[claim]]
+id = "M2"
+text = "Checks of each request stop attacks that TLS lets through"
+holds = "yes"
+[[claim.measured]]
+file = "docs/evidence/raw/sba.txt"
+find = '\| \*\*Stopped\*\* (?:\|[^|]*){3}\| \*\*(\d+) of 12\*\*'
+shown = "11"
+at_least = 11
+[[claim.measured]]
+file = "docs/evidence/raw/sba.txt"
+find = '\| \*\*Stopped\*\* \|[^|]*\| \*\*(\d+) of 12\*\*'
+shown = "1"
+at_most = 1
+
+[[claim]]
+id = "M3"
+text = "The checks cost little time"
+holds = "partly"
+[[claim.measured]]
+file = "docs/evidence/raw/sba.txt"
+find = '\| All checks and audit log \|.*\| \+(\d+) µs \|'
+scale = 0.001
+shown = "0.63"
+at_most = 1000
+[[claim.measured]]
+file = "docs/evidence/raw/sba.txt"
+find = '\| All checks, through the watching proxy \|.*\| \+(\d+) µs \|'
+scale = 0.001
+shown = "2.5"
+at_most = 5000
+
+[[claim]]
+id = "M4"
+text = "C++ is faster"
+holds = "yes"
+[[claim.measured]]
+file = "docs/evidence/raw/sba.txt"
+find = '\| C\+\+, all checks \| (\d+) µs'
+shown = "246"
+at_most = 500
+[[claim.measured]]
+file = "docs/evidence/raw/sba.txt"
+find = '\| Python, all checks \| (\d+) µs'
+shown = "1,039"
+at_least = 501
+[[claim.measured]]
+file = "docs/evidence/raw/sba.txt"
+find = '\| C\+\+, all checks \|[^|]*\|[^|]*\| ([\d,]+) \|'
+shown = "5,237"
+at_least = 2000
+[[claim.measured]]
+file = "docs/evidence/raw/sba.txt"
+find = '\| Python, all checks \|[^|]*\|[^|]*\| ([\d,]+) \|'
+shown = "1,042"
+at_most = 1999
+
+[[claim]]
+id = "M5"
+text = "One function cannot read every subscriber"
+holds = "yes"
+needs = "sba"
+tests = [
+    "tests.hub.network_functions.test_subscribers.RegisterTests.test_an_smf_reads_only_served_subscribers_and_not_too_many",
+    "tests.hub.network_functions.test_subscribers.SubscriberTests.test_an_isolated_amf_loses_its_subscribers",
+]
+[[claim.measured]]
+file = "docs/evidence/raw/sba.txt"
+find = '\| Check who serves the subscriber, among 100,000 \| ([\d.]+) µs'
+shown = "1.3"
+at_most = 10
+
+[[claim]]
+id = "M6"
+text = "Access ends quickly when trust is lost"
+holds = "yes"
+[[claim.measured]]
+file = "docs/evidence/raw/hub.txt"
+find = '\| 1\.0 s \| [\d.]+ s \| ([\d.]+) s \|'
+shown = "0.91"
+at_most = 1
+
+[[claim]]
+id = "M7"
+text = "Access ends when the Hub fails"
+holds = "yes"
+tests = ["tests.hub.access.test_slices.WatchdogTests.test_a_silent_hub_loses_every_slice"]
+[[claim.measured]]
+file = "docs/evidence/raw/outage.txt"
+find = '\| Frozen \| [\d.]+ s, ([\d.]+) s'
+shown = "4.5"
+at_most = 5
+[[claim.measured]]
+file = "docs/evidence/raw/outage.txt"
+find = '\| Killed \|[^|]*\| [\d.]+ s, ([\d.]+) s'
+shown = "15.4"
+at_most = 16
+
+[[claim]]
+id = "M8"
+text = "The Hub makes no wrong decision under overload"
+holds = "yes"
+[[claim.measured]]
+file = "docs/evidence/raw/hub.txt"
+find = '1,000 devices in \d+ s, .* Wrong decisions: (\d+)\.'
+shown = "0"
+at_most = 0
+[[claim.measured]]
+file = "docs/evidence/raw/hub.txt"
+find = '([\d,]+) failed requests sent again'
+shown = "10,192"
+at_least = 1
+
+[[claim]]
+id = "M9"
+text = "The agents notice rare forbidden attempts"
+holds = "partly"
+[[claim.measured]]
+file = "docs/evidence/raw/agents.txt"
+find = '200 runs of 15 minutes[\s\S]*?\| 6 \|[^|]*\|[^|]*\| ([\d.]+)%'
+shown = "100"
+at_least = 100
+[[claim.measured]]
+file = "docs/evidence/raw/agents.txt"
+find = '\| 1.5 \|[^|]*\|[^|]*\| ([\d.]+)%'
+shown = "35.5"
+at_most = 50
+
+[[claim]]
+id = "M10"
+text = "The agents propose isolation only for the right function"
+holds = "no"
+[[claim.measured]]
+file = "docs/evidence/raw/agents.txt"
+find = '\| Attack: one forbidden attempt a second \|[^|]*\| (\d+)%'
+shown = "99"
+at_least = 95
+[[claim.measured]]
+file = "docs/evidence/raw/agents.txt"
+find = '\| Harmless: a wrong setting at one function \|[^|]*\| (\d+)%'
+shown = "99"
+at_least = 5
+
+[[claim]]
+id = "M11"
+text = "The agents notice data theft at a normal rate"
+holds = "no"
+[[claim.measured]]
+file = "docs/evidence/raw/agents.txt"
+find = '\| Attack: theft at the normal rate \| (\d+)%'
+shown = "7"
+at_most = 50
+[[claim.measured]]
+file = "docs/evidence/raw/agents.txt"
+find = '\| Normal traffic \| (\d+)%'
+shown = "10"
+
+[[claim]]
+id = "M12"
+text = "False alarms are rare"
+holds = "no"
+[[claim.measured]]
+file = "docs/evidence/raw/agents.txt"
+find = '\| At random \|[^|]*\| ([\d.]+) \|'
+shown = "0.16"
+at_most = 1
+[[claim.measured]]
+file = "docs/evidence/raw/agents.txt"
+find = '\| In groups of three \|[^|]*\| ([\d.]+) \|'
+shown = "25.68"
+at_least = 1
+
+[[claim]]
+id = "M13"
+text = "Training keeps the wanted false alarm rate"
+holds = "partly"
+[[claim.measured]]
+file = "docs/evidence/raw/training.txt"
+find = '\| Validated \| ([\d.]+) \|'
+shown = "1.7"
+at_most = 2
+[[claim.measured]]
+file = "docs/evidence/raw/training.txt"
+find = 'asked for at most ([\d.]+) a day'
+shown = "1.4"
+
+[[claim]]
+id = "M14"
+text = "Training finds an attack hidden in its data"
+holds = "partly"
+[[claim.measured]]
+file = "docs/evidence/raw/training.txt"
+find = '\| 1\.00% \|[^|]*\| (\d+) of 10 \|'
+shown = "10"
+at_least = 10
+[[claim.measured]]
+file = "docs/evidence/raw/training.txt"
+find = '\| 0\.10% \|[^|]*\| (\d+) of 10 \|'
+shown = "7"
+at_least = 5
+
+[[claim]]
+id = "M15"
+text = "The satellite check finds false positions"
+holds = "partly"
+[[claim.measured]]
+file = "docs/evidence/raw/ntn.txt"
+find = '\| Claims a place 11 km away \| ([\d.]+)%'
+shown = "0.2"
+at_most = 1
+[[claim.measured]]
+file = "docs/evidence/raw/ntn.txt"
+find = '\| Claims a place 9 km away \| ([\d.]+)%'
+shown = "84.4"
+at_least = 1
+
+[[claim]]
+id = "M16"
+text = "The satellite check accepts honest devices"
+holds = "no"
+[[claim.measured]]
+file = "docs/evidence/raw/ntn.txt"
+find = '\| Honest \| ([\d.]+)%'
+shown = "84.2"
+at_most = 95
+[[claim.measured]]
+file = "docs/evidence/raw/ntn.txt"
+find = '\| Honest, beam of 500 km radius \| ([\d.]+)%'
+shown = "53.4"
+at_most = 95
+
+# --- Proven by tests that run now ---------------------------------------------------------
+
+[[claim]]
+id = "S1"
+text = "A device leaves quarantine only with good evidence"
+holds = "yes"
+tests = ["tests.hub.access.test_quarantine.QuarantineTests.test_a_device_leaves_quarantine_only_with_good_evidence"]
+
+[[claim]]
+id = "S2"
+text = "A decision that cannot be recorded gives no access"
+holds = "yes"
+tests = [
+    "tests.hub.access.test_quarantine.QuarantineTests.test_no_access_is_granted_when_the_audit_log_fails",
+    "tests.hub.audit.test_audit.WitnessTests.test_no_decision_without_the_witness",
+]
+
+[[claim]]
+id = "S3"
+text = "A blocked device stays blocked after a restart"
+holds = "yes"
+tests = [
+    "tests.hub.access.test_quarantine.QuarantineTests.test_a_restart_keeps_blocks_and_ends_production",
+    "tests.hub.access.test_slices.SliceTests.test_a_rolled_back_store_does_not_release_a_blocked_device",
+]
+
+[[claim]]
+id = "S4"
+text = "A changed or shortened audit log is noticed"
+holds = "yes"
+tests = [
+    "tests.hub.audit.test_audit.AuditTests.test_changes_are_detected",
+    "tests.hub.audit.test_audit.WitnessTests.test_a_shortened_or_rewritten_log_is_noticed",
+]
+
+[[claim]]
+id = "S5"
+text = "A signed request of a device works once"
+holds = "yes"
+needs = "clearance"
+tests = [
+    "tests.clearance.test_clearance.ClearanceTests.test_normal_is_cleared_once_and_replay_is_rejected",
+    "tests.clearance.test_clearance.ClearanceTests.test_a_restart_or_a_second_gateway_does_not_allow_a_replay",
+]
+
+[[claim]]
+id = "S6"
+text = "The agents of the Hub advise and never act"
+holds = "yes"
+tests = [
+    "tests.agents.test_agents.AgentTests.test_intent_planning_is_authorized_and_never_executable",
+    "tests.agents.test_agents.AgentTests.test_cross_nf_analysis_is_advisory_and_deduplicates_nfs",
+    "tests.agents.test_agents.AgentTests.test_translator_only_emits_authorized_read_only_request",
+]
+
+[[claim]]
+id = "S7"
+text = "An AI agent on a device needs a valid grant of its own"
+holds = "yes"
+tests = [
+    "tests.hub.device.test_ps_domain.PsDomainTests.test_each_agent_needs_its_own_valid_grant",
+    "tests.agents.test_grants.GrantTests.test_forged_misdirected_and_expired_grants_are_refused",
+]
+
+[[claim]]
+id = "S8"
+text = "An AI agent cannot get a change past the gate or approve it itself"
+holds = "yes"
+tests = [
+    "tests.hub.ai_domain.test_ai_domain.FailureTests.test_random_events_never_break_the_rules",
+    "tests.hub.ai_domain.test_ai_domain.ApprovalTests.test_no_agent_and_no_translator_can_approve",
+]
+
+[[claim]]
+id = "S9"
+text = "The gate in C++ and the gate in Python decide the same"
+holds = "yes"
+needs = "native"
+tests = ["tests.native.test_native_gate.SameDecisionTests.test_random_requests_get_the_same_answer_from_both"]
+
+[[claim]]
+id = "S10"
+text = "An isolated network function is cut off, also after a restart"
+holds = "yes"
+tests = [
+    "tests.hub.network_functions.test_sba.IsolationTests.test_an_isolated_function_is_cut_off_in_both_directions",
+    "tests.hub.network_functions.test_sba.IsolationTests.test_an_isolation_survives_a_restart",
+]
+
+[[claim]]
+id = "S11"
+text = "Only a cleared device passes the slice authentication"
+holds = "yes"
+needs = "sba"
+tests = [
+    "tests.hub.core_network.test_core_network.SliceAuthenticationTests.test_a_device_without_clearance_does_not",
+    "tests.hub.core_network.test_core_network.EapTests.test_a_device_with_a_strange_certificate_is_refused",
+    "tests.hub.core_network.test_core_network.RunningHubTests.test_from_evidence_over_the_session_to_the_withdrawal",
+]
+
+[[claim]]
+id = "S12"
+text = "The core can end the clearance of a device, but not give one"
+holds = "yes"
+needs = "sba"
+tests = [
+    "tests.hub.core_network.test_core_network.DecisionTests.test_a_device_that_left_the_network_loses_its_clearance",
+    "tests.hub.test_parts.ConsequenceTests.test_the_core_cannot_change_a_device_without_clearance",
+]
+
+[[claim]]
+id = "S13"
+text = "An emergency call works without a clearance and without the Hub"
+holds = "yes"
+tests = [
+    "tests.hub.test_parts.EmergencyTests.test_it_survives_every_loss_of_access",
+    "tests.hub.test_parts.ProxyTests.test_without_the_hub_only_an_emergency_call_starts",
+]
+
+[[claim]]
+id = "S14"
+text = "A Hub that lost its place to another one decides nothing more"
+holds = "yes"
+tests = ["tests.hub.cluster.test_cluster.RuleTests.test_a_hub_that_was_overtaken_closes_its_log_and_takes_its_changes_back"]

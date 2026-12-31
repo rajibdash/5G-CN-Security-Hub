@@ -1,0 +1,65 @@
+Darwin x86_64, Python 3.12.10, OpenSSL 3.0.16 11 Feb 2025
+
+2000 requests for each row, one at a time, new order each round
+
+| Protection | Median | 95% | 99% | Added to the median |
+| --- | --- | --- | --- | --- |
+| HTTP/2 without TLS or checks | 511 µs | 700 µs | 841 µs | +0 µs |
+| Mutual TLS only | 583 µs | 771 µs | 887 µs | +71 µs |
+| Mutual TLS and token | 827 µs | 1120 µs | 1335 µs | +315 µs |
+| All checks and audit log | 1138 µs | 1535 µs | 1817 µs | +627 µs |
+| All checks, through the watching proxy | 3026 µs | 3834 µs | 21456 µs | +2515 µs |
+
+| One step | Median |
+| --- | --- |
+| Check a token (ES256) and its claims | 148.2 µs |
+| The same, with the consumer's proof and certificate | 732.1 µs |
+| Check who serves the subscriber, among 100,000 | 1.3 µs |
+| Create the consumer's proof | 111.9 µs |
+| Write one audit record | 173.7 µs |
+| Count one request in the proxy | 1.1 µs |
+| Issue a token, with its audit record | 323.9 µs |
+| Get a token from the NRF over HTTP/2 | 1236.7 µs |
+
+With a C++ client that sends the same token and proof again; medians of 5 runs
+
+| Version | Median, one at a time | 99% | Requests per second, 32 at once |
+| --- | --- | --- | --- |
+| Python, all checks | 1039 µs | 1810 µs | 1,042 |
+| C++, all checks | 246 µs | 527 µs | 5,237 |
+| Python, through the proxy | 3112 µs | 4615 µs | 325 |
+| C++, through the proxy | 746 µs | 1255 µs | 1,465 |
+| Python, a token from the NRF | 882 µs | 1610 µs | 1,402 |
+| C++, a token from the NRF | 206 µs | 454 µs | 6,498 |
+
+| Attack | HTTP/2 without TLS or checks | Mutual TLS only | Mutual TLS and token | All checks and audit log | All checks, through the watching proxy | C++: all checks and audit log | C++: all checks, through the watching proxy |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Certificate from another authority | gets through | stopped | stopped | stopped | stopped | stopped | stopped |
+| No token | gets through | gets through | stopped | stopped | stopped | stopped | stopped |
+| Changed token | gets through | gets through | stopped | stopped | stopped | stopped | stopped |
+| Expired token | gets through | gets through | stopped | stopped | stopped | stopped | stopped |
+| Stolen token, and stolen proof at the proxy | gets through | gets through | stopped | stopped | stopped | stopped | stopped |
+| Service that the token does not cover | gets through | gets through | stopped | stopped | stopped | stopped | stopped |
+| Token that the NRF issued by mistake | gets through | gets through | gets through | stopped | stopped | stopped | stopped |
+| A valid AMF reads a subscriber of another AMF | gets through | gets through | gets through | stopped | stopped | stopped | stopped |
+| A valid SMF reads data that only an AMF needs | gets through | gets through | gets through | stopped | stopped | stopped | stopped |
+| A valid AMF takes over a subscriber of another AMF | gets through | gets through | gets through | stopped | stopped | stopped | stopped |
+| A valid AMF takes over a subscriber just after an authentication | gets through | gets through | gets through | gets through | gets through | gets through | gets through |
+| Isolated function with a valid token | gets through | gets through | gets through | stopped | stopped | stopped | stopped |
+| **Stopped** | **0 of 12** | **1 of 12** | **6 of 12** | **11 of 12** | **11 of 12** | **11 of 12** | **11 of 12** |
+
+100 runs for each row, 6 normal windows and then 6 windows of the row's traffic, 10 s each, 20 requests/s in training
+
+| Traffic | Windows sent to review | Runs that end in isolation | Median windows until then |
+| --- | --- | --- | --- |
+| Normal traffic | 0 of 600 | 0 of 100 | - |
+| Harmless: half more traffic than in training | 597 of 600 | 0 of 100 | - |
+| Harmless: all devices register again, 3 times the rate | 600 of 600 | 0 of 100 | - |
+| Harmless: a wrong setting, every request is refused | 200 of 200 | 100 of 100 | 2.0 |
+| Burst, 1.25 times the rate | 285 of 600 | 0 of 100 | - |
+| Burst, 2 times the rate | 600 of 600 | 0 of 100 | - |
+| Burst, 5 times the rate | 600 of 600 | 0 of 100 | - |
+| Tries forbidden services, 1 per second | 207 of 211 | 100 of 100 | 2.0 |
+| Tries forbidden services, 1 in 10 seconds | 10 of 600 | 0 of 100 | - |
+| Uses an allowed service for the first time | 600 of 600 | 0 of 100 | - |
+| Steals data at the normal rate | 0 of 600 | 0 of 100 | - |

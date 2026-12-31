@@ -1,0 +1,63 @@
+' Author: Rajib Dash
+' Description: Every agent and guard of the project, and what passes between them.
+@startuml agents
+!include style.iuml
+title All agents, their category, and what they exchange
+skinparam nodesep 25
+skinparam ranksep 45
+
+rectangle "**Controlled**: act for their owner" as K #FFF8E1 {
+  rectangle "Agent on a device" as DA #FFFFFF
+  rectangle "Agent at an edge site" as EA #FFFFFF
+}
+rectangle "**Coordinators**: turn a question into reading steps" as Q #F5F7FA {
+  rectangle "IntentCoordinatorAgent" as IC
+  rectangle "PlacementPolicy" as PP
+  rectangle "CapabilityTranslatorAgent" as TR
+  rectangle "AgentRegistry" as RG
+  rectangle "InvestigationAgent" as IV
+}
+rectangle "**Rules for all**" as R #F5F7FA {
+  rectangle "GrantAuthority" as GA
+  rectangle "GovernanceAgent" as GO
+  rectangle "Guardrails" as GR
+}
+rectangle "**Guards**: let in or cut off, by fixed rules" as W $HUB {
+  rectangle "BootstrapAgent" as BA
+  rectangle "PsDomainGateway" as PG
+  rectangle "AiDomainGate" as AG
+  rectangle "QuarantineController" as QC
+}
+rectangle "**Observers**: judge, never act" as O #F5F7FA {
+  rectangle "TrustMonitor" as TM
+  rectangle "LocalInferenceAgent" as LI
+  rectangle "NetworkAnalysisAgent" as NA
+  rectangle "SlowAttemptDetector" as SD
+  rectangle "IncidentAgent" as IA
+}
+rectangle "A person at the IncidentDesk" as P #FFFFFF
+
+DA --> BA : code, grant
+BA --> PG : connect
+DA --> AG : signed request
+EA --> AG : signed request
+GA --> DA : grant (300 s)
+GA --> EA
+GR --> AG : stop, budget
+GR --> PG
+GO --> PG : allow or deny
+GO --> AG
+QC --> PG : cleared?
+QC --> AG : cleared?
+TM --> QC : trust, risk
+IC --> PP : where to run
+IV --> IC : plan
+IV --> TR : read-only request
+IV --> LI : events
+LI --> NA : findings
+LI --> IA : sign
+SD --> IA : sign
+AG --> IA : refusals
+IA --> P : proposal
+P --> QC : block, release
+@enduml

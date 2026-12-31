@@ -1,0 +1,17 @@
+Python 3.12.10, Darwin x86_64, lease 3 s
+
+Time of one decision over mutual TLS, 200 each:
+One Hub without keepers          median   3.9 ms, 99% below    5.6 ms
+Two Hubs with three keepers      median   9.7 ms, 99% below   12.3 ms
+The same, one keeper frozen      median   8.9 ms, 99% below   15.1 ms
+The same, one keeper killed      median   9.7 ms, 99% below   21.5 ms
+
+Time to read the log:
+    1,000 records   index  0.01 s, only at the start of the program   check and read  0.04 s, at each takeover
+   10,000 records   index  0.10 s, only at the start of the program   check and read  0.34 s, at each takeover
+  100,000 records   index  1.00 s, only at the start of the program   check and read  3.31 s, at each takeover
+
+Time without a decision after the active Hub ends, 5 runs each:
+killed    median  3.4 s, from  3.1 to  3.6 s, no decision was lost
+frozen    median  4.1 s, from  3.1 to  4.2 s, no decision was lost
+stopped   median  0.8 s, from  0.6 to  1.0 s, no decision was lost

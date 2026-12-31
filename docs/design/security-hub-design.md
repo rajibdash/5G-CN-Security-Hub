@@ -8,6 +8,8 @@ This document proposes a Network Security Hub that assesses and clears devices b
 
 ## Security technology recommendations
 
+These are recommendations for an operator's network, not a list of what this repository contains. The [scope page](../project/scope.md) compares them with the code.
+
 | Layer | Recommended technologies |
 | --- | --- |
 | Device and identity | PKI, certificate lifecycle management, HSM/TPM/secure element, secure boot, remote attestation, EDR/MTD where supported |
@@ -74,7 +76,7 @@ The architecture should be implemented with layered security technologies rather
 
 ## Current Best Thinking
 
-The goal is an end-to-end security architecture for public safety, mission-critical communications, and telecom infrastructure. The scope covers 4G/LTE, 5G, RAN, EPC/5GC, IMS, OSS/BSS, and Non-Terrestrial Networks (NTN).
+The goal is an end-to-end security architecture for public safety, mission-critical communications, and telecom infrastructure. The scope of this design, which is wider than the [scope of the code](../project/scope.md#scope), covers 4G/LTE, 5G, RAN, EPC/5GC, IMS, OSS/BSS, and Non-Terrestrial Networks (NTN).
 
 - **Path to 6G:** the same security infrastructure should scale and extend to __6G security__, because 6G targets AI-based network operation across cluster deployments.
 - **Larger attack surface:** AI-based access and operation add attack surfaces across existing network services and applications. Security policies must therefore adapt to changes in network state and AI-agent behaviour. This also applies to hybrid models that use vendor- or operator-specific information for authorization.
@@ -108,7 +110,7 @@ These are logical reference architectures, not deployment inventories or exhaust
 - **Arrows:** interaction paths, not a message sequence. User traffic is bidirectional.
 - **Short node labels:** function acronyms and roles; full names appear below each view.
 
-The 5G architecture is split into two complementary views to keep the access/session path separate from supporting services. Neither view places the Security Hub in the user-data path.
+The 5G architecture is split into two complementary views to keep the access/session path separate from supporting services. Neither view places the Security Hub in the user-data path. How AI agents could attack this core through the proposed 6G AI domain is covered in [its own document](ps-and-ai-domain-security.md).
 
 ### 5G SA Core network
 
@@ -123,7 +125,7 @@ flowchart TB
     PCF["PCF<br/>Policy"]
     UPF["UPF<br/>Packet forwarding"]
     DN5["DN<br/>Internet / enterprise / IMS"]
-    Hub5["Proposed Security Hub<br/>Posture / risk / audit"]
+    Hub5["Security Hub<br/>Clearance / risk / audit"]
 
     UE5 <-->|"Uu: radio"| gNB
     UE5 -.->|"N1: NAS<br/>via gNB"| AMF
@@ -134,7 +136,9 @@ flowchart TB
     PCF <-->|"N7: session<br/>policy"| SMF
     SMF <-->|"N4: PFCP<br/>rules"| UPF
     UPF <-->|"N6: data"| DN5
-    Hub5 -.->|"Proposed<br/>policy input"| PCF
+    gNB -.->|"H5: alarms,<br/>counters"| Hub5
+    AMF -.->|"H2: events"| Hub5
+    SMF -.->|"H3: events"| Hub5
 ```
 
 *5G SA access/session view: AMF coordinates access, SMF manages sessions, and UPF forwards user traffic.*
@@ -142,7 +146,7 @@ flowchart TB
 - **Registration:** UE → gNB → AMF; N1 is a logical UE–AMF association carried over the radio and N2 path, not a direct physical connection.
 - **Session and policy:** AMF → SMF; PCF supplies access/session policy, and SMF installs UPF rules.
 - **User traffic:** UE ↔ gNB ↔ UPF ↔ DN. AMF, SMF, and the service-based interfaces (SBI) do not forward user payload.
-- **Hub integration:** the dotted policy input is operator-defined, **not a standardized 3GPP interface**.
+- **Hub integration:** the dotted links carry standard notifications to the Hub. [Signaling](#signaling-between-the-hub-the-ran-and-the-core) shows each message.
 
 **Function names:** 
 * UE — User Equipment 
@@ -201,10 +205,13 @@ The SA diagrams above are **intentionally simplified** for readability. They sho
 The following 5GC network elements are not shown in the first two diagrams because they were omitted for visual clarity or because they are supporting functions that can be added in expanded views:
 
 - **SMSF** — Short Message Service Function, support for SMS-based services
-- **5G-EIR-BE** — 5G Equipment Identity Register back-end
-- **5G-EIR-FE** — 5G Equipment Identity Register front-end
+- **5G-EIR** — 5G Equipment Identity Register, which tells whether a device is stolen or blocked
+- **NSSAAF** — Network Slice-specific and SNPN Authentication and Authorization Function. **The Hub acts through it:** the Hub is the AAA server behind the NSSAAF, and decides whether a device may use a slice.
+- **NSACF** — Network Slice Admission Control Function, which limits how many devices and sessions a slice has
+- **NWDAF** — Network Data Analytics Function, the core's own analytics
+- **SCP and SEPP** — proxies inside a network and between networks, see [zero trust](zero-trust-sba.md)
 
-These functions are valid parts of the 5G core ecosystem and may be relevant in deployments, but they were kept out of the main access/session diagrams to avoid overcrowding.
+TS 23.501 names more functions. [Security of the SA core, the PS domain, and the AI domain](ps-and-ai-domain-security.md#2-each-function-of-the-5g-sa-core) goes through all of them, with the threat, the protection that 3GPP offers, and what this repository covers.
 
 #### Diagram 3. Expanded 5G core supporting-services view including omitted functions
 
@@ -221,13 +228,21 @@ flowchart TB
     NSSF["NSSF<br/>Slice<br/>selection"]
     PCF["PCF<br/>Policy"]
     CHF["CHF<br/>Charging"]
-    EIRBE["5G-EIR-BE<br/>Backend"]
-    EIRFE["5G-EIR-FE<br/>Frontend"]
+    EIR["5G-EIR<br/>Equipment<br/>identity"]
+    NSSAAF["NSSAAF<br/>Slice<br/>authentication"]
+    NSACF["NSACF<br/>Slice limits"]
+    NWDAF["NWDAF<br/>Analytics"]
     AF5["AF<br/>Application"]
+    Hub["Security Hub<br/>as AAA server"]
 
-    EIRBE <-->|"equipment<br/>identity query"| EIRFE
-    EIRFE <-->|"policy /<br/>screening"| AMF
-    SMSF <-->|"SMS policy /<br/>procedures"| AMF
+    EIR <-->|"N17"| AMF
+    SMSF <-->|"N20"| AMF
+    NSSAAF <-->|"N58"| AMF
+    NSSAAF <-->|"N59"| UDM
+    Hub <-.->|"H1: RADIUS"| NSSAAF
+    NSACF <-->|"N80"| AMF
+    NSACF <-->|"N81"| SMF
+    NWDAF <-->|"N23"| PCF
     NRF <-->|"Nnrf"| AMF
     NSSF <-->|"N22"| AMF
     AMF <-->|"N12"| AUSF
@@ -241,13 +256,13 @@ flowchart TB
     NEF <-->|"N37"| UDR
 ```
 
-*Expanded supporting-services view: this adds SMSF and 5G-EIR front-end/back-end functions without changing the main access/session view.*
+*Expanded supporting-services view: this adds the SMSF, 5G-EIR, NSSAAF, NSACF, and NWDAF without changing the main access/session view. On the dotted link, the Hub acts as the AAA server of 3GPP's slice authentication.*
 
 ##### Why these functions were not in the first diagram
 
 - **SMSF** is an auxiliary service-support function rather than a primary access/session controller.
-- **5G-EIR-BE / 5G-EIR-FE** are specialized equipment-identity functions and would have made the main SA diagram too dense.
-- The README keeps the first SA diagram focused on the most common access/session path and uses the supporting-services diagram for identity, discovery, policy, and exposure functions.
+- The **5G-EIR, NSSAAF, NSACF, and NWDAF** serve special purposes and would have made the main SA diagram too dense.
+- This page keeps the first SA diagram focused on the most common access/session path and uses the supporting-services diagram for identity, discovery, policy, and exposure functions.
 
 #### 5G SA flow details
 
@@ -286,24 +301,74 @@ Mobility updates tunnels, and session release removes the associated resources a
 
 ```mermaid
 flowchart LR
+    Radio["gNB"]
+    Core["AMF, SMF, NWDAF"]
+    Own["Device evidence,<br/>trust monitor"]
     Hub5["Security Hub"]
-    PCF["PCF"]
-    SMF["SMF"]
-    UPF["UPF"]
-    Telemetry["Telemetry /<br/>audit / posture"]
-    Controls["Policy and<br/>admission controls"]
+    NSSAAF["NSSAAF"]
+    AMF["AMF"]
+    Session["SMF, UPF, gNB"]
+    NRF["NRF"]
 
-    Telemetry -.-> Hub5
-    Hub5 -.-> Controls
-    Controls -.-> PCF
-    Controls -.-> SMF
-    Controls -.-> UPF
+    Radio -.->|"H5"| Hub5
+    Core -.->|"H2, H3, H4"| Hub5
+    Own -.->|"H9"| Hub5
+    Hub5 -.->|"H1: accept<br/>or withdraw a slice"| NSSAAF
+    NSSAAF --> AMF
+    AMF -->|"end the session"| Session
+    Hub5 -.->|"H7: isolate<br/>a function"| NRF
 ```
 
-- **Observe:** collect authorized NF/API security events, device-attestation results where supported, and user-plane anomaly/usage telemetry through operator-defined management and analytics integrations.
-- **Enforce:** feed risk decisions into policy and admission controls through supported integration points. PCF/SMF and UPF remain responsible for standard policy/session enforcement.
+- **Observe:** the core and the gNB report through standard notifications, and the device shows evidence.
+- **Enforce:** the Hub accepts or withdraws a slice through the NSSAAF. AMF, SMF, and UPF carry it out. An input to the policy of the PCF would be possible too, but is not built.
 - **Protect interfaces:** protect SBI with authenticated, authorized service access, TLS and applicable OAuth 2.0 controls. Protect N2/N3/N4 transport according to trust boundaries, restrict exposure, and monitor anomalies. [Zero trust for the service-based architecture](zero-trust-sba.md) describes the checks and their measured cost.
 - **Minimize sensitive data:** do not export subscriber keys or raw authentication vectors to the Hub; minimize identity and traffic metadata.
+
+##### How the parts of the Hub work together
+
+The Hub has several parts that decide about different things. In the [running service](../../src/security_hub/hub/service.py), one module, [parts.py](../../src/security_hub/hub/parts.py), joins them:
+
+```mermaid
+flowchart LR
+    accTitle: The parts of the running Hub, who may ask each one, and what follows from a lost clearance
+    subgraph Asks["Who asks, proved by a certificate"]
+        DEV["Device, monitor,<br/>network"]
+        PC["P-CSCF, UPF"]
+        TR["Translator of<br/>the AI domain"]
+        OP["Operator"]
+    end
+    subgraph HUB["One running Hub"]
+        Q["Quarantine<br/>is the device cleared?"]
+        V["Voice guard"]
+        G["AI domain gate"]
+        F["Trust in<br/>network functions"]
+        I["Incident desk"]
+        A["Audit log"]
+    end
+    DEV --> Q
+    DEV -->|"scores of functions"| F
+    PC --> V
+    TR --> G
+    OP --> I
+    Q ==>|"clearance lost:<br/>calls end"| V
+    Q ==>|"clearance lost:<br/>changes end"| G
+    V & G & Q & F -->|"records"| A
+    A -->|"signs"| I
+    I -->|"a person blocks"| Q
+    I -->|"a person isolates"| F
+```
+
+| Event | What follows, and when |
+| --- | --- |
+| A device loses its clearance, by trust, risk, path, a silent monitor, or an operator | In the same request: its slice, its calls, and the changes of its AI agents end. If one of these steps fails, it is tried again each second. |
+| A call shows a false number, or a flow carries data | A sign for the incident desk about the device, not only about the subscriber |
+| Signs of several parts about one device | One incident. A person decides, with a grant in the person's own name. |
+| One part fails | The others go on. The failure is reported each second until it is over. |
+| An emergency call | None of this ends it ([rules](hub-outage-security.md#9-emergency-calls)) |
+
+Some programs stay outside on purpose: the NRF and the signaling proxy, because the core must work without the Hub; the trust monitor, so that whoever controls the Hub's requests does not also produce the scores; and the watchdog and the audit witness, because they must survive the Hub.
+
+To see it: `python examples/demos/run_whole_hub_demo.py`. Tests: [test_parts.py](../../tests/hub/test_parts.py).
 
 ##### 5GC function coverage table
 
@@ -321,8 +386,12 @@ flowchart LR
 | PCF | Diagram 1, Diagram 2, Diagram 3, text | Policy control. |
 | CHF | Diagram 2, Diagram 3, text | Charging. |
 | AF | Diagram 2, Diagram 3, text | Application function. |
-| 5G-EIR-BE | Diagram 3, text | Equipment identity register back-end. |
-| 5G-EIR-FE | Diagram 3, text | Equipment identity register front-end. |
+| 5G-EIR | Diagram 3, text | Equipment identity register. |
+| NSSAAF | Diagram 3, text | Slice authentication. The Hub acts through it. |
+| NSACF | Diagram 3, text | Limits of each slice. |
+| NWDAF | Diagram 3, text | Analytics of the core. |
+| SCP, SEPP | Text, [zero trust](zero-trust-sba.md) | Proxies inside and between networks. |
+| All others | [Table of all functions](ps-and-ai-domain-security.md#2-each-function-of-the-5g-sa-core) | With threat and state. |
 
 ### 4G/LTE EPC Core network
 
@@ -413,7 +482,7 @@ MME/eNodeB establish the radio and S1 bearer resources, and S11 bearer updates c
 
 PCRF supplies policy and charging-control rules over **Gx / Diameter** to the PCEF in PGW. When authorized QoS needs a dedicated bearer, PGW initiates bearer creation along this control path:
 
-**PGW → S5/S8 → SGW → S10/S11 → MME → S1-MME → eNodeB**, with NAS bearer signaling to UE.
+**PGW → S5/S8 → SGW → S11 → MME → S1-MME → eNodeB**, with NAS bearer signaling to UE.
 
 ##### IMS voice and multimedia
 
@@ -515,7 +584,7 @@ EN-DC security context and key derivation are EPS-based under TS 33.401. Do not 
 
 Assess failures of the LTE anchor, NR leg, backhaul, EPC, MC server, identity/KMS, and Hub independently. Provide redundant services and diverse failure domains where feasible; EN-DC itself is not independent redundancy. Define and test latency, jitter, loss, and call-setup budgets under peak load and failover, including security overhead, group rekey, revoked-member exclusion, mobility, NR release, downgrade detection, and missing or stale telemetry.
 
-Pre-approve narrowly scoped, time-limited degraded operation and audited break-glass procedures. Do not fail open to unrestricted new or elevated access, silently downgrade encryption, or tear down an ongoing critical call solely because the Hub is unreachable. (The lab version is stricter for on-device AI agents: their connections end within seconds without the Hub. See Q5 in the [status tracker](../status.md#needs-more-design-information).) Offline/direct mode or LMR interworking is available only when separately supported, engineered, and tested; it is not an automatic EN-DC feature.
+Pre-approve narrowly scoped, time-limited degraded operation and audited break-glass procedures. Do not fail open to unrestricted new or elevated access, silently downgrade encryption, or tear down an ongoing critical call solely because the Hub is unreachable. (The lab version is stricter for on-device AI agents: their connections end within seconds without the Hub. See Q5 in the [status tracker](../project/status.md#needs-more-design-information).) Offline/direct mode or LMR interworking is available only when separately supported, engineered, and tested; it is not an automatic EN-DC feature.
 
 #### Standards references for EN-DC and MC security
 
@@ -534,6 +603,706 @@ For procedure and security detail, use the applicable releases of:
 - **IMS:** 3GPP TS 23.228 and 33.203.
 
 The Hub integrations above are proposal-specific and need deployment-specific threat modeling and assurance evidence.
+
+## Security contexts
+
+A security context is what two sides must both remember to protect or judge a connection: who the other side is, which keys and algorithms are in use, and which counters stop repeated messages. Two kinds matter here, and they must not be confused:
+
+| Context | Defined by | Held by | Answers |
+| --- | --- | --- | --- |
+| **5G security context** | 3GPP, TS 33.501 clause 3.1 | Device, AMF, and gNB | Is this message from the right sender, unchanged, new, and secret? |
+| **Context of the Hub for a decision** | This project, `AccessContext` in [policy.py](../../src/security_hub/hub/access/policy.py) | The Hub only | May this device use this slice now? |
+
+**The Hub never holds, receives, or derives a key of the 5G security context.** It cannot decrypt radio or NAS traffic, and an attacker who takes over the Hub finds none of these keys. In return, the Hub depends on what the core and the RAN report about that context.
+
+The clauses in this chapter are those of TS 33.501 V18.7.0. This project does not build the 5G security context. It is described because the decisions of the Hub depend on it.
+
+![Who holds which part of a security context, and that the Hub holds no key of 3GPP](../diagrams/security-contexts.svg)
+
+### The 5G security context
+
+It has two parts (clause 3.1). The NAS part protects signaling between device and core. The AS part protects the radio.
+
+| | 5G NAS security context | 5G AS security context (3GPP access) |
+| --- | --- | --- |
+| **Between** | Device and AMF | Device and gNB |
+| **Keys** | K_AMF. If the context is full, also K_NASint and K_NASenc | K_gNB, and from it K_RRCint, K_RRCenc, K_UPint, and K_UPenc |
+| **Name of the key** | ngKSI | NCC, the counter of the Next Hop key NH |
+| **Counters against repetition** | NAS COUNT of 24 bits, up and down, for each NAS connection (clause 6.4.3.1) | PDCP COUNT of 32 bits, for each bearer and direction (clause 6.5.1) |
+| **Also contains** | Chosen algorithms, security capabilities of the device | Chosen algorithms, security capabilities, security policy for user data and whether it is active |
+| **Starts with** | NAS Security Mode Command (clause 6.7.2) | AS Security Mode Command (clause 6.7.4). User data follows with an RRC Reconfiguration (clause 6.6.2) |
+| **Ends** | Can stay after the device has left the network (clause 6.8.1.1.1) | Deleted when the device becomes idle (clause 6.8.1.2.4) |
+
+Over an untrusted non-3GPP access, such as public Wi-Fi, the AS part is an IPsec association with the key K_N3IWF instead. The Hub does not cover that access.
+
+A context also has a type and a state:
+
+| Word | Meaning (clause 3.1) |
+| --- | --- |
+| **Partial native** | Created by an authentication, but no NAS Security Mode Command yet. It has K_AMF, and no NAS keys |
+| **Full native** | The same after the NAS Security Mode Command, with NAS keys and algorithms |
+| **Mapped** | K_AMF was derived from the keys of a 4G connection, after a move from 4G |
+| **Current** or **non-current** | The one activated last, or a native one that is kept next to it. A non-current one has no AS part |
+
+#### The keys
+
+Each key is derived from one above it (clause 6.2.1). The function only works in one direction, so a stolen lower key does not reveal a higher one.
+
+| Key | Known to, besides the device | Used for |
+| --- | --- | --- |
+| K | UDM/ARPF, and the SIM | The start of everything. It never leaves them |
+| K_AUSF | AUSF | Home network |
+| K_SEAF | SEAF. Deleted once K_AMF exists | Anchor for the serving network |
+| K_AMF | AMF | NAS keys, K_gNB, and NH |
+| K_NASint, K_NASenc | AMF | Integrity and encryption of NAS |
+| K_gNB, NH | gNB, AMF | The keys of the radio |
+| K_RRCint, K_RRCenc | gNB | Integrity and encryption of RRC |
+| K_UPint, K_UPenc | gNB | Integrity and encryption of user data |
+
+#### Algorithms, and what may be left out
+
+| Traffic | Integrity | Encryption |
+| --- | --- | --- |
+| NAS and RRC | Always, except for some first messages and unauthenticated emergency calls | Optional to use (clause 5.2.2). NEA0 means none |
+| User data | **Optional** (clause 5.3.3). The SMF sends a policy: required, preferred, or not needed (clause 6.6.1) | By the same kind of policy |
+
+This is the most important gap for the Hub: 3GPP allows user data without integrity protection. The [bit-flip simulation](ota-bit-flip-simulation-design.md) shows what can then happen. So the Hub asks for more than 3GPP does.
+
+#### What a handover does to the key
+
+| Handover | Where the new key comes from | Who could know it |
+| --- | --- | --- |
+| Xn, from gNB to gNB | The old gNB calculates it and passes it on (clause 6.9.2.3.2) | **The old gNB still knows the new key.** The AMF then supplies a fresh NH, but it protects only the next handover |
+| N2, through the AMF | The AMF supplies a fresh NH, or a new K_gNB (clause 6.9.2.3.3) | Not the old gNB |
+| New K_gNB without moving | The AMF, after a NAS Security Mode Command (clause 6.9.4.4) | Not the gNB of before |
+
+### The context of the Hub
+
+For each request, the Hub builds an `AccessContext` from what it knows. **The device supplies only the name of the slice.** Everything else comes from a certificate, a signed result, a monitor, or a list of the operator.
+
+| Field | Where it comes from | If it is missing or wrong |
+| --- | --- | --- |
+| `device_id` | The client certificate on H9 | No TLS connection, so no request |
+| `identity_verified` | The same certificate, and the revocation list | `identity_not_verified`: refused |
+| `requested_slice` | The device | `slice_not_allowed`: refused |
+| `allowed_slices` | The operator's list | `slice_not_allowed`: refused |
+| `trust_score`, `risk_score` | A monitor, over `/v1/assessment` | Not a number from 0 to 1: `invalid_score`, refused. Older than 60 s: no decision, and a cleared device goes back to quarantine |
+| `attestation_verified` | The signed result of the attestation service, tied to the nonce of the Hub | `attestation_not_verified`: quarantine |
+| `evidence_age_s` | The time in that signed result | `evidence_not_fresh`: quarantine |
+| `runs_agents` | The operator's list. If nobody says otherwise, yes | The stricter limit applies |
+
+The policy then checks in a fixed order, and the first problem decides. The limits are values for the lab. An operator has to choose its own in the [policy file](../../examples/data/access_policy.json).
+
+| Limit | Lab value | Result below or above it |
+| --- | --- | --- |
+| `deny_below_trust` | 0.72 | `trust_too_low`: refused |
+| `maximum_evidence_age_s` | 30.0 | `evidence_not_fresh`: quarantine |
+| `maximum_risk` | 0.3 | `risk_too_high`: quarantine |
+| `production_trust` | 0.9 | `trust_below_production`: quarantine |
+| `production_trust_with_agents` | 0.95 | `trust_below_production_with_agents`: quarantine |
+
+Next to this, the Hub remembers for each device:
+
+- **Its state:** quarantined, in production, or blocked, with the count of failures and the next nonce. Blocks and failures survive a restart if the Hub has a file for them. A device in production starts again in quarantine.
+- **Its path:** the last report of the network about algorithms, the source of the key, and the satellite.
+- **Its agents:** which agents hold a grant, and until when.
+
+### How the two contexts meet
+
+![The life of the 3GPP security context next to the life of a clearance of the Hub](../diagrams/seq-context.svg)
+
+| In the 5G security context | What the Hub learns | What it does |
+| --- | --- | --- |
+| Primary authentication succeeds | Nothing | Nothing. A valid SIM alone clears no device |
+| The slice needs its own authentication (clause 16.3) | H1: EAP-TLS with the certificate of the device | Accepts only a cleared device. This uses its own credentials, not those of the SIM |
+| Encryption or integrity of a session is refused | H2: NGAP cause 30, 37, or 38 | A sign for the incident agent |
+| The check value (MAC-I) of a packet is wrong | H5: alarm `INTEGRITY_VIOLATION`, if the gNB raises one | A sign for the incident agent |
+| The device becomes idle | Nothing | The clearance stays while the scores are current |
+| Handover, new algorithm, or new key | `/v1/path`, a message of this project | Checks the path, see below |
+| The device leaves on every access | H2: `DEREGISTERED` | Back to quarantine, and the slice is withdrawn |
+
+And in the other direction: **a decision of the Hub changes no key and no algorithm.** It gives or takes a slice. If a new key is needed, only the core can supply it.
+
+#### Checks of the path
+
+If the Hub was started with an `AccessPathMonitor`, a device needs an acceptable [path report](../../src/security_hub/hub/satellite/ntn.py), on the ground and over a satellite. These rules judge the security context:
+
+| Reason of the refusal | Rule |
+| --- | --- |
+| `access_type_not_allowed` | The operator does not allow this kind of access |
+| `user_plane_not_encrypted` | User data runs with NEA0 |
+| `user_plane_without_integrity` | User data runs with NIA0, which here also stands for no integrity protection |
+| `key_needs_renewal_by_the_core` | It is not clear where the key came from, or it crossed an unprotected link |
+| `key_known_to_a_previous_satellite` | A gNB in orbit had this key, or calculated it |
+| `link_not_protected_` and the link | A link from orbit has no IPsec |
+
+The path report is simulated. **No standard message brings the algorithms or the source of a key to the Hub**, so a real network would need an extension in the AMF or the gNB (N14 in the [status tracker](../project/status.md)).
+
+### Attacks on a security context
+
+| Attack | What stops it in 3GPP | What the Hub adds | What stays open |
+| --- | --- | --- | --- |
+| Force a weaker algorithm | The device compares its capabilities in the NAS Security Mode Command (clause 6.7.2) | Refuses a path with NEA0 or NIA0 | An operator that allows them, without a path report |
+| Send an old message again | Each COUNT is accepted once (clauses 6.4.3.2 and 6.5.1) | Nonce, sequence, and age of its own messages | - |
+| Same key and counter twice | A COUNT starts at zero only with a new K_AMF (clause 6.4.5), and the key is changed before the count runs out (clause 6.9.4) | Nothing | The Hub cannot see it |
+| Take over a gNB, then follow the device | An N2 handover brings a key that the old gNB does not know | Asks for a key from the core after a gNB in orbit | After an Xn handover on the ground, the Hub accepts the key |
+| Take over the AMF | Little, because it holds K_AMF | The AMF cannot clear a device | It can read signaling, and report falsely (L31) |
+| Steal the SIM or its key | Nothing: it can authenticate | Asks for the certificate and the evidence of the device too | - |
+| Take over the Hub | No key of 3GPP is there | A [witness](hub-outage-security.md) and several Hubs | It can clear or cut off devices |
+
+### What is missing
+
+- The 5G security context itself: 5G-AKA, NAS protection, and PDCP keys are not built. The [scope page](../project/scope.md) leaves them to the operator.
+- A real source for the path report (N14).
+- A sign that the NAS context was mapped from 4G. The Hub treats such a device like any other.
+- Security contexts between networks, such as N32 for roaming (clause 13.2). The Hub has no role there.
+
+## Signaling between the Hub, the RAN, and the core
+
+This chapter shows every message between the Hub and a network, layer by layer: who sends it, over which interface, with which content, and how it is protected. Each table says whether a message comes from a standard or from this project, and whether it is built.
+
+- **Built** means: the code sends and reads this message, and a test does so over a real connection. `python examples/demos/run_signaling_demo.py` prints each one.
+- **3GPP only** means: the network sends it, this project does not. It is listed to show what happens below and around the Hub.
+- All names come from the published standards of Release 18. The JSON messages were checked against 3GPP's own schema files.
+
+The diagrams are written in PlantUML. Their sources are in [docs/diagrams](../diagrams/).
+
+### Interfaces at a glance
+
+3GPP has no "Security Hub". The Hub therefore takes roles that 3GPP does have: it is the **AAA server** for slice authentication, a **consumer of events** of the core, and a **consumer of management services** of the RAN. Only where no standard fits does it use messages of its own.
+
+![Interfaces between the device, the RAN, the core, and the Security Hub](../diagrams/interfaces.svg)
+
+| Interface | From, to | Purpose | Code |
+| --- | --- | --- | --- |
+| **H1** | NSSAAF and Hub, both ways | Give a slice to a device, and take it back | [aaa.py](../../src/security_hub/hub/core_network/aaa.py), [slice_authentication.py](../../src/security_hub/hub/core_network/slice_authentication.py) |
+| **H2, H3, H4** | AMF, SMF, NWDAF to Hub | Learn what a device does in the network | [events.py](../../src/security_hub/hub/core_network/events.py), [messages.py](../../src/security_hub/hub/core_network/messages.py) |
+| **H5 (H-RAN)** | gNB to Hub | Learn what happens on the radio, without the core in between | the same two files |
+| **H6, H7** | Hub to NRF | Get a token; isolate a network function | [sba_service.py](../../src/security_hub/hub/network_functions/sba_service.py) |
+| **H8** | Hub to SCP | Fetch counts of forbidden calls | [sba_service.py](../../src/security_hub/hub/network_functions/sba_service.py) |
+| **H9** | Device to Hub | Show evidence, ask for the own state | [service.py](../../src/security_hub/hub/service.py) |
+| **H10** | Hub and the gate of the AI domain | Say who is cleared, let a person decide | [remote_gate.py](../../src/security_hub/hub/ai_domain/remote_gate.py), [gate_service.cpp](../../native/src/gate_service.cpp) |
+| **H11** | P-CSCF to Hub | Check registrations and calls | [parts.py](../../src/security_hub/hub/parts.py) |
+
+The numbers H1 to H11 are names of this project. **There is no command from the Hub to the RAN.** Switching a cell off would cut emergency calls, so the Hub cuts off one device, through the core.
+
+### Protocol stacks
+
+The control plane carries signaling. NAS runs between device and core, and passes through the gNB unread:
+
+![Protocol stack of the control plane between UE, gNB, AMF, and SMF](../diagrams/stack-control-plane.svg)
+
+The user plane carries the data of the user:
+
+![Protocol stack of the user plane between UE, gNB, UPF, and data network](../diagrams/stack-user-plane.svg)
+
+The Hub sits above both. Its own interfaces all end in TLS 1.3 with certificates on both sides:
+
+![Protocol stacks of the Hub's own interfaces](../diagrams/stack-hub.svg)
+
+The next drawing joins these stacks into one: every layer from the radio of a device to the Hub, while the Hub decides about a slice. Only the two ends take part in the TLS handshake inside EAP. Each element on the way carries it in another protocol.
+
+![Every layer from the device over gNB, AMF, and NSSAAF to the Security Hub](../diagrams/stack-ue-to-hub.svg)
+
+The same stack as a table, for each hop. The upper two rows pass from end to end:
+
+| Layer | UE to gNB (Uu) | gNB to AMF (N2) | AMF to NSSAAF (N58) | NSSAAF to Hub (H1) |
+| --- | --- | --- | --- | --- |
+| Proof of identity | TLS 1.3 handshake inside EAP-TLS | the same bytes | the same bytes | the same bytes |
+| Authentication | EAP | EAP | EAP, as base64 | EAP, in pieces of up to 253 bytes |
+| Carried in | NAS messages 50, 51, 52 (L3) | the same NAS message | `Nnssaaf_NSSAA`, JSON | RADIUS, with Message-Authenticator |
+| Below it | RRC on SRB2 (L3) | NGAP | HTTP/2 | - |
+| Security of the hop | NAS security and PDCP (L2) | NAS security. IPsec, if the operator uses it | TLS 1.3 | TLS 1.3 |
+| Transport (L4) | - | SCTP | TCP | TCP, port 2083 |
+| Network (L3) | - | IP | IP | IP |
+| L2 | RLC, MAC | data link of the operator | data link of the operator | data link of the operator |
+| L1 | PHY: PDSCH and PUSCH | fibre or radio link | fibre | fibre |
+| **In this project** | NAS 50 to 52 built, the rest is a method call | a method call | **built** from TCP up | **built** from TCP up |
+
+In the other direction, the Hub must learn what happens on L1 to L3 without being there. The gNB and the core see it and report it. This drawing shows for each layer who sees it, which message carries it, and which function of the code reads it.
+
+![How reports about each layer reach the Security Hub](../diagrams/stack-reports-to-hub.svg)
+
+### What each layer offers
+
+![Services of each layer, attacks on it, and what the Hub learns](../diagrams/layer-services.svg)
+
+**The Hub never receives a bit of L1 or L2.** It has no radio and no place in the gNB. It knows about these layers only what the gNB and the core report. An attack on the radio that neither of them notices stays unknown.
+
+### Layer 1: physical layer (PHY)
+
+L1 has no messages with fields for a security system. It has channels and signals (TS 38.202, 38.211, 38.212, 38.213):
+
+| Channel or signal | Direction | Content | Protected? |
+| --- | --- | --- | --- |
+| SS/PBCH block: PSS, SSS, PBCH | gNB to UE | Timing, cell identity, MIB | No |
+| PRACH | UE to gNB | Random access preamble | No |
+| PDCCH | gNB to UE | DCI: which resources to use. Formats 1_x schedule data to the UE, 0_x from it | No |
+| PDSCH | gNB to UE | System information, paging, signaling, user data | Only by PDCP above |
+| PUSCH | UE to gNB | Signaling, user data, and control information | Only by PDCP above |
+| PUCCH | UE to gNB | HARQ acknowledgment, scheduling request, channel state | No |
+| Reference signals | both | For measuring the channel | No |
+
+| Attack or fault | What the gNB can notice | What reaches the Hub |
+| --- | --- | --- |
+| Jamming | The link to the device is lost | H2: `ranReleaseCode` group 0, value 21 (radio-connection-with-ue-lost), five times in 300 s |
+| Flood of preambles that become connection requests | The counter `RRC.ConnEstabAtt` rises | H5: `notifyThresholdCrossing` |
+| False base station | Little, because the device talks to another station | Nothing directly. The device appears as lost, or its registrations repeat |
+| Overshadowing one signal of a real cell | Usually nothing | **Nothing** |
+
+### Layer 2: MAC, RLC, PDCP, and SDAP
+
+| Sublayer | What it does | Signaling of its own | Protected? |
+| --- | --- | --- | --- |
+| **MAC** (TS 38.321) | Scheduling, multiplexing, HARQ, random access | Random Access Response with timing advance, uplink grant, and temporary C-RNTI; control elements such as C-RNTI, buffer status, power headroom, DRX command, timing advance, contention resolution identity | No |
+| **RLC** (TS 38.322) | Segments packets and, in acknowledged mode, repeats lost ones | STATUS PDU, polling bit | No |
+| **PDCP** (TS 38.323) | Encrypts, protects integrity, keeps the order | Status report. MAC-I of 32 bits at each signaling packet | **This layer protects.** Its own control PDUs are not encrypted |
+| **SDAP** (TS 37.324) | Maps a QoS flow to a radio bearer | QFI in the header | The header is not encrypted |
+
+A logical channel says what kind of content is carried, a transport channel how. BCCH goes over BCH and DL-SCH, PCCH over PCH, and CCCH, DCCH, and DTCH over DL-SCH and UL-SCH (TS 38.300 clause 6.2).
+
+| Attack or fault | What the gNB can notice | What reaches the Hub |
+| --- | --- | --- |
+| Changed or replayed packets with integrity protection | The MAC-I is wrong | H5: `notifyNewAlarm` with `INTEGRITY_VIOLATION`, if the gNB raises one |
+| Encryption or integrity is refused for a session | The gNB answers with an NGAP cause | H2: values 30, 37, and 38 |
+| RLC reaches its last retransmission | The link fails | H2: value 21, or 24 (failure-in-radio-interface-procedure) |
+| False MAC control element | Usually nothing, because it has no signature | **Nothing** |
+| Flipped bits in data without integrity protection | Nothing | **Nothing.** This is why the design asks for integrity protection of user data, see the [bit-flip simulation](ota-bit-flip-simulation-design.md) |
+
+### Layer 3 on the radio: RRC
+
+RRC runs between device and gNB (TS 38.331). Which message is protected follows from the time it is sent, so the table lists it. "After" means: after the security mode command.
+
+| Messages | Bearer, channel | Protection |
+| --- | --- | --- |
+| MIB, SIB1, SystemInformation | BCCH | Never |
+| Paging | PCCH | Never |
+| RRCSetupRequest, RRCSetup, RRCReject | SRB0, CCCH | Never |
+| RRCResumeRequest, RRCReestablishmentRequest | SRB0, CCCH | A short code (resumeMAC-I, shortMAC-I) proves the device. Not encrypted |
+| RRCSetupComplete, which carries the first NAS message | SRB1, DCCH | Not yet |
+| SecurityModeCommand, SecurityModeComplete | SRB1, DCCH | Integrity, no encryption |
+| UECapabilityEnquiry, UECapabilityInformation | SRB1, DCCH | Should only be sent after |
+| RRCReconfiguration, RRCReconfigurationComplete | SRB1 or SRB3 | After: both. Never without for a handover or a data bearer |
+| MeasurementReport, CounterCheck, FailureInformation | SRB1; reports also SRB3 | Always both |
+| DLInformationTransfer, ULInformationTransfer, which carry NAS | SRB2, or SRB1 before it exists | After: both |
+| RRCRelease | SRB1 | After: both |
+
+**What reaches the Hub:** the counters `RRC.ConnEstabAtt` and `RRC.ConnEstabFailCause` (TS 28.552) through H5, when they pass a limit that the operator has set.
+
+### Layer 3 to the core: NAS on N1
+
+NAS runs between device and AMF, and for sessions between device and SMF (TS 24.501). RRC and NGAP only carry it.
+
+| Messages | Task | Protection |
+| --- | --- | --- |
+| REGISTRATION REQUEST, ACCEPT, COMPLETE | Join the network | The first request is accepted without. The rest is protected |
+| AUTHENTICATION REQUEST, RESPONSE, FAILURE | Prove the subscription | Before keys exist, so without |
+| SECURITY MODE COMMAND, COMPLETE | Start encryption and integrity | The command: integrity only. The answer: both |
+| CONFIGURATION UPDATE COMMAND | Change the allowed slices | Both |
+| **NETWORK SLICE-SPECIFIC AUTHENTICATION COMMAND, COMPLETE, RESULT** | **Prove the device for one slice. The Hub decides** | Both |
+| DEREGISTRATION REQUEST | Leave, or be removed | Both, but the AMF also reads one without |
+| PDU SESSION ESTABLISHMENT, MODIFICATION, RELEASE | Data sessions, to the SMF | By the message that carries them |
+
+The three messages in bold are built, byte by byte, in [nas.py](../../src/security_hub/hub/core_network/nas.py). The protection around them belongs to AMF and device, and is not part of this project.
+
+### From the RAN to the core: N2, N3, Xn, and N4
+
+| Interface | Stack above IP | Messages | Protection |
+| --- | --- | --- | --- |
+| **N2**: gNB, AMF | NGAP over SCTP, payload id 60 (TS 38.412, 38.413) | NG SETUP REQUEST; INITIAL UE MESSAGE; UPLINK and DOWNLINK NAS TRANSPORT; INITIAL CONTEXT SETUP REQUEST; PDU SESSION RESOURCE SETUP, MODIFY, RELEASE; UE CONTEXT RELEASE REQUEST, COMMAND, COMPLETE; HANDOVER REQUIRED; PATH SWITCH REQUEST; OVERLOAD START; ERROR INDICATION | IPsec, and DTLS. The operator decides (TS 33.501 clause 9.2) |
+| **N3**: gNB, UPF | GTP-U over UDP | User data in tunnels | IPsec. The operator decides (clause 9.3) |
+| **Xn**: gNB, gNB | XnAP over SCTP; GTP-U over UDP | Handover, forwarded data | IPsec, and DTLS for XnAP |
+| **N4**: SMF, UPF | PFCP over UDP (TS 29.244) | Association Setup; Session Establishment, Modification, Deletion, Report; Node Report | Confidentiality, integrity, and replay protection are required (clause 9.9) |
+
+The Hub has no connection to N2, N3, Xn, or N4. It learns about N2 through the AMF, and about sessions through the SMF.
+
+### Between core functions: the service-based interfaces
+
+| Interface | Service | Who asks whom | Built here |
+| --- | --- | --- | --- |
+| N58 | `Nnssaaf_NSSAA_Authenticate`, and its revocation notification | AMF and NSSAAF | Yes, both sides |
+| N59 | `Nudm_UECM_Get` | NSSAAF asks UDM which AMF serves a device | No. A function call answers it |
+| - | `Namf_EventExposure`, `Nsmf_EventExposure`, `Nnwdaf_EventsSubscription` | Hub asks AMF, SMF, NWDAF | Yes: subscription and notification |
+| - | `Nnrf_NFManagement`, `Nnrf_NFDiscovery`, `Nnrf_AccessToken` | Every function asks the NRF | Yes, see [zero trust](zero-trust-sba.md) |
+| N8 | `Nudm_SDM_Get` | AMF asks UDM | Yes, with a check per subscriber, see [zero trust](zero-trust-sba.md) |
+| N11, N12, N7, N15 | `Nsmf_PDUSession`, `Nausf_UEAuthentication`, `Npcf` | AMF, SMF, AUSF, PCF | No |
+
+All of them use HTTP/2 over TLS over TCP, with a token of the NRF.
+
+### Procedures, step by step
+
+#### A device connects
+
+![Messages on L1, L2, and L3 while a device connects](../diagrams/seq-connection.svg)
+
+This part is **3GPP only**, except the last message. Everything before the first security mode command can be read and forged by anyone near the device.
+
+#### A device gets the protected slice
+
+![Evidence, then slice authentication through AMF and NSSAAF](../diagrams/seq-clearance.svg)
+
+The two halves have different jobs:
+
+1. **Evidence** shows that the software is right and that the device behaves well. The result is only a permission.
+2. **Slice authentication** proves over the network's own way that this device, with this subscription, holds the key of its certificate. Only then does the AMF allow the slice.
+
+The device has to ask, because with RADIUS this release has no message with which an AAA server starts the dialogue (TS 29.561). The Hub decides twice in a dialogue, the second time just before "Success", so a clearance that ends in between counts.
+
+#### A session, compared with the clearance
+
+![PDU session establishment, and the check of the Hub](../diagrams/seq-session.svg)
+
+This catches a core that allows too much, for example after a wrong setting.
+
+#### The Hub takes a slice back
+
+![Withdrawal from the Hub through NSSAAF and AMF to the radio](../diagrams/seq-withdrawal.svg)
+
+If a withdrawal overtakes an "accept" that is still on its way, the withdrawal wins: the AMF drops the running dialogue.
+
+#### The RAN reports
+
+![Indirect reports through the AMF, and direct reports over H-RAN](../diagrams/seq-ran.svg)
+
+### Message contents
+
+The examples below are real messages of the demo. A test reads each of them with the code of the Hub, so they cannot differ from it.
+
+#### H1: slice authentication (NSSAAF to Hub)
+
+RADIUS (RFC 2865, 3579) inside TLS (RFC 6614), usually TCP port 2083. The slice attribute comes from TS 29.561 clause 16.3.
+
+| Message | Attributes |
+| --- | --- |
+| **Access-Request** (1) | User-Name (1): `@hub.example`; NAS-Identifier (32): id of the NSSAAF; Calling-Station-Id (31): `491700000001`, the GPSI; Vendor-Specific (26), vendor 10415, type 200: `01 0000a1`, the S-NSSAI; EAP-Message (79), several if it is long; State (24), from the second request on; Message-Authenticator (80) |
+| **Access-Challenge** (11) | EAP-Message; State, new each time and valid once for 30 s; Message-Authenticator |
+| **Access-Accept** (2) | EAP-Message: Success; Message-Authenticator |
+| **Access-Reject** (3) | EAP-Message: Failure; Message-Authenticator. The reason is only in the audit log |
+
+Reasons for a reject: `device_not_cleared`, `certificate_of_another_device`, `device_not_authenticated`, `device_not_enrolled`, `slice_not_of_the_hub`, `dialogue_not_known`, `dialogue_of_another_device`, `dialogue_too_long`, `too_many_dialogues`, `not_an_enrolled_nssaaf`, `eap_not_valid`, `method_refused`.
+
+Inside EAP runs a complete TLS 1.3 handshake (EAP-TLS, RFC 9190). The device shows only its realm in the open. Its name is in the certificate, which TLS encrypts.
+
+#### N1: the same dialogue between AMF and device
+
+| Bytes | Meaning |
+| --- | --- |
+| `7e` | 5GS mobility management |
+| `00` | Security header: plain. A real network puts this message inside a protected one |
+| `50`, `51`, or `52` | COMMAND, COMPLETE, or RESULT |
+| `04 01 0000a1` | S-NSSAI: length, slice type 1, slice differentiator 0000a1 |
+| `0005 01 00 0005 01` | EAP message: length, then Request, number 0, length 5, type Identity |
+
+#### N58: the same dialogue between AMF and NSSAAF
+
+`POST /nnssaaf-nssaa/v1/slice-authentications` starts it, and `PUT` to the address in the answer goes on (TS 29.526):
+
+<!-- message: nssaa-request -->
+```json
+{"gpsi": "msisdn-491700000001", "snssai": {"sst": 1, "sd": "0000a1"},
+ "eapIdRsp": "AgAAEQFAaHViLmV4YW1wbGU=",
+ "amfInstanceId": "00000003-0000-4000-8000-000000000000"}
+```
+
+The answers hold `gpsi`, `snssai`, `eapMessage`, and at first `authCtxId`. The last one adds `authResult`: `EAP_SUCCESS` or `EAP_FAILURE`. A refusal of the first request is 403 `SLICE_AUTH_REJECTED`, and a Hub that does not answer is 504 `UPSTREAM_SERVER_ERROR`.
+
+#### H1: withdrawal (Hub to NSSAAF)
+
+| Message | Attributes |
+| --- | --- |
+| **Disconnect-Request** (40) | Calling-Station-Id, S-NSSAI, Event-Timestamp (55), Message-Authenticator. Older than 300 s is refused |
+| **Disconnect-ACK** (41) | Message-Authenticator |
+| **Disconnect-NAK** (42) | Error-Cause (101): 402 missing attribute, 404 invalid request, 501 not allowed, 503 no such session, 506 no resources |
+
+The NSSAAF then tells the AMF with a POST to the address that the AMF gave it before. In this lab it is `/lab-amf/v1/slice-revocations`:
+
+<!-- message: slice-revocation -->
+```json
+{"notifType": "SLICE_REVOCATION", "gpsi": "msisdn-491700000001",
+ "snssai": {"sst": 1, "sd": "0000a1"}}
+```
+
+TS 29.561 lists the slice attribute only for the Access-Request, while TS 23.502 clause 4.2.9.4 wants the slice in the withdrawal too. The Hub follows TS 23.502.
+
+#### H2: events of the AMF
+
+The Hub subscribes with `POST /namf-evts/v1/subscriptions`. A subscription ends after 600 s, and the Hub renews it after 300 s.
+
+<!-- message: amf-subscription -->
+```json
+{"subscription": {
+  "eventList": [{"type": "REGISTRATION_STATE_REPORT"},
+                {"type": "COMMUNICATION_FAILURE_REPORT"},
+                {"type": "FREQUENT_MOBILITY_REGISTRATION_REPORT"}],
+  "eventNotifyUri": "https://hub.example/lab-hub/v1/events/amf",
+  "notifyCorrelationId": "ab79ba24e2c5364d98324f0da50b7719",
+  "nfId": "00000002-0000-4000-8000-000000000000", "anyUE": true,
+  "options": {"trigger": "CONTINUOUS", "expiry": "2026-12-31T15:33:38.827Z"}}}
+```
+
+The AMF reports to `/lab-hub/v1/events/amf`:
+
+<!-- message: amf-notification -->
+```json
+{"notifyCorrelationId": "ab79ba24e2c5364d98324f0da50b7719", "reportList": [
+  {"type": "REGISTRATION_STATE_REPORT", "state": {"active": true},
+   "timeStamp": "2026-12-31T15:23:39.026Z", "supi": "imsi-001010000000001",
+   "rmInfoList": [{"rmState": "DEREGISTERED", "accessType": "3GPP_ACCESS"}]},
+  {"type": "COMMUNICATION_FAILURE_REPORT", "state": {"active": true},
+   "timeStamp": "2026-12-31T15:23:39.052Z", "supi": "imsi-001010000000001",
+   "commFailure": {"ranReleaseCode": {"group": 0, "value": 21}}}]}
+```
+
+| Event | What the Hub does |
+| --- | --- |
+| `DEREGISTERED` on every access | A cleared device goes back to quarantine, and its slice is withdrawn |
+| NGAP cause 21 or 24 | Five in 300 s are a weak sign. It never leads to a block alone, because bad radio looks the same |
+| NGAP cause 30, 37, or 38 | A sign: the session has no encryption or integrity |
+| Many registrations | A weak sign |
+
+#### H3: events of the SMF
+
+Subscription at `/nsmf-event-exposure/v1/subscriptions` with `eventSubs` for `PDU_SES_EST`. The report goes to `/lab-hub/v1/events/smf`:
+
+<!-- message: smf-notification -->
+```json
+{"notifId": "d52f7b3674819e53c25232250344338b", "eventNotifs": [
+  {"event": "PDU_SES_EST", "timeStamp": "2026-12-31T15:23:39.018Z",
+   "supi": "imsi-001010000000001", "pduSeId": 1,
+   "snssai": {"sst": 1, "sd": "0000a1"}, "dnn": "internet"}]}
+```
+
+A session on a protected slice without a clearance is withdrawn at once, and is a sign for the incident desk.
+
+#### H4: analytics of the NWDAF
+
+Subscription at `/nnwdaf-eventssubscription/v1/subscriptions` for `ABNORMAL_BEHAVIOUR`. The report goes to `/lab-hub/v1/events/nwdaf`:
+
+<!-- message: nwdaf-notification -->
+```json
+[{"subscriptionId": "fd8b683bc43d031d", "notifCorrId": "5344aa43c2b4ecb69ecc87e739e08ed2",
+  "eventNotifications": [{"event": "ABNORMAL_BEHAVIOUR",
+    "timeStampGen": "2026-12-31T15:23:39.052Z",
+    "abnorBehavrs": [{"supis": ["imsi-001010000000001"],
+      "excep": {"excepId": "SUSPICION_OF_DDOS_ATTACK"}, "confidence": 80}]}]}]
+```
+
+A finding with a confidence below 50 is left out. `UNEXPECTED_RADIO_LINK_FAILURES` and `PING_PONG_ACROSS_CELLS` count like a lost radio link.
+
+#### H5: reports of the gNB (H-RAN)
+
+A crossed limit goes to `/lab-hub/v1/ran/notificationSink` (TS 28.532):
+
+<!-- message: ran-threshold -->
+```json
+{"href": "SubNetwork=lab,ManagedElement=gnb-1,GNBCUCPFunction=1,NRCellCU=1",
+ "notificationId": 1, "notificationType": "notifyThresholdCrossing",
+ "eventTime": "2026-12-31T15:23:39.069Z",
+ "systemDN": "SubNetwork=lab,ManagedElement=gnb-1",
+ "observedPerfMetricName": "RRC.ConnEstabAtt.mo-Signalling",
+ "observedPerfMetricValue": 5200, "observedPerfMetricDirection": "UP",
+ "thresholdValue": 3000, "monitorGranularityPeriod": 60}
+```
+
+An alarm goes to `/lab-hub/v1/ran/alarms` (TS 28.111):
+
+<!-- message: ran-alarm -->
+```json
+{"href": "SubNetwork=lab,ManagedElement=gnb-1", "notificationId": 2,
+ "notificationType": "notifyNewAlarm", "eventTime": "2026-12-31T15:23:39.077Z",
+ "systemDN": "SubNetwork=lab,ManagedElement=gnb-1", "alarmId": "fc5f3444fa9e3e6d",
+ "alarmType": "INTEGRITY_VIOLATION", "probableCause": "INDETERMINATE",
+ "perceivedSeverity": "MAJOR"}
+```
+
+The certificate of the gNB must belong to its `systemDN`, and the cell in `href` must lie below it, so a gNB cannot accuse the cell of another one. The incident names the cell, and the proposal is always "investigate".
+
+In many networks, an element manager collects these reports from the gNBs. It can send the same messages, but each gNB must then be enrolled with the certificate of that manager.
+
+#### H6, H7, and H8: NRF and SCP
+
+| Message | Content | Defined by |
+| --- | --- | --- |
+| H6 `POST /oauth2/token` | Form: `grant_type`, `nfInstanceId`, `nfType`, `targetNfType`, `scope`, `targetSnssaiList`, `targetNfInstanceId` | TS 29.510 |
+| H7 `PUT` or `DELETE /lab-isolation/v1/functions/{id}` | The address names the function. The NRF then gives it no token and does not show it to others | This project |
+| NRF to other functions, `/lab-callback/v1/nf-status` | Says that a function is isolated | This project |
+| H8 `POST /lab-signaling/v1/windows` | Answer: for each function its requests, refusals, and unusual calls | This project |
+
+#### H9, H11, and the people: the Hub's own service
+
+HTTP/1.1 with JSON. The certificate names the caller and its role, so no request says who sent it.
+
+| Role | Request | Content |
+| --- | --- | --- |
+| Device (H9) | `/v1/admit`, `/v1/nonce` | Empty. Answer: `nonce` |
+| | `/v1/evidence` | `nonce`, `attestation`, `slice` |
+| | `/v1/connect` | `agent`, `grant`, `network` |
+| | `/v1/state` | Empty. Answer: `state`, `agents` |
+| Monitor | `/v1/assessment` | `device_id`, `trust_score`, `risk_score` |
+| | `/v1/function/assessment` | `instance_id`, `trust_score`, `risk_score` |
+| Network | `/v1/path` | `device_id`, `sequence`, `reported_at`, `rat_type`, `base_station`, `ciphering`, `integrity`, `key_source`, `protected_links`, `satellite_link` |
+| | `/v1/voice/counters` | `flow_id`, `seconds`, packets and bytes up and down |
+| | `/v1/voice/moved` | `supi`, `access`, `address` |
+| P-CSCF (H11) | `/v1/voice/register` | `supi`, `address`, `numbers`, `lasts_s`, `protected` |
+| | `/v1/voice/deregister` | `supi` |
+| | `/v1/voice/call` | `call_id`, `address`, `shown`, `called`, `emergency` |
+| | `/v1/voice/flow` | `call_id`, `media`, `remote`, `bps` |
+| | `/v1/voice/answered`, `/v1/voice/end`, `/v1/voice/late` | `call_id` |
+| Translator | `/v1/agent/request` | `request`, `grant` |
+| Operator | `/v1/agent/reviews`, `/v1/agent/approve`, `/v1/agent/reject` | `reference` |
+| | `/v1/incidents`, `/v1/incident/decide` | `incident_id`, `action`, `grant` |
+| | `/v1/release`, `/v1/block`, `/v1/function/isolate`, `/v1/function/release` | The device or the function |
+
+#### H10: the gate of the AI domain in C++
+
+| From, to | Message | Content |
+| --- | --- | --- |
+| Translator to gate | `POST /lab-ai/v1/requests` | `request`, signed by the agent, and `grant`. Answer: `outcome`, `reference`, perhaps `result` |
+| Hub to gate | `PUT /lab-ai/v1/state`, each second | `number`, `lease_s`, `cleared`, `agent_devices`, `agents` with public keys, `present`, `revoked`. Answer: `sent_back` |
+| Hub to gate | `GET /lab-ai/v1/reviews` | Answer: what waits for a person |
+| Hub to gate | `POST /lab-ai/v1/reviews/{ref}/approve` or `/reject` | `operator` |
+| Hub to gate | `POST /lab-ai/v1/agents/stop` or `/lab-ai/v1/agents/resume` | `agent`, `operator` |
+| Access function to gate | `POST /lab-ps/v1/connections` | `device`, `agent`, `grant`, `network` |
+| Access function to gate | `POST /lab-ps/v1/agents` | `device`. Answer: `agents` |
+| Gate to core | `PUT /lab-core/v1/changes/{ref}` | `agent`, `action`, `target`, `parameters`, `endsAt` |
+| Gate to core | `DELETE /lab-core/v1/changes/{ref}`, or all at the start | Empty |
+| Gate to core | `POST /lab-core/v1/readings` | `agent`, `action`, `target`, `parameters` |
+
+### Each network element and the Hub
+
+| Element | Sends to the Hub | Gets from the Hub |
+| --- | --- | --- |
+| UE | Evidence (H9). EAP through AMF and NSSAAF | Nonce, state. EAP. The end of its slice, through the AMF |
+| gNB | Crossed limits and alarms (H5) | Nothing directly. The AMF tells it over N2 which session ends |
+| AMF | Registration, lost links, repeated registrations (H2) | Subscription. Withdrawals through the NSSAAF |
+| SMF | New sessions (H3) | Subscription |
+| UPF | Nothing directly. A traffic counter, as the role "network" | Nothing. The SMF removes its rules over N4 |
+| NWDAF | Findings (H4) | Subscription |
+| NSSAAF | Access-Requests (H1) | Accept, reject, and withdrawals (H1) |
+| NRF | Tokens (H6) | Isolation of a function (H7) |
+| SCP | Counts of calls (H8) | Nothing |
+| P-CSCF | Registrations and calls (H11) | Allowed or not, and the QoS of a flow |
+| UDM | Nothing. It tells the NSSAAF which AMF serves a device | Nothing |
+| AUSF, PCF, CHF, UDR, NEF, NSSF, NSACF, 5G-EIR, SMSF, SEPP | Nothing | Nothing. They can be isolated like any function (H7) |
+
+### Where this runs in the Hub
+
+One Hub is one `HubService` with its parts. `CoreSignaling` joins it to the network of the operator, and runs beside it:
+
+| Task of `CoreSignaling` | Interface | What it calls in the Hub |
+| --- | --- | --- |
+| HTTP/2 server for events | H2, H3, H4, H5 | `HubService.withdraw` for a device that left. The incident agent for every sign |
+| One subscription for each AMF, SMF, and NWDAF, kept alive in a thread of its own | H2, H3, H4, H6 | - |
+| RADIUS server for slice authentication | H1, to the Hub | `SliceAuthenticator`, which asks whether the device is cleared |
+| Withdrawals, repeated until they are confirmed | H1, from the Hub | `AaaSlices`, which `QuarantineController` uses too |
+
+When `HubService.withdraw` takes the clearance of a device, its calls and the changes of its AI agents end in the same step. A person sees the signs under `/v1/incidents`, and can block the device there.
+
+A Hub that hears nothing cannot tell a quiet network from a broken one. So the Hub writes the audit event `core_signaling` with `lost` when a function does not answer, and `restored` when it does again. It notices this when it renews a subscription, which is after 300 s at most.
+
+`ConnectedHub` is both together. It tells an operator under `/v1/signaling` which functions are silent. With [several Hubs](several-hubs.md), only the active one talks to the core: it opens both addresses when it takes over, and closes them when it steps down. The NSSAAF must know the addresses of all Hubs, which is a setting of the operator.
+
+### If a message is lost or wrong
+
+| Case | What happens |
+| --- | --- |
+| The NSSAAF does not confirm a withdrawal | The Hub notes it, and tries again each second until it is confirmed. The device cannot be cleared before that |
+| The Hub is silent during slice authentication | The AMF gets 504, nothing is allowed, and the device can ask again |
+| The Hub is silent for longer | A slice that was given stays, because 3GPP has no time limit for it. The [slice watchdog](hub-outage-security.md) ends it, if it is used |
+| The audit log cannot be written | No "accept" is sent. The AMF gets 503 for an event, and sends it again |
+| A notification arrives twice | It counts once, by the number of the gNB. For AMF, SMF, and NWDAF the action is the same the second time |
+| A notification is old or from the future | Older than one hour: no effect. More than 60 s ahead: refused |
+| A function was restarted and forgot the subscription | The Hub subscribes again after 300 s at most |
+| An unknown sender, or a known one with a wrong correlation id | Refused with 403 or 404, and 403 is recorded |
+
+### How far this follows 3GPP
+
+This table compares the project with the security standard TS 33.501, Release 18. **Following a clause in a lab is not the same as being compliant.** Compliance needs a product, a test after the 3GPP security assurance specifications, and a real network. This project has none of them.
+
+| TS 33.501 | What it asks for | State here |
+| --- | --- | --- |
+| 5.2, 6.4 | NAS encryption and integrity in UE and AMF | **Missing.** Only the algorithms 128-NEA2 and 128-NIA2 exist, in the packet simulation |
+| 5.3, 6.5, 6.6 | RRC and user data protection in the gNB | **Missing.** The Hub refuses a path report without integrity, and the [simulation](ota-bit-flip-simulation-design.md) shows why |
+| 5.13 | The NSSAAF brings requests to the right AAA server, and translates its messages | **Built as a lab model,** for RADIUS |
+| 6.1 | Primary authentication | **Missing.** The free5GC test uses its AUSF. The link between authentication and registration in the UDM (6.1.4) is built |
+| 9.2, 9.3, 9.4, 9.9 | IPsec or DTLS on N2, N3, Xn, and N4 | **Missing.** A task of the operator. The Hub reads from a path report which links are protected |
+| 13.1 | TLS between core functions | **Built:** TLS 1.3 with certificates on both sides |
+| 13.2 | Protection between networks (N32) | **Partly.** The checks for a SEPP exist, the N32 protocol does not |
+| 13.3 | Authentication between functions, also through a proxy (13.3.8) | **Built** |
+| 13.4 | OAuth 2.0 tokens for each service | **Built** |
+| 16.3 | Slice authentication with EAP | **Built,** with EAP-TLS between a lab device, AMF, NSSAAF, and the Hub |
+| 16.4 | Re-authentication started by the AAA server | **Missing.** RADIUS has no message for it in this release |
+| 16.5 | Withdrawal by the AAA server | **Built** |
+
+And the parts about **AI**:
+
+| Source | What it asks for | State here |
+| --- | --- | --- |
+| TS 33.501 annex X.10 | An AI model is shared between vendors only with a token that names the analytics and the vendor, and is stored encrypted | **Missing.** The one model of this project is checked by its hash |
+| TS 33.501 annex X.9 | A token for each member of a federated learning group | **Missing.** There is no federated learning |
+| TS 29.520 | Analytics of the NWDAF about abnormal behaviour | **Built** on the Hub's side (H4). The lab NWDAF does not analyse anything |
+| No 3GPP standard in Release 18 | A check of what an **AI agent** may change in the network | **Built as a proposal:** grants, the gate, limits, and a person for great impact. Its messages belong to this project |
+
+### What the signaling does not cover
+
+- **The device side of the radio and N2** are models. No RRC or NGAP message is encoded, and there is no radio.
+- **The protection of NAS** is not built, nor the registration around slice authentication.
+- **Diameter** is the other protocol that TS 29.561 allows for H1. Only RADIUS is built. An AAA proxy between networks, and with it roaming, is missing.
+- **Re-authentication started by the Hub** needs Diameter in this release. The Hub withdraws the slice instead.
+- **The address of the Hub in a notification** and the addresses that start with `/lab-` belong to this project. 3GPP leaves them to the consumer, or has no such service.
+- **No commercial core or gNB** has been connected. The [free5GC test](zero-trust-sba.md) covers the NRF only.
+
+## AI agents in detail
+
+"Agent" means several different things here. Those that act for an owner are controlled. The others control them, watch the network, or prepare a decision. None of them uses a language model. The [guide to the agents](../guides/ai-agents.md) shows how to run them.
+
+![Every agent, its category, and what they exchange](../diagrams/agents.svg)
+
+### Every agent: input, output, and limits
+
+| Agent or guard | Gets | Gives | Limits |
+| --- | --- | --- | --- |
+| **Agent on a device** | A grant that is valid for at most five minutes, and its owner's task | A connection request, or a signed request to the network | Nothing without a cleared device. Only its own device |
+| **Agent at an edge site** | A grant | A signed request | Only devices that the network sees at this site now |
+| `BootstrapAgent` | Code of an agent, the Hub's answer to "am I cleared?" | Starts the agent, opens or locks the sockets of the device | Only code whose SHA-256 is approved. Asks about once a second, and locks when there is no answer |
+| `PsDomainGateway` | Device, agent, grant, network | Allow or a reason | Trusts nothing that the device checked itself |
+| `AiDomainGate` | A signed request through the translator | Allow, deny, or review | All checks in the diagram below. Trusts nobody in the AI domain |
+| `QuarantineController` | Evidence, scores, decisions of a person | The state of a device: quarantined, production, blocked | Starts every device in quarantine. Three failures block it |
+| `TrustMonitor` | Telemetry of a device | Trust and risk, 0 to 1 | Scores only. The device cannot send its own |
+| `LocalInferenceAgent` | Events of one network function | Findings against a learned baseline | Never acts |
+| `NetworkAnalysisAgent` | Findings of several functions, 300 s | Whether at least two agree | Never acts |
+| `SlowAttemptDetector` | Counts of forbidden calls over a long time | A sign when they add up | Never acts |
+| `IncidentAgent` | Signs of all sources, 15 minutes | Incidents with a proposal | 1,000 open incidents, 100 signs each. One source alone is never enough for a block |
+| `IntentCoordinatorAgent` | A question, with a grant | A plan of four steps that only read | The plan can never be executed |
+| `PlacementPolicy` | Deadline, compute, freshness | At the function or in the AI subsystem | At the function only if every condition holds |
+| `CapabilityTranslatorAgent` | A step of a plan | A request for one metric, between 1 s and 24 h | Knows one action: `telemetry.query` |
+| `InvestigationAgent` | A question, with a grant | The findings, after the output check | Runs the five above in a fixed order |
+| `AgentRegistry` | Signed descriptions of agents | Which agent has a capability | 1,000 agents. A description gives no right |
+| `GrantAuthority` | A request for rights | A signed grant | At most 300 s, passed on at most five times, each time with fewer rights |
+| `GovernanceAgent` | Who asks for what | Allow or deny | Denies what no rule allows |
+| `Guardrails` | Each request, refusal, and output | Stops an agent | 30 requests a minute; 5 refusals in 10 minutes stop it until a person decides |
+
+The repository also has agents that check the repository itself, such as `SecretScanAgent`. They never see a network.
+
+### An agent asks the network for a change
+
+![Messages between agent, translator, gate, Hub, core, and a person](../diagrams/seq-ai-request.svg)
+
+Every check, in the order of the code. The words in red are the reasons in the audit log. The agent learns only "deny":
+
+![All checks of the gate in order](../diagrams/act-ai-request.svg)
+
+The gate exists twice, in [Python](../../src/security_hub/hub/ai_domain/gate.py) and in [C++](../../native/src/gate.cpp). A test sends 700 random requests to both and compares each answer.
+
+### The life of a device
+
+![What the Hub does with a device, with every way back to quarantine](../diagrams/act-device.svg)
+
+### From a sign to a decision
+
+![Signs from all sources, the incident agent, and the decision of a person](../diagrams/act-incident.svg)
+
+**An agent proposes, a person decides.** The reactions without a person only take access away: a lost clearance, a stopped agent, the end of a change, and the isolation of a function type that the operator has listed.
 
 ## Zero-trust and adaptive security access
 
@@ -704,6 +1473,7 @@ flowchart TB
     SMF["SMF"]
     UPF["UPF"]
     DN["Data network"]
+    UDM["UDM"]
     UDR["UDR"]
 
     UE <-->|"Uu / radio"| RAN
@@ -711,8 +1481,9 @@ flowchart TB
     RAN <-->|"N2 / NGAP"| AMF
     RAN <-->|"N3 / GTP-U"| UPF
     AMF <-->|"N11"| SMF
-    AMF <-->|"SBI / data"| UDR
-    SMF <-->|"SBI / data"| UDR
+    AMF <-->|"N8"| UDM
+    SMF <-->|"N10"| UDM
+    UDM <-->|"N35"| UDR
     SMF <-->|"N4 / PFCP"| UPF
     UPF <-->|"N6"| DN
 ```

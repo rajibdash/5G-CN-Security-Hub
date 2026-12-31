@@ -3,6 +3,17 @@
 """
 Author: Rajib Dash
 Description: Keys that seal text: one shared secret, or a separate signing and checking key.
+
+Agent grants (``agents/identity/grants.py``) and attestation results (``hub/access/attestation.py``)
+carry a seal made here. The choice of key decides who can create one:
+
+- ``SharedKey``: everybody who can check can also create. For small demos only.
+- ``PrivateKey`` and ``PublicKey``: only the issuer can create.
+- ``HybridPrivateKey`` and ``HybridPublicKey``: also safe if one of the two algorithms is
+  broken, for example Ed25519 by a quantum computer.
+- ``KeyRing``: several of these with names, to replace a key while everything runs.
+
+A seal also covers its purpose, so a grant can never pass as an attestation result.
 """
 
 from __future__ import annotations

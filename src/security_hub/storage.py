@@ -3,6 +3,14 @@
 """
 Author: Rajib Dash
 Description: State that survives a restart, in SQLite files on one host.
+
+Without these files, a restart would help an attacker: a blocked device would be unknown
+again, a used token could be used twice, and an isolated function would be back. Each class
+stores one such fact. A file that cannot be read or written raises OSError, and the callers
+then refuse access instead of guessing.
+
+Used by ``hub/access/quarantine.py``, ``hub/network_functions/sba.py``,
+``clearance/core_gateway.py``, and ``agents/identity/revocations.py``.
 """
 
 from __future__ import annotations
@@ -67,6 +75,38 @@ class DeviceStore:
             return database.execute(
                 "SELECT id, state, failures FROM devices ORDER BY id"
             ).fetchall()
+
+    def from_log(self) -> tuple[set[str], str] | None:
+        """Return the blocked devices and the last time in the audit log, if known here.
+
+        None makes the controller read the audit log itself, because this file could have
+        been replaced by an older one.
+        """
+        return None
+
+
+class IsolationStore:
+    """The network functions that an NRF must keep isolated after a restart."""
+
+    def __init__(self, path: str | Path) -> None:
+        self._path = Path(path)
+        with Session(self._path, create=True) as database:
+            database.execute("CREATE TABLE IF NOT EXISTS isolated (id TEXT PRIMARY KEY)")
+
+    def add(self, instance_id: str) -> None:
+        """Remember an isolation."""
+        with Session(self._path) as database:
+            database.execute("INSERT OR IGNORE INTO isolated VALUES (?)", (instance_id,))
+
+    def remove(self, instance_id: str) -> None:
+        """Forget an isolation that an operator has ended."""
+        with Session(self._path) as database:
+            database.execute("DELETE FROM isolated WHERE id = ?", (instance_id,))
+
+    def load(self) -> frozenset[str]:
+        """Return every isolated function."""
+        with Session(self._path) as database:
+            return frozenset(row[0] for row in database.execute("SELECT id FROM isolated"))
 
 
 class ActiveLock:

@@ -24,15 +24,18 @@ from security_hub.hub import (  # noqa: E402
     NfTrustController,
     NfTrustPolicy,
 )
-from security_hub.hub.segment_filter import SegmentFilter  # noqa: E402
-from security_hub.keys import SharedKey  # noqa: E402
+from security_hub.hub.network_functions.jws import HmacKey  # noqa: E402
+from security_hub.hub.network_functions.segment_filter import SegmentFilter  # noqa: E402
 
 SOURCE = Path(__file__).with_name("sba_segments.bpf.c")
 PINS = Path("/sys/fs/bpf/security_hub_segments")
 PROGRAM = PINS / "programs/sba_segments"
 BRIDGE, HOME, PORT, OTHER_PORT = "shsba0", "001-01", 8443, 9000
 FUNCTIONS = {
-    name: (NfIdentity(name, name.split("-")[0].upper(), HOME), f"10.77.0.{number}")
+    name: (
+        NfIdentity(f"{number:08x}-0000-4000-8000-000000000000", name[:3].upper(), HOME),
+        f"10.77.0.{number}",
+    )
     for number, name in enumerate(("amf-1", "amf-2", "smf-1", "udm-1"), 1)
 }
 ROUND_TRIPS, ROUNDS = 2_000, 5
@@ -218,9 +221,10 @@ def check(folder: Path) -> None:
         expect("empty list", amf.ask("connect", "udm-1"), "TimeoutError")
 
         audit = AuditLog(folder / "audit.jsonl", b"k" * 32)
-        slices = frozenset({"ps"})
+        slices = frozenset({"1"})
         nrf = LabNrf(
-            NfIdentity("nrf-1", "NRF", HOME), SharedKey(b"n" * 32), audit,
+            NfIdentity("000000ff-0000-4000-8000-000000000000", "NRF", HOME),
+            HmacKey(b"n" * 32, "nrf"), audit,
             [
                 NfProfile(who, slices, {"nudm-sdm": frozenset({"AMF"})} if name == "udm-1" else {})
                 for name, (who, _) in FUNCTIONS.items()
@@ -228,7 +232,7 @@ def check(folder: Path) -> None:
         )
         segments = SegmentFilter(
             PINS / "maps", nrf.segments,
-            {name: (address, PORT) for name, (_, address) in FUNCTIONS.items()},
+            {who.instance_id: (address, PORT) for who, address in FUNCTIONS.values()},
         )
         nrf.subscribe(segments.isolation_changed)
         for who, _ in FUNCTIONS.values():
@@ -257,7 +261,7 @@ def check(folder: Path) -> None:
         expect("open connection of the isolated function", amf.ask("send"), "TimeoutError")
         expect("new connection", amf.ask("connect", "udm-1"), "TimeoutError")
         expect("the other AMF goes on", amf_2.ask("send"), "ok")
-        hub.release("amf-1", "operator")
+        hub.release(who.instance_id, "operator")
         expect("released, not registered", amf.ask("connect", "udm-1"), "TimeoutError")
         nrf.register(who)
         expect("registered again", amf.ask("connect", "udm-1"), "ok")

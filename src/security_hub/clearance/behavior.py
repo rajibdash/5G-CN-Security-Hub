@@ -3,6 +3,12 @@
 """
 Author: Rajib Dash
 Description: Streaming behavioral baseline that resists corrupt and drifting data.
+
+An attacker with patience can change a device's behavior in tiny steps, so that a model that
+keeps learning accepts each step as normal. This baseline keeps a frozen copy of its first
+samples and measures every new sample against that copy too.
+
+Used by ``device_agent.py``.
 """
 
 import copy

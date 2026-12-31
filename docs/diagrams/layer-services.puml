@@ -1,0 +1,24 @@
+' Author: Rajib Dash
+' Description: What each layer does for the one above, what can go wrong there, and what the Hub learns.
+@startuml layer-services
+!include style.iuml
+title What each layer offers, and how the Hub learns about trouble
+skinparam rectangle {
+  BackgroundColor transparent
+  BorderColor transparent
+}
+rectangle R [
+|= Layer |= Offers to the layer above |= Attack or fault on this layer |= Who notices it |= What reaches the Hub |
+|<#E8F1FB> NAS (L3) | registration, authentication, sessions | flood of registrations, refused authentication | AMF |<#DDF3E4> H2: REGISTRATION_STATE_REPORT, FREQUENT_MOBILITY_REGISTRATION_REPORT |
+|<#E8F1FB> RRC (L3) | connection, keys, measurements, handover | false base station, flood of setup requests | gNB |<#DDF3E4> H5: counters RRC.ConnEstabAtt, RRC.ConnEstabFailCause |
+|<#E8F1FB> SDAP (L2) | maps a QoS flow to a radio bearer | - | - |  nothing  |
+|<#E8F1FB> PDCP (L2) | encryption, integrity, order | changed or repeated packets | gNB, UE |<#DDF3E4> H5: alarm INTEGRITY_VIOLATION; H2: NGAP causes 30, 37, 38 |
+|<#E8F1FB> RLC (L2) | segments, retransmission (AM) | too many retransmissions | UE, gNB |<#DDF3E4> H2: NGAP cause 21 or 24, after the link is lost |
+|<#E8F1FB> MAC (L2) | scheduling, random access, HARQ | false control elements, flood of preambles | gNB |<#DDF3E4> H5, only if the gNB raises an alarm |
+|<#E8F1FB> PHY (L1) | transport channels on radio waves | jamming, false synchronization signals | gNB, UE |<#DDF3E4> H2: NGAP cause 21, after the link is lost |
+]
+note bottom of R
+  The Hub never receives a bit of L1 or L2. It works with what the gNB and the core report,
+  so an attack that neither of them notices stays unknown to it.
+end note
+@enduml

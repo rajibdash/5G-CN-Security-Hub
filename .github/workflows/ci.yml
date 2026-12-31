@@ -35,16 +35,19 @@ jobs:
       - run: python -m pip install .
       - name: Run the repository verification agents
         run: security-hub-verify-repo
-      - run: python examples/run_hub_demo.py
-      - run: python examples/run_ntn_demo.py
-      - run: python examples/run_zero_trust_sba_demo.py
+      - run: python examples/demos/run_hub_demo.py
+      - run: python examples/demos/run_ntn_demo.py
+      - run: python examples/demos/run_zero_trust_sba_demo.py
+      - run: python examples/demos/run_agents_demo.py
+      - run: python examples/demos/run_ai_domain_demo.py
+      - run: python examples/demos/run_voice_demo.py
       - name: Retrain the simulation model and compare it with the packaged one
         run: |
           python -m security_hub.ml.ota_train "$RUNNER_TEMP/model.json"
           cmp "$RUNNER_TEMP/model.json" src/security_hub/ml/pretrained/ota-simulation-anomaly-v2.json
       - name: Recreate the example telemetry
         run: |
-          python scripts/generate_telemetry.py
+          python scripts/data/generate_telemetry.py
           git diff --exit-code examples
 
   types:
@@ -54,8 +57,13 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: python -m pip install '.[clearance]' 'pyright[nodejs]==1.1.414' ruff markdown-it-py pygments pypdf h2
+      - run: python -m pip install '.[clearance,sba]' 'pyright[nodejs]==1.1.414' ruff markdown-it-py pygments pypdf jsonschema pyyaml
       - run: ruff check .
+      - name: Look for known vulnerabilities in the installed packages
+        run: |
+          python -m pip freeze --exclude security-hub-ai > "$RUNNER_TEMP/packages.txt"
+          python -m pip install pip-audit
+          pip-audit -r "$RUNNER_TEMP/packages.txt" --no-deps --disable-pip
       - run: pyright
 
   clearance:
@@ -65,13 +73,18 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: python -m pip install '.[clearance]'
+      - run: python -m pip install '.[clearance,sba]' pyjwt  # PyJWT only checks our tokens
       - run: python -m unittest discover -s tests -v
-      - run: python examples/run_clearance_demo.py
-      - run: python examples/run_hub_service_demo.py
+      - name: Check every claim of the project that needs no C++ program
+        run: python scripts/data/validate_claims.py
+      - run: python examples/demos/run_clearance_demo.py
+      - run: python examples/demos/run_hub_service_demo.py
+      - run: python examples/demos/run_whole_hub_demo.py
+      - run: python examples/demos/run_signaling_demo.py
+      - run: python examples/demos/run_cluster_demo.py
       - name: Run the simulation with the real 5G algorithms
         run: |
-          security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing --algorithms nr-aes > result.json
+          security-hub-run-ota examples/data/ota_packet_scenario.json --demo-context --no-pacing --algorithms nr-aes > result.json
           python -c 'import json; assert json.load(open("result.json"))["metrics"]["accepted_modified_packets"] == 49'
 
   post-quantum:
@@ -83,8 +96,8 @@ jobs:
           docker run --rm -v "$PWD:/source:ro" python:3.15-slim sh -ec '
             cp -r /source /work && cd /work
             python -m pip install --quiet --root-user-action=ignore ".[clearance]"
-            python -m unittest tests.test_service tests.test_nr_aes tests.test_clearance tests.test_grants
-            python scripts/measure_crypto.py' | tee costs.md
+            python -m unittest tests.hub.test_service tests.simulation.test_nr_aes tests.clearance.test_clearance tests.agents.test_grants
+            python scripts/measure/measure_crypto.py' | tee costs.md
           grep -q "^| X25519MLKEM768, ECDSA P-256 certificates |" costs.md
           grep -q "^| X25519MLKEM768, ML-DSA-65 certificates |" costs.md
 
@@ -101,6 +114,58 @@ jobs:
       - name: Test the filter between network functions in this kernel
         run: sudo python3 bpf/test_segments.py
 
+  native:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: release
+            compiler: g++
+            options: ""
+          - name: memory-checks
+            compiler: clang++
+            options: -DSANITIZE=ON -DFUZZ=ON
+          - name: thread-checks
+            compiler: clang++
+            options: -DSANITIZE_THREADS=ON
+    name: native (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install the compilers and libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy g++ clang libclang-rt-dev cmake libssl-dev libnghttp2-dev nlohmann-json3-dev
+      - run: python -m pip install '.[sba]'
+      - name: Build the C++ programs, with every warning as an error
+        run: |
+          cmake -S native -B native/build -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} -DCMAKE_CXX_FLAGS=-Werror ${{ matrix.options }}
+          cmake --build native/build --parallel 4
+      - name: Attack the C++ programs over the network
+        env:
+          SBA_THREADS: "4"
+        run: |
+          test -x native/build/sba-native  # Without it, the tests would be skipped
+          # On failure, show the reason on the run page, which is readable without the log
+          if ! python -m unittest -v tests.native.test_sba_native tests.native.test_native_gate tests.native.test_native_operation > native.log 2>&1; then
+            cat native.log
+            grep -aE "^(FAIL|ERROR|[A-Za-z]*Error)|SUMMARY:|^FAILED" native.log | sort | uniq -c | head -n 10 |
+              while read -r line; do echo "::error title=C++ tests::$line"; done
+            # Where the two threads were. In an annotation, %0A starts a new line
+            race=$(grep -aE "ThreadSanitizer:|^ +(Write|Read|Previous|Mutex|Location|Thread|Atomic)|^ +#[0-9] " native.log | head -n 60 | cut -c1-180)
+            if [ -n "$race" ]; then echo "::error title=Threads::${race//$'\n'/%0A}"; fi
+            exit 1
+          fi
+          cat native.log
+      - name: Check that C++ and Python decide the same
+        run: SBA_NATIVE=native/build/sba-native python scripts/data/validate_claims.py --strict S9
+      - name: Give the parsers random input for a minute
+        if: matrix.name == 'memory-checks'
+        run: native/build/sba-fuzz -max_total_time=60 -print_final_stats=1
+
   delivery:
     runs-on: ubuntu-latest
     steps:
@@ -109,7 +174,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install build
-      - run: python scripts/build_delivery.py
+      - run: python scripts/release/build_delivery.py
       - name: Verify the customer package
         run: |
           mkdir "$RUNNER_TEMP/delivery"
@@ -120,12 +185,12 @@ jobs:
           python -m twine check --strict packages/*
           python -m venv "$RUNNER_TEMP/customer-venv"
           "$RUNNER_TEMP/customer-venv/bin/python" -m pip install packages/*.whl
-          "$RUNNER_TEMP/customer-venv/bin/security-hub-train-baseline" examples/normal_telemetry.jsonl baseline-model.json
-          "$RUNNER_TEMP/customer-venv/bin/security-hub-run-ota" examples/ota_packet_scenario.json --demo-context --no-pacing > result.json
+          "$RUNNER_TEMP/customer-venv/bin/security-hub-train-baseline" examples/data/normal_telemetry.jsonl baseline-model.json
+          "$RUNNER_TEMP/customer-venv/bin/security-hub-run-ota" examples/data/ota_packet_scenario.json --demo-context --no-pacing > result.json
           "$RUNNER_TEMP/customer-venv/bin/python" -c 'import json; result = json.load(open("result.json")); assert result["advisory_assessment"]["executable"] is False'
           python -m venv "$RUNNER_TEMP/source-venv"
           "$RUNNER_TEMP/source-venv/bin/python" -m pip install packages/*.tar.gz
-          "$RUNNER_TEMP/source-venv/bin/security-hub-run-ota" examples/ota_packet_scenario.json --demo-context --no-pacing --output-dir source-artifacts > /dev/null
+          "$RUNNER_TEMP/source-venv/bin/security-hub-run-ota" examples/data/ota_packet_scenario.json --demo-context --no-pacing --output-dir source-artifacts > /dev/null
           mkdir "$RUNNER_TEMP/sdist"
           tar xzf packages/*.tar.gz -C "$RUNNER_TEMP/sdist" --strip-components=1
           cd "$RUNNER_TEMP/sdist"
@@ -154,7 +219,7 @@ jobs:
       - name: Check the tools that the release workflow needs on this machine
         run: gh --version && docker buildx version
       - run: python -m pip install build
-      - run: python scripts/build_delivery.py
+      - run: python scripts/release/build_delivery.py
       - name: Test the container image on ARM
         run: |
           unzip -q dist/security-hub-delivery.zip -d "$RUNNER_TEMP/delivery"

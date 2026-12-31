@@ -3,6 +3,8 @@
 """
 Author: Rajib Dash
 Description: Fixed telemetry feature names and validation.
+
+Training and scoring must use exactly the same metrics. So both take the list from here.
 """
 
 from collections.abc import Mapping

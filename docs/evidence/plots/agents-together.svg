@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 414" role="img" font-family="-apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+<title>The agents notice faults and forbidden attempts, but not quiet theft</title>
+<rect width="760" height="414" fill="#ffffff"/>
+<text x="24.0" y="32.0" font-size="17" fill="#191919" text-anchor="start" font-weight="600">The agents notice faults and forbidden attempts, but not quiet theft</text>
+<text x="24.0" y="53.0" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Share of 100 simulated runs for each case</text>
+<rect x="24.0" y="67" width="12" height="12" rx="3" fill="#257de0"/>
+<text x="42.0" y="77.5" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Person told</text>
+<rect x="143.2" y="67" width="12" height="12" rx="3" fill="#f47230"/>
+<text x="161.2" y="77.5" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Isolation proposed</text>
+<text x="325.0" y="115.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">Normal traffic</text>
+<path d="M335.0 96.0h29.5q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-29.5z" fill="#257de0"/>
+<text x="374.5" y="107.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">10%</text>
+<text x="341.0" y="123.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">0%</text>
+<text x="325.0" y="159.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">Harmless: three times the load everywhere</text>
+<path d="M335.0 140.0h331.0q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-331.0z" fill="#257de0"/>
+<text x="676.0" y="151.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">100%</text>
+<text x="341.0" y="167.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">0%</text>
+<text x="325.0" y="203.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">Harmless: a wrong setting everywhere</text>
+<path d="M335.0 184.0h331.0q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-331.0z" fill="#257de0"/>
+<text x="676.0" y="195.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">100%</text>
+<text x="341.0" y="211.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">0%</text>
+<text x="325.0" y="247.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">Harmless: a wrong setting at one function</text>
+<path d="M335.0 228.0h331.0q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-331.0z" fill="#257de0"/>
+<text x="676.0" y="239.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">100%</text>
+<path d="M335.0 244.0h327.7q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-327.7z" fill="#f47230"/>
+<text x="672.7" y="255.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">99%</text>
+<text x="325.0" y="291.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">Attack: one forbidden attempt a second</text>
+<path d="M335.0 272.0h331.0q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-331.0z" fill="#257de0"/>
+<text x="676.0" y="283.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">100%</text>
+<path d="M335.0 288.0h327.7q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-327.7z" fill="#f47230"/>
+<text x="672.7" y="299.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">99%</text>
+<text x="325.0" y="335.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">Attack: one forbidden attempt in 10 seconds</text>
+<path d="M335.0 316.0h331.0q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-331.0z" fill="#257de0"/>
+<text x="676.0" y="327.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">100%</text>
+<path d="M335.0 332.0h327.7q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-327.7z" fill="#f47230"/>
+<text x="672.7" y="343.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">99%</text>
+<text x="325.0" y="379.5" font-size="13" fill="#191919" text-anchor="end" font-weight="400">Attack: theft at the normal rate</text>
+<path d="M335.0 360.0h19.4q4.0 0 4.0 4.0v6.0q0 4.0 -4.0 4.0h-19.4z" fill="#257de0"/>
+<text x="364.4" y="371.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">7%</text>
+<text x="341.0" y="387.5" font-size="12" fill="#191919" text-anchor="start" font-weight="400">0%</text>
+<line x1="335.0" y1="90.0" x2="335.0" y2="398.0" stroke="#b3b3b3"/>
+</svg>

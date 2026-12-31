@@ -1,0 +1,47 @@
+' Author: Rajib Dash
+' Description: From radio silence to a registered device, with the layer of each message.
+' Sources: TS 38.300 clauses 9.2.1.3 and 9.2.6, TS 38.331, TS 24.501, TS 38.413, TS 23.502 clause 4.2.2.2.
+@startuml seq-connection
+!include style.iuml
+title A device connects: messages on L1, L2, and L3
+participant UE
+participant gNB
+participant AMF
+participant "AUSF / UDM" as AUSF
+participant "Security Hub" as HUB $HUB
+== L1 and L2: find the cell and get a place ==
+gNB -> UE : **L1** SS/PBCH block (PSS, SSS, PBCH with MIB)
+gNB -> UE : **L1** PDCCH (DCI 1_0) and PDSCH with **L3** SIB1
+UE -> gNB : **L1** PRACH: random access preamble (MSG1)
+gNB -> UE : **L2** MAC Random Access Response (MSG2):\ntiming advance, uplink grant, temporary C-RNTI
+== L3: radio connection (SRB0 has no protection) ==
+UE -> gNB : **L3** RRCSetupRequest (MSG3, SRB0, CCCH)
+gNB -> UE : **L3** RRCSetup (MSG4, SRB0, CCCH)\nwith **L2** MAC UE Contention Resolution Identity
+UE -> gNB : **L3** RRCSetupComplete (SRB1, DCCH)\nholds NAS REGISTRATION REQUEST
+gNB -> AMF : **N2** NGAP INITIAL UE MESSAGE (NAS inside)
+== L3: NAS between UE and AMF, carried by RRC and NGAP ==
+AMF -> AUSF : **N12, N8** authentication, subscriber data
+AMF -> UE : NAS AUTHENTICATION REQUEST
+UE -> AMF : NAS AUTHENTICATION RESPONSE
+AMF -> UE : NAS SECURITY MODE COMMAND
+UE -> AMF : NAS SECURITY MODE COMPLETE
+note right of AMF
+  DOWNLINK / UPLINK NAS TRANSPORT on N2,
+  DLInformationTransfer / ULInformationTransfer on Uu
+end note
+== L3: protection of the radio ==
+AMF -> gNB : **N2** INITIAL CONTEXT SETUP REQUEST (key, capabilities),\nwith NAS REGISTRATION ACCEPT
+gNB -> UE : **L3** SecurityModeCommand (integrity only)
+UE -> gNB : **L3** SecurityModeComplete (integrity only)
+gNB -> UE : **L3** RRCReconfiguration (now encrypted):\nSRB2, DRB, NAS REGISTRATION ACCEPT
+UE -> gNB : **L3** RRCReconfigurationComplete
+gNB -> AMF : **N2** INITIAL CONTEXT SETUP RESPONSE
+UE -> AMF : NAS REGISTRATION COMPLETE
+== The Hub hears about it ==
+AMF -[#2E7D4F]> HUB : **H2** AmfEventNotification:\nREGISTRATION_STATE_REPORT, rmState REGISTERED
+note right of HUB
+  The protected slice is not allowed yet.
+  It needs slice authentication, see the
+  diagram about clearance.
+end note
+@enduml

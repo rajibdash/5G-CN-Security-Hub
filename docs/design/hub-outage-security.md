@@ -2,7 +2,7 @@
 
 The Security Hub decides who may use the PS domain. This document describes what happens while it is down, frozen, or overloaded, which threats exist in that time, how fast access ends, and how fast devices get it back. Every number was measured on one computer with a lab model of the core.
 
-**What exists:** a [slice watchdog](../../src/security_hub/hub/slices.py) on another host, checks at restart in the [quarantine controller](../../src/security_hub/hub/quarantine.py), a role check in the [Hub client](../../src/security_hub/hub/service.py), tests, and three measuring scripts: [measure_outage.py](../../scripts/measure_outage.py), [measure_hub.py](../../scripts/measure_hub.py), and [measure_endurance.py](../../scripts/measure_endurance.py).
+**What exists:** a [slice watchdog](../../src/security_hub/hub/access/slices.py) on another host, checks at restart in the [quarantine controller](../../src/security_hub/hub/access/quarantine.py), a role check in the [Hub client](../../src/security_hub/hub/service.py), tests, and three measuring scripts: [measure_outage.py](../../scripts/measure/measure_outage.py), [measure_hub.py](../../scripts/measure/measure_hub.py), and [measure_endurance.py](../../scripts/measure/measure_endurance.py).
 
 ## 1. Short answer
 
@@ -10,6 +10,7 @@ The Security Hub decides who may use the PS domain. This document describes what
 - **Existing access ends by itself.** The device's socket filter locks within 5 seconds. The network slice is withdrawn within about 16 seconds, the 15 s lease plus one maintenance pass, by a watchdog outside the Hub, also for a device that ignores its own filter.
 - **Before this work, the slice stayed open.** In the same measurement with a lease that never ends, as without a watchdog, the slice of a killed Hub's device was still open after 25 seconds, and it would have stayed open until the Hub returned.
 - **A restart cannot undo a block.** The audit log, protected by a key, decides, even if the stored device states were replaced with older ones.
+- **Emergency calls are the exception.** They start and go on without the Hub ([section 9](#9-emergency-calls)). Normal calls that need the voice guard do not start.
 - **No other server of the same authority can pose as the Hub.** A client accepts only a server whose certificate states the role `hub`.
 - **Overload does not skip a check.** With twice as many clients as the Hub accepts, 2,788 requests failed and were sent again, and none of 2,000 decisions was wrong.
 
@@ -49,7 +50,7 @@ sequenceDiagram
 | The monitor's reports are lost | The Hub restarts without trust scores | No device can be cleared before the monitor reports again | By design |
 | A grant is revoked during the outage | The revocation is lost | Services that check grants through the Hub refuse every grant while it is down | Tested |
 | All devices return at the same moment | The Hub is flooded after recovery | Devices wait a random 80 to 100% of their interval. Withdrawals go in batches. | Measured |
-| The Hub is frozen, not stopped | It keeps the lock, so a standby cannot take over | Nothing in the Hub. A supervisor has to kill it. Access ends all the same. | Measured |
+| The Hub is frozen, not stopped | It keeps the lock, so a standby on the same host cannot take over | A supervisor has to kill it. With [keepers](several-hubs.md), another Hub takes over by itself. Access ends all the same. | Measured |
 | The watchdog or the core is slow | The Hub waits and stops renewing | The watchdog answers within about one second. One slow device does not hold up others. | Tested |
 | The wall clock is changed | Leases end too early or too late | Every lease uses a monotonic clock on one host | By design |
 | The Hub and one watchdog fail together | No one withdraws the slice | A second watchdog on another host. Without one, only the filter on the device locks. | Tested; open if all fail (L17) |
@@ -58,7 +59,7 @@ sequenceDiagram
 
 ## 4. How fast access ends
 
-Measured with `python scripts/measure_outage.py`, five times each; the runs of all cases go at the same time, 12 at once. The device asked the Hub every second, and the Hub renewed slices every 5 seconds for a lease of 15 seconds.
+Measured with `python scripts/measure/measure_outage.py`, five times each; the runs of all cases go at the same time, 12 at once. The device asked the Hub every second, and the Hub renewed slices every 5 seconds for a lease of 15 seconds.
 
 | Hub | Filter locked, median and longest | Slice withdrawn, median and longest |
 | --- | --- | --- |
@@ -85,11 +86,11 @@ The first Hub cleared 1,000 devices and was then killed.
 
 Every device has to show fresh evidence, so the time to bring all devices back grows with their number. Before withdrawals went in batches, an earlier version took 42 and 53 seconds in the same run; that version is no longer in the repository.
 
-**A frozen Hub is not replaced by itself.** It keeps the lock that the standby waits for. In the measurement, the standby took over only after the frozen Hub was killed. Access still ended in time, because the filter and the watchdog do not depend on the Hub.
+**With a lock file, a frozen Hub is not replaced by itself.** [Keepers](several-hubs.md) do not have this problem. The frozen Hub keeps the lock that the standby waits for. In the measurement, the standby took over only after the frozen Hub was killed. Access still ended in time, because the filter and the watchdog do not depend on the Hub.
 
 ## 6. Under high load
 
-Measured with `python scripts/measure_hub.py`: 1,000 devices and 64 clients at the same time, for 32 places in the Hub. One device in five was honest. The others had changed software, too little trust, too much risk, or a grant for another agent.
+Measured with `python scripts/measure/measure_hub.py`: 1,000 devices and 64 clients at the same time, for 32 places in the Hub. One device in five was honest. The others had changed software, too little trust, too much risk, or a grant for another agent.
 
 | Device | Allowed | Denied | Refused before a decision |
 | --- | --- | --- | --- |
@@ -101,7 +102,7 @@ Measured with `python scripts/measure_hub.py`: 1,000 devices and 64 clients at t
 
 2,788 requests failed, because the Hub was full or answered too late. Each was sent again, and none led to access. A dropped connection never counts as a decision.
 
-A [test](../../tests/test_service.py) does the same with nine kinds of device, four places, about 90 clients, and the maintenance running all the time. It checks:
+A [test](../../tests/hub/test_service.py) does the same with nine kinds of device, four places, about 90 clients, and the maintenance running all the time. It checks:
 
 - the refusal reason and final state of every device;
 - that a stand-in for the kernel filter never opened, for each device refused at its evidence;
@@ -111,7 +112,7 @@ During development, mutation testing changed each condition in the policy and th
 
 ### Many path reports at once
 
-When a low satellite takes over a cell, all its devices change at the same moment. Measured with `python scripts/measure_endurance.py`: 1,000 cleared devices, 8 reports at a time, and every tenth report without integrity protection.
+When a low satellite takes over a cell, all its devices change at the same moment. Measured with `python scripts/measure/measure_endurance.py`: 1,000 cleared devices, 8 reports at a time, and every tenth report without integrity protection.
 
 | Request | Median | 99 of 100 below | Longest |
 | --- | --- | --- | --- |
@@ -156,10 +157,45 @@ The watchdog therefore sits in the position of the AAA proxy, on a host that the
 
 More watchdogs therefore make it less likely that a slice stays open, and more likely that a network fault ends access that was allowed.
 
-## 9. What stays open
+## 9. Emergency calls
 
-- **Which access continues during an outage** (Q5). The lab refuses everything, which does not suit emergency calls.
-- **Hubs on several hosts** (N1). A standby works on the same host only.
+Every rule above ends access when the Hub is silent. For a person who calls for help, that would be wrong. Four parts could end such a call, so each one has its own exception:
+
+| Part | What it does in an outage | Why an emergency call goes on |
+| --- | --- | --- |
+| Filter on the device | Locks after 5 seconds | It covers only the control group of the AI agents. The phone's own calls must run outside of it. This is a rule for the installation; the filter cannot check it. |
+| Slice watchdog | Withdraws the slices after about 16 seconds | The AMF takes the slice of an emergency session from its own settings, and does not deregister a device that has one (TS 23.502 clauses 4.3.2 and 4.2.2.3.3). The Hub has no say in that slice. |
+| Voice guard in the Hub | Cannot answer | `VoiceProxy` at the P-CSCF waits for one time limit, about one second. Then it asks the policy function directly. |
+| The Hub after its restart | Does not know the calls that were running | It asks the core before it closes an unknown flow. If that is an emergency flow, or the core does not answer, the flow stays open. |
+
+```mermaid
+sequenceDiagram
+    accTitle: An emergency call while the Hub does not answer
+    participant P as P-CSCF
+    participant H as Security Hub
+    participant C as Policy function
+    P->>H: Emergency call
+    Note over H: Hangs, or is stopped
+    P->>C: Open the flow, marked as emergency
+    Note over P,C: The call goes on without the Hub
+    Note over H: Starts again, and knows nothing
+    C->>H: Counters of an unknown flow
+    H->>C: Is it an emergency?
+    C-->>H: Yes
+    Note over H: Records it, and leaves it open
+    P->>H: Late report: served without the Hub
+```
+
+**An attacker gains little.** Only the P-CSCF can say that a call is an emergency, from the called number. The device gets no slice, no clearance, and no rights for its agents with it. A P-CSCF that was taken over could misuse the exception, which leaves records but is not prevented (L29).
+
+Tests: `test_without_the_hub_only_an_emergency_call_starts`, `test_a_restart_of_the_hub_does_not_end_it`, `test_the_watchdog_ends_the_slice_and_not_the_emergency_session`, `test_it_is_only_the_call_that_goes_on`.
+
+**Do not rely on this for real emergencies.** It was tested with models of the core and the IMS only.
+
+## 10. What stays open
+
+- **Which other access continues during an outage** (Q5). Emergency calls do. Normal calls, and the data of police, fire, or rescue services, end like everything else.
+- **Hubs on separate hosts** (N1). [Several Hubs](several-hubs.md) work as one, but all tests ran on one computer.
 - **The failure of every watchdog** (L17). A [second watchdog](#8-several-watchdogs) covers the failure of one. A restart of a watchdog still gives its known devices one more lease.
 - **A real core** (L14). All slices are withdrawn in the lab model `LabCore`.
 - **Runs over days, and several computers** (I6). The longest run so far took 10 minutes on one computer.

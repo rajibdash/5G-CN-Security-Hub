@@ -1,0 +1,35 @@
+Python 3.12.10, Darwin x86_64
+
+1,000 devices, 8 at a time: 4,200 requests in 10 s, none failed. The audit log holds 3,200 valid records.
+
+| Request | Count | Median | 99 of 100 below |
+| --- | --- | --- | --- |
+| `/v1/admit` | 1,000 | 17 ms | 45 ms |
+| `/v1/assessment` | 1,100 | 14 ms | 54 ms |
+| `/v1/connect` | 1,100 | 15 ms | 60 ms |
+| `/v1/evidence` | 1,000 | 16 ms | 43 ms |
+
+Overload: 64 clients for 32 places, 1,000 devices in 12 s, 10,192 failed requests sent again. Wrong decisions: 0.
+
+| Device | Allowed | Denied | Refused before a decision |
+| --- | --- | --- | --- |
+| Good | 400 | 0 | 0 |
+| Changed software | 0 | 400 | 0 |
+| Low trust | 0 | 400 | 0 |
+| High risk | 0 | 400 | 0 |
+| Wrong grant | 0 | 400 | 0 |
+
+| Device asks every | Median time to cut-off | Longest of 10 |
+| --- | --- | --- |
+| 0.25 s | 0.15 s | 0.24 s |
+| 1.0 s | 0.56 s | 0.91 s |
+| 2.0 s | 0.96 s | 1.64 s |
+
+| Path | Delay each way | One request | Longest cut-off, asking every second |
+| --- | --- | --- | --- |
+| Ground | 0 ms | 0.01 s | 1.00 s |
+| LEO | 26 ms | 0.18 s | 1.13 s |
+| MEO | 198 ms | 1.21 s | 2.11 s |
+| GEO | 272 ms | 1.65 s | 2.48 s |
+
+Takeover after the active Hub was killed: 0.49 s with 1,000 known devices. A blocked device is still blocked.

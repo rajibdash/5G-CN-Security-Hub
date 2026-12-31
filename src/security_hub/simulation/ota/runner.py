@@ -1,6 +1,11 @@
 """
 Author: Rajib Dash
 Description: OTA experiment execution lifecycle.
+
+It joins the other files of this folder: ``traffic.py`` creates a packet, ``adapters.py``
+protects it, ``attacks.py`` chooses the bits, ``adapters.py`` receives it, and ``outcomes.py``
+keeps the result. A run counts only as a whole. If anything fails, the caller gets a record
+of the failure instead of a partial result.
 """
 
 from __future__ import annotations

@@ -3,6 +3,10 @@
 """
 Author: Rajib Dash
 Description: Train and validate the OTA simulation anomaly baseline on simulator runs.
+
+The steps: simulate protected runs, learn what is normal, then test with new runs, both
+protected and unprotected. The same seed gives the same model to the last byte. The CI trains
+it again and compares it with the packaged file, so nobody can exchange that file unnoticed.
 """
 
 from __future__ import annotations
@@ -190,6 +194,7 @@ def train_validated_model(
     Labels come from the configured protection, not from the outcome, so the test cannot
     confirm itself. A model that misses its limits is never returned.
     """
+    # 1. Simulate. 2. Learn from protected runs only. 3. Test with runs it has not seen
     training, validation_rows, labels = generate_dataset(seed=seed, workers=workers)
     dataset_bytes = json.dumps(
         {"training": training, "validation": validation_rows, "labels": labels},
@@ -208,6 +213,8 @@ def train_validated_model(
         mode: review[index :: len(REVIEW_MODES)]
         for index, mode in enumerate(REVIEW_MODES)
     }
+    # Only this mode has to pass. The other one is reported, but known to look normal
+    # when no altered packet gets through
     gated = by_mode[GATED_REVIEW_MODE]
     validation = validate_detector(
         model, nominal + gated, [False] * len(nominal) + [True] * len(gated)

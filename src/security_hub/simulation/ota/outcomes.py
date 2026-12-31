@@ -1,6 +1,10 @@
 """
 Author: Rajib Dash
 Description: Packet dispositions, outcome ledger, and report metrics.
+
+Counting is where an experiment most easily goes wrong. The ledger forces every packet to have
+exactly one result, and a packet without a clear result is never counted as blocked. The
+report contains hashes of the settings and of the code that produced it.
 """
 
 from __future__ import annotations

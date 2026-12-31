@@ -3,10 +3,16 @@
 """
 Author: Rajib Dash
 Description: Shared checks for numbers and names that come from outside.
+
+Everything that arrives from outside passes through here first: names, scores, and times.
+Two mistakes are easy to make and hard to see. NaN passes most range checks, because every
+comparison with it is false. Two names can look the same in a log and still differ. The
+functions below refuse both, so that the other modules need not think about it.
 """
 
 import math
 import unicodedata
+from collections.abc import Mapping
 from typing import TypeGuard
 
 MAXIMUM_NAME_LENGTH = 256
@@ -45,3 +51,16 @@ def require_name(value: object, label: str) -> str:
             "without surrounding spaces"
         )
     return value
+
+
+def certificate_name(certificate: Mapping | None) -> tuple[str, str]:
+    """Return the name and role in a certificate that TLS has already verified.
+
+    ``certificate`` is what ``getpeercert`` returns. Two empty texts match no role.
+    """
+    subject = [item for part in (certificate or {}).get("subject", ()) for item in part]
+    names = [value for key, value in subject if key == "commonName"]
+    roles = [value for key, value in subject if key == "organizationalUnitName"]
+    if len(names) != 1 or len(roles) != 1 or not is_name(names[0]):
+        return "", ""
+    return names[0], roles[0]

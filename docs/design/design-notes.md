@@ -1,7 +1,7 @@
 <h1 align="center">5G Core Security Hub — Implementation Design Notes</h1>
 
 > **Status:** design proposal by the author. It does not represent the objectives of any telecom operator, and it is
-> not a 3GPP specification. The [status tracker](../status.md) shows which parts have code.
+> not a 3GPP specification. The [status tracker](../project/status.md) shows which parts have code.
 
 ## Purpose and placement
 
@@ -164,13 +164,13 @@ flowchart LR
 
 | Part | Code | Decides |
 | --- | --- | --- |
-| Device policy | [policy.py](../../src/security_hub/hub/policy.py), with limits from an [operator file](../../examples/access_policy.json) | Allow, quarantine, or deny |
-| Access path checks | [ntn.py](../../src/security_hub/hub/ntn.py) | Whether the ground or satellite connection is safe enough |
-| Device states | [quarantine.py](../../src/security_hub/hub/quarantine.py) | Quarantine, production, or blocked |
-| Agent policy | [governance.py](../../src/security_hub/agents/governance.py), [grants.py](../../src/security_hub/agents/grants.py) | Whether one agent may reach one network |
-| PS-domain check | `PsDomainGateway` in [on_device.py](../../src/security_hub/hub/on_device.py) | Both of the above, recorded before the answer. The Hub service checks the access path before it, and such a refusal is an error answer without a record. |
+| Device policy | [policy.py](../../src/security_hub/hub/access/policy.py), with limits from an [operator file](../../examples/data/access_policy.json) | Allow, quarantine, or deny |
+| Access path checks | [ntn.py](../../src/security_hub/hub/satellite/ntn.py) | Whether the ground or satellite connection is safe enough |
+| Device states | [quarantine.py](../../src/security_hub/hub/access/quarantine.py) | Quarantine, production, or blocked |
+| Agent policy | [governance.py](../../src/security_hub/agents/identity/governance.py), [grants.py](../../src/security_hub/agents/identity/grants.py) | Whether one agent may reach one network |
+| PS-domain check | `PsDomainGateway` in [on_device.py](../../src/security_hub/hub/device/on_device.py) | Both of the above, recorded before the answer. The Hub service checks the access path before it, and such a refusal is an error answer without a record. |
 
-A device that runs AI agents needs more trust to leave quarantine: 0.95, against 0.90 for a device without agents. Each of its agents can act on the network by itself. The operator lists the devices that may run agents (`agent_devices`), and a device that is not on the list cannot connect an agent at all. Each agent then also needs its own grant. A grant whose deadline is missing, has passed, or lies beyond the longest lifetime sends a cleared device back to quarantine. The layers around the policy engine are in [Defense in depth](defense-in-depth.md). Choosing the limits is question Q2 in the [status tracker](../status.md#needs-more-design-information).
+A device that runs AI agents needs more trust to leave quarantine: 0.95, against 0.90 for a device without agents. Each of its agents can act on the network by itself. The operator lists the devices that may run agents (`agent_devices`), and a device that is not on the list cannot connect an agent at all. Each agent then also needs its own grant. A grant whose deadline is missing, has passed, or lies beyond the longest lifetime sends a cleared device back to quarantine. The layers around the policy engine are in [Defense in depth](defense-in-depth.md). Choosing the limits is question Q2 in the [status tracker](../project/status.md#needs-more-design-information).
 
 ## NF integration and enforcement
 
@@ -184,6 +184,8 @@ Integrate through authenticated APIs, event subscriptions, and deployment-suppor
 | **NRF** | NF registration, discovery, and consumer/producer identity | Validate NF identity and authorization, detect unexpected discovery, and audit relevant calls. |
 | **PCF / NSSF** | Policy decisions, slice identifiers, and selection context | Apply scoped, slice-aware policy through supported policy interfaces and flag cross-slice violations. |
 | **NEF** | External application identity, requested capability, and API outcome | Apply client authorization, request/schema validation, quotas or rate limits, and audit logging at the NEF or its API enforcement layer. |
+
+The table shows the functions that the Hub works with. [All functions of the SA core](ps-and-ai-domain-security.md#2-each-function-of-the-5g-sa-core) are listed with their threats elsewhere.
 
 Across these boundaries, enforcement capabilities should include caller authentication, scoped authorization, request and schema validation, rate limiting, slice-aware policy evaluation, and auditable allow/deny decisions. Use mutual authentication and least privilege for Hub connections. Keep enforcement at established control points; the Hub coordinates decisions and visibility without bypassing NF-local checks.
 
@@ -226,7 +228,7 @@ The proposed approach has three stages:
 2. **5G core signaling:** the device first receives only a quarantine slice. After its attestation is verified, the core updates its allowed slice to the production PS domain, as shown below.
 3. **Continuous integrity:** an MLOps pipeline keeps checking device integrity after access is granted.
 
-The prototype models stages 1 and 2 in software: [`run_hub_demo.py`](../../examples/run_hub_demo.py) shows a device leaving quarantine and its on-device agents then reaching the PS domain. The [eBPF filter](../../bpf/ps_domain_filter.bpf.c) is built, and a [lab model of the core](../../src/security_hub/hub/slices.py) follows the slice changes below. Hardware attestation and the signaling with a real core are not built. The [status tracker](../status.md#partially-done) follows them as N5 and N6.
+The prototype models stages 1 and 2 in software: [`run_hub_demo.py`](../../examples/demos/run_hub_demo.py) shows a device leaving quarantine and its on-device agents then reaching the PS domain. The [eBPF filter](../../bpf/ps_domain_filter.bpf.c) is built, and a [lab model of the core](../../src/security_hub/hub/access/slices.py) follows the slice changes below. The [signaling with the core](security-hub-design.md#procedures-step-by-step) is built with lab versions of the AMF and NSSAAF. Hardware attestation and a test with a real core are missing. The [status tracker](../project/status.md#partially-done) follows them as N5 and N6.
 
 ```text
 

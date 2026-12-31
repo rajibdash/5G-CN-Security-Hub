@@ -3,6 +3,10 @@
 """
 Author: Rajib Dash
 Description: ML-DSA-65 signatures (FIPS 204) next to ECDSA, where the library has them.
+
+A quantum computer could forge ECDSA signatures one day. A device can sign with both methods,
+and the gateway then requires both. The library is loaded only when it is needed, because
+older versions do not have ML-DSA.
 """
 
 from __future__ import annotations

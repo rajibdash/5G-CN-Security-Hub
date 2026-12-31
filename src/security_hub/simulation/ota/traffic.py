@@ -1,6 +1,8 @@
 """
 Author: Rajib Dash
 Description: Deterministic synthetic traffic generation.
+
+The same seed gives the same packets, so a run can be repeated exactly.
 """
 
 from __future__ import annotations

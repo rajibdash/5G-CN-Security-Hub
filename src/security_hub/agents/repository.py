@@ -3,6 +3,11 @@
 """
 Author: Rajib Dash
 Description: Read-only agents that verify this repository and its stated purpose.
+
+``security-hub-verify-repo`` and the CI run these agents. Each one checks one promise of this
+project: no secrets in the files, no unsafe calls, network code only in two known modules, no
+result that can be executed, a model that still works, pinned build steps, and documents
+whose links resolve. They read files and run small simulations, and change nothing.
 """
 
 from __future__ import annotations
@@ -18,9 +23,9 @@ from pathlib import Path
 from typing import Protocol
 from urllib.parse import unquote
 
-from security_hub.agents.ota_simulation import OtaSimulationAnalysisAgent
+from security_hub.agents.analysis.ota_simulation import OtaSimulationAnalysisAgent
 from security_hub.files import command
-from security_hub.hub.policy import AccessContext, AccessOutcome, AccessPolicy
+from security_hub.hub.access.policy import AccessContext, AccessOutcome, AccessPolicy
 from security_hub.ml.ota_detector import PRETRAINED_MODEL, OtaSimulationDetector
 from security_hub.ml.ota_train import simulate
 from security_hub.models import AgentPlan, Placement, ServiceRequest
@@ -102,8 +107,12 @@ class CodeSafetyAgent:
         "smtplib", "socket", "socketserver", "telnetlib", "urllib", "urllib3",
     }
 
-    # The one deliberate exception. It needs client certificates and stays local by default.
-    _NETWORK_MODULE = "src/security_hub/hub/service.py"
+    # The only exceptions. Each requires a certificate from every client, and listens on
+    # this computer only unless told otherwise
+    _NETWORK_MODULES = frozenset({
+        "src/security_hub/hub/service.py", "src/security_hub/hub/network_functions/http2.py",
+        "src/security_hub/hub/core_network/aaa.py",
+    })
 
     def inspect(self, repository: Repository) -> Iterator[Finding]:
         """Read the syntax tree of each Python file. The code is not executed."""
@@ -142,16 +151,16 @@ class CodeSafetyAgent:
                 imported = set()
         for module in sorted(imported & self._UNSAFE_IMPORTS):
             yield f"imports {module}, which can run code from a data file"
-        if name.startswith("src/") and name != self._NETWORK_MODULE:
+        if name.startswith("src/") and name not in self._NETWORK_MODULES:
             for module in sorted(imported & self._NETWORK_IMPORTS):
-                yield f"imports {module}, but only the Hub service may use the network"
+                yield f"imports {module}, but only the Hub and network function servers may use the network"
 
 
 class PurposeAgent:
     """Check by running it that the prototype still does what it claims."""
 
     name = "purpose"
-    _HUB = "src/security_hub/hub/policy.py"
+    _HUB = "src/security_hub/hub/access/policy.py"
     _SIMULATION = "src/security_hub/simulation/ota/adapters.py"
 
     def inspect(self, repository: Repository) -> Iterator[Finding]:

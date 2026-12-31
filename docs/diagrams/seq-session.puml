@@ -1,0 +1,33 @@
+' Author: Rajib Dash
+' Description: A PDU session, and how the Hub notices one that must not exist.
+' Sources: TS 23.502 clause 4.3.2.2.1, TS 24.501, TS 38.413, TS 29.244, TS 29.508.
+@startuml seq-session
+!include style.iuml
+title A session on the protected slice, compared with the clearance
+participant UE
+participant gNB
+participant AMF
+participant SMF
+participant UPF
+participant "Security Hub" as HUB $HUB
+UE -> AMF : **N1** PDU SESSION ESTABLISHMENT REQUEST (NAS-SM)
+AMF -> SMF : **N11** Nsmf_PDUSession_CreateSMContext
+SMF -> UPF : **N4** PFCP Session Establishment Request
+UPF -> SMF : **N4** PFCP Session Establishment Response
+SMF -> AMF : **N11** Namf_Communication_N1N2MessageTransfer
+AMF -> gNB : **N2** PDU SESSION RESOURCE SETUP REQUEST
+gNB -> UE : **Uu** RRCReconfiguration (DRB), with\nPDU SESSION ESTABLISHMENT ACCEPT
+UE -> gNB : **Uu** RRCReconfigurationComplete
+gNB -> AMF : **N2** PDU SESSION RESOURCE SETUP RESPONSE
+AMF -> SMF : **N11** Nsmf_PDUSession_UpdateSMContext
+SMF -> UPF : **N4** PFCP Session Modification Request
+UPF -> SMF : **N4** PFCP Session Modification Response
+UE <-> UPF : user data: SDAP to PHY on Uu, GTP-U on N3
+SMF -[#2E7D4F]> HUB : **H3** event PDU_SES_EST (supi, pduSeId, snssai, dnn)
+alt the device is cleared, or the slice needs no clearance
+  HUB -> HUB : nothing to do
+else the core has allowed too much
+  HUB -> HUB : sign "session_without_clearance"
+  HUB -> HUB : withdraw the slice over H1,\nsee the next diagram
+end
+@enduml

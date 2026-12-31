@@ -1,6 +1,6 @@
 # Defense in Depth for the Security Hub
 
-This document covers each layer between an on-device AI agent and a packet data network: the controls in that layer, what they stop, and what still holds when that layer fails. It also covers what happens when the network changes while a device is being cleared. Trust between network functions is covered in [Zero trust for the service-based architecture](zero-trust-sba.md).
+This document covers each layer between an on-device AI agent and a packet data network: the controls in that layer, what they stop, and what still holds when that layer fails. It also covers what happens when the network changes while a device is being cleared. Trust between network functions is covered in [Zero trust for the service-based architecture](zero-trust-sba.md), and what an AI agent can do through the 6G AI domain in [its own document](ps-and-ai-domain-security.md).
 
 "Lab" means the control exists in this repository and is tested, but only against stand-ins, not a real network. "Not here" means the control belongs to another system, and this repository only checks a report about it or names it as a gap.
 
@@ -37,6 +37,8 @@ flowchart TB
 | **Security Hub** | The policy engine evaluates in a fixed order and never weighs one check against another. Quarantine blocks a device after 3 failed attempts or 300 s. No decision of the PS-domain check, and no change of a device state, is returned without its audit record. A request refused before that, for example for an unknown path or an old monitor report, gets an error answer without a record. The audit log is a hash chain protected by a key. A second Hub takes over only with the active lock. Under overload a request is refused, never decided with fewer checks. | A partial pass, a decision without a record, a log that was changed later, two active Hubs, and checks skipped under load. | Lab |
 | **Operations** | A monitor must report every 60 s, or the device loses access. Only an operator can release a blocked device, only back to quarantine, and the operator's name is recorded. The audit log can be exported to a SIEM. | A device without a watcher, and a release that nobody can trace. | Lab. A real monitor and SIEM are not here. |
 
+**Agents that also use the AI domain** pass one more layer: a [gate](ps-and-ai-domain-security.md#5-the-way-of-one-request) checks each request to change something in the network. It uses the same grants, guardrails, and clearance as this document. So an agent that is stopped there loses its open connections here, and a device that loses its clearance here loses its changes there.
+
 ## 4. What still holds when one layer fails
 
 | If this fails | Then | Still holding |
@@ -51,6 +53,7 @@ flowchart TB
 | The audit log cannot be written | No record. | No access: the decision is not returned. |
 | The monitor is silent | The scores are outdated. | Clearance is withdrawn after 60 s and refused until a new report arrives. |
 | One of several watchdogs fails | The others answer. | The Hub goes on with the others, and each of them still withdraws every slice when the Hub falls silent. |
+| The AI domain is compromised | It drops, delays, or changes requests of agents. | The gate accepts only what the agent signed, once, and within 10 s. |
 | A grant leaks | Another caller has it. | The grant names one agent on one device, so it works nowhere else. It ends within 300 s and can be revoked. |
 
 ## 5. Devices with and without AI agents
@@ -64,7 +67,7 @@ flowchart TB
 | May connect an agent | No (`device_not_enrolled_for_agents`), and its own filter stays locked | With an approved code hash, a grant, and governance |
 | Checked again | At every monitor report | At every monitor report, against 0.95 |
 
-Both limits are in the policy file ([examples/access_policy.json](../../examples/access_policy.json)). The policy refuses a file in which the limit for devices with agents is lower than the general one.
+Both limits are in the policy file ([examples/data/access_policy.json](../../examples/data/access_policy.json)). The policy refuses a file in which the limit for devices with agents is lower than the general one.
 
 ## 6. When the network changes during a clearance
 
