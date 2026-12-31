@@ -35,9 +35,9 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Protocol
 
-from security_hub.agents.governance import GovernanceAgent
-from security_hub.agents.grants import GrantAuthority, GrantDeadlineError, GrantError
-from security_hub.agents.guardrails import Guardrails, GuardrailError
+from security_hub.agents.identity.governance import GovernanceAgent
+from security_hub.agents.identity.grants import GrantAuthority, GrantDeadlineError, GrantError
+from security_hub.agents.identity.guardrails import Guardrails, GuardrailError
 from security_hub.checks import is_number, require_name
 from security_hub.keys import Key
 from security_hub.models import DecisionOutcome, Principal

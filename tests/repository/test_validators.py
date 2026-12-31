@@ -34,7 +34,7 @@ class PageTests(TestCase):
 
     def setUp(self) -> None:
         self.claims = {item.text: item for item in checker.load(ROOT / "validators.toml")}
-        page = (ROOT / "docs/measurements.md").read_text("utf-8")
+        page = (ROOT / "docs/evidence/measurements.md").read_text("utf-8")
 
         def rows(title: str) -> dict[str, list[str]]:
             table = page.split(f"## {title}\n", 1)[1].split("\n## ", 1)[0]
@@ -73,7 +73,7 @@ class PageTests(TestCase):
                                  [name.rpartition(".")[2] for name in self.claims[text].tests])
 
     def test_the_training_times_are_the_stored_ones(self) -> None:
-        stored = (ROOT / "docs/measurements/training.txt").read_text("utf-8")
+        stored = (ROOT / "docs/evidence/raw/training.txt").read_text("utf-8")
         for events in ("20,160", "40,320", "120,960"):
             row = re.compile(rf"^\| {events} \|.*$", re.M)
             self.assertEqual(row.findall(self.page), row.findall(stored))

@@ -1,6 +1,6 @@
 <h1 align="center">Threat and risk analysis</h1>
 
-This page answers four questions for every threat in the [scope](../scope.md#scope) of the project: how serious is it, what prevents it, how is it noticed, and what stops it. It also analyzes the weaknesses of the project's own code. The threats of single areas are explained in more depth in the documents on [zero trust](zero-trust-sba.md#8-threats-and-what-stops-them), [satellite networks](ntn-security.md), and [outages](hub-outage-security.md).
+This page answers four questions for every threat in the [scope](../project/scope.md#scope) of the project: how serious is it, what prevents it, how is it noticed, and what stops it. It also analyzes the weaknesses of the project's own code. The threats of single areas are explained in more depth in the documents on [zero trust](zero-trust-sba.md#8-threats-and-what-stops-them), [satellite networks](ntn-security.md), and [outages](hub-outage-security.md).
 
 ## 1. Short answer
 
@@ -141,7 +141,7 @@ flowchart LR
 
 | An AI agent misuses the AI domain | At the refusal | After 5 refusals by default; its changes at the next pass, once a second | Gate and guardrails |
 
-The three rows before the last are measured in [simulations](../measurements.md#agents). Reactions are deliberately few: the Hub limits access. It does not repair a device, remove malware, or look for the attacker. The incident agent calls a function that the operator supplies when an incident is new or gets worse. The connection to a telephone, mail, or ticket system is not part of this project.
+The three rows before the last are measured in [simulations](../evidence/measurements.md#agents). Reactions are deliberately few: the Hub limits access. It does not repair a device, remove malware, or look for the attacker. The incident agent calls a function that the operator supplies when an incident is new or gets worse. The connection to a telephone, mail, or ticket system is not part of this project.
 
 ## 5. Weaknesses of this code
 

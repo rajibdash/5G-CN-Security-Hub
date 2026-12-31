@@ -45,7 +45,7 @@ The checks of a producer do not depend on the type of a function. A function tha
 
 | Challenge | Rule or advice of 3GPP | State here | Threat |
 | --- | --- | --- | --- |
-| User data is changed on the radio link | The SMF's policy decides whether integrity protection is on (TS 33.501 clause 6.6.1) | [Simulation](../results.md) shows why it matters. The Hub refuses a path report without it | T27 |
+| User data is changed on the radio link | The SMF's policy decides whether integrity protection is on (TS 33.501 clause 6.6.1) | [Simulation](../evidence/results.md) shows why it matters. The Hub refuses a path report without it | T27 |
 | N2, N3, N4, and N9 are read or changed | Protected transport. Using cryptography is the operator's choice (9.2, 9.3, 9.9) | The Hub reads this from a report for satellite paths only | T17 |
 | A false SMF or UPF sets rules over N4 | IPsec with certificates (9.9) | Not covered | T32 |
 | A tunnel carries packets for a session that does not exist | Between networks, the IPUPS drops them (5.9.3.4) | Not covered | T33 |
@@ -180,13 +180,13 @@ Which action belongs to which kind is the operator's decision. The values in the
 | Models, training data, and operations systems (connections 8 to 10) | Not covered by the gate | A design for each |
 | A core call that hangs | The gate waits | A time limit in each call to the core |
 
-The gate is a Python library with a [demo](../../examples/run_ai_domain_demo.py) and [tests](../../tests/hub/test_ai_domain.py). It has no network interface, no real core behind it, and no C++ version, because it decides rarely compared with the checks between functions. Whether the 3GPP studies will place such a check at this point is not known (Q8).
+The gate is a Python library with a [demo](../../examples/demos/run_ai_domain_demo.py) and [tests](../../tests/hub/ai_domain/test_ai_domain.py). It has no network interface, no real core behind it, and no C++ version, because it decides rarely compared with the checks between functions. Whether the 3GPP studies will place such a check at this point is not known (Q8).
 
 ## 7. Try it
 
 ```sh
-python examples/run_ai_domain_demo.py
-python -m unittest tests.hub.test_ai_domain
+python examples/demos/run_ai_domain_demo.py
+python -m unittest tests.hub.ai_domain.test_ai_domain
 ```
 
 ## 8. Sources

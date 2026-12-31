@@ -28,7 +28,7 @@ KEY = bytes.fromhex("d3c5d592327fb11c4035c6680af8c6d1")
 
 
 def scenario(mode: str) -> ScenarioConfig:
-    settings = json.loads((ROOT / "examples/ota_packet_scenario.json").read_text())
+    settings = json.loads((ROOT / "examples/data/ota_packet_scenario.json").read_text())
     settings["protection"]["mode"] = mode
     return ScenarioConfig.from_mapping(settings)
 

@@ -7,7 +7,7 @@ Description: Satellite geometry: check an orbit, and check a claimed position by
 Pure mathematics without any policy. ``SatelliteState`` calculates where a satellite is and
 whether its orbit is possible. ``check_location`` takes the position that a device claims and
 the radio delays that the network measured, and says how well they fit. ``ntn.py`` decides
-what is good enough. The orbit was compared with SGP4 in ``simulations/``.
+what is good enough. The orbit was compared with SGP4 in ``external-models/``.
 
 Units: kilometres, seconds, and degrees. Coordinates turn with the Earth, so ``_acceleration``
 has to include the forces that this causes.

@@ -3,7 +3,7 @@ Author: Rajib Dash
 Description: Command-line entry point for the OTA packet-model simulation.
 
 The command ``security-hub-run-ota``: read a scenario, run it with ``runner.py``, save the
-report, and let the agent in ``agents/ota_simulation.py`` comment on it.
+report, and let the agent in ``agents/analysis/ota_simulation.py`` comment on it.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from security_hub.agents.ota_simulation import OtaSimulationAnalysisAgent
+from security_hub.agents.analysis.ota_simulation import OtaSimulationAnalysisAgent
 from security_hub.files import command, read_json_object
 from security_hub.ml.ota_detector import PRETRAINED_MODEL, OtaSimulationDetector
 from security_hub.simulation.ota.adapters import PrivateContext

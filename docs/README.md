@@ -1,21 +1,30 @@
 <h1 align="center">Documentation</h1>
 
-New here? Start with the [poster](poster.md), then see on the [scope page](scope.md) what exists, what is missing, and who can use it.
+New here? Start with the [poster](poster/poster.md), then see on the [scope page](project/scope.md) what exists, what is missing, and who can use it.
 
 ## Overview
 
 | Document | Read it to |
 | --- | --- |
-| [Poster](poster.md) | See the problem, architecture, flows, and results in one place |
-| [Scope and limitations](scope.md) | Compare the design with the code, see what the AI part is, and find out whether the project suits you |
-| [Status tracker](status.md) | See what is done, partly done, missing, or waiting for a decision |
-| [Use cases](use-cases.md) | See what the Hub is for, how to try each case, and which cases are not covered |
-| [Claims and measurements](measurements.md) | Compare each claim with the measured value, with plots, and see which claims do not hold |
-| [Simulation results](results.md) | See the measured numbers and how to reproduce them |
-| [Conclusion](conclusion.md) | Get the main conclusions and next steps |
-| [Reference synthesis](reference-synthesis.md) | See what the source material means for the Hub |
-| [Citations and BibTeX entries](citations.md) | Cite the standards, papers, and reports that the documents use |
+| [Poster](poster/poster.md) | See the problem, architecture, flows, and results in one place |
 | [PDF edition](security-hub-framework-design-for-5g-core-networks.pdf) | Read or print the documents as one file |
+
+## Project
+
+| Document | Read it to |
+| --- | --- |
+| [Scope and limitations](project/scope.md) | Compare the design with the code, see what the AI part is, and find out whether the project suits you |
+| [Status tracker](project/status.md) | See what is done, partly done, missing, or waiting for a decision |
+| [Use cases](project/use-cases.md) | See what the Hub is for, how to try each case, and which cases are not covered |
+| [Conclusion](project/conclusion.md) | Get the main conclusions and next steps |
+| [Reference synthesis](project/reference-synthesis.md) | See what the source material means for the Hub |
+
+## Evidence
+
+| Document | Read it to |
+| --- | --- |
+| [Claims and measurements](evidence/measurements.md) | Compare each claim with the measured value, with plots, and see which claims do not hold |
+| [Simulation results](evidence/results.md) | See the measured numbers and how to reproduce them |
 
 ## Design
 
@@ -43,6 +52,6 @@ New here? Start with the [poster](poster.md), then see on the [scope page](scope
 | --- | --- |
 | [AI agents and ML baseline](guides/ai-agents.md) | Use the Python package and know its safety boundaries |
 | [Deployment](guides/deployment.md) | Install, check, and remove the delivery package |
-| [PyPI page](pypi.md) | See the short introduction shown on PyPI |
+| [PyPI page](guides/pypi.md) | See the short introduction shown on PyPI |
 
-The source PDFs are listed in the [reference library](../references/README.md). The simulation programs are described in [simulations](../simulations/README.md), and the C++ programs in [native](../native/README.md).
+The source PDFs are listed in the [reference library](../references/README.md). The simulation programs are described in [simulations](../external-models/README.md), and the C++ programs in [native](../native/README.md).

@@ -18,9 +18,9 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Protocol
 
-from security_hub.agents.governance import GovernanceAgent
-from security_hub.agents.grants import GrantAuthority
-from security_hub.agents.incidents import Action, Incident, IncidentAgent, SubjectType
+from security_hub.agents.identity.governance import GovernanceAgent
+from security_hub.agents.identity.grants import GrantAuthority
+from security_hub.agents.analysis.incidents import Action, Incident, IncidentAgent, SubjectType
 from security_hub.checks import is_name
 from security_hub.hub.audit.audit_log import AuditLog, LogPlace
 from security_hub.hub.network_functions.sba_proxy import SignalingReport

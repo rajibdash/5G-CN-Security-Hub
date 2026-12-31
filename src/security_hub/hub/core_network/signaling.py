@@ -32,7 +32,7 @@ import time
 from collections.abc import Callable, Collection, Mapping
 from typing import Protocol
 
-from security_hub.agents.incidents import IncidentAgent
+from security_hub.agents.analysis.incidents import IncidentAgent
 from security_hub.checks import is_number
 
 from ..audit.audit_log import AuditLog

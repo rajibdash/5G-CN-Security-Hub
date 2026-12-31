@@ -28,7 +28,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from security_hub.agents.incidents import (
+from security_hub.agents.analysis.incidents import (
     IncidentAgent, Signal, SignalKind, Source, SubjectType,
 )
 from security_hub.checks import is_number, require_name

@@ -66,10 +66,10 @@ PARTS = (
     Part(
         "Part 1",
         "Project Poster",
-        "docs/poster.md",
+        "docs/poster/poster.md",
         "A visual summary of the whole project: the problem, the architecture, how a "
         "device gets access, the simulation results, and what exists today.",
-        image="docs/poster.svg",
+        image="docs/poster/poster.svg",
     ),
     Part(
         "Part 2",
@@ -217,53 +217,47 @@ PARTS = (
     Part(
         "Part 20",
         "Simulation Results",
-        "docs/results.md",
+        "docs/evidence/results.md",
         "Lists how many altered packets each protection mode let through, measured over "
         "five independent runs of 5,000 packets for each attack.",
     ),
     Part(
         "Part 21",
         "Claims and Measurements",
-        "docs/measurements.md",
+        "docs/evidence/measurements.md",
         "Compares each claim with the measured value, shows plots of the results, and names "
         "the claims that do not hold.",
     ),
     Part(
         "Part 22",
         "Use Cases",
-        "docs/use-cases.md",
+        "docs/project/use-cases.md",
         "Describes twelve uses of the Hub, how to try each one, the test that proves it, and "
         "the cases that are not covered.",
     ),
     Part(
         "Part 23",
         "Scope and Limitations",
-        "docs/scope.md",
+        "docs/project/scope.md",
         "Defines what the project covers and what it does not, lists its limitations and "
         "their consequences, compares the design with the code, and says who can use it.",
     ),
     Part(
         "Part 24",
         "Conclusion",
-        "docs/conclusion.md",
+        "docs/project/conclusion.md",
         "Summarizes what the design establishes, what the prototype shows, the limits "
         "of the work, and the recommended next steps.",
     ),
     Part(
         "Appendix A",
         "Security Reference Synthesis",
-        "docs/reference-synthesis.md",
+        "docs/project/reference-synthesis.md",
         "Summarizes the source publications, their limits, and what each one means for "
         "the Security Hub design.",
     ),
     Part(
         "Appendix B",
-        "Citations and BibTeX Entries",
-        "docs/citations.md",
-        "Lists entries for the standards, papers, and reports that the documents use.",
-    ),
-    Part(
-        "Appendix C",
         "Repository Guide and Sources",
         "README.md",
         "Lists the commands for getting started, the files in the repository, the "

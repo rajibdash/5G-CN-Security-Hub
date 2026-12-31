@@ -25,8 +25,8 @@ from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
 from typing import Protocol
 
-from security_hub.agents.governance import GovernanceAgent
-from security_hub.agents.grants import GrantAuthority, GrantDeadlineError, GrantError
+from security_hub.agents.identity.governance import GovernanceAgent
+from security_hub.agents.identity.grants import GrantAuthority, GrantDeadlineError, GrantError
 from security_hub.checks import is_name, require_name
 from security_hub.models import DecisionOutcome
 

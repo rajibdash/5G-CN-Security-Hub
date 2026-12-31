@@ -2,7 +2,7 @@
 
 """
 Author: Rajib Dash
-Description: Check the BibTeX entries in the documents: their form, their keys, and whether any is missing.
+Description: Check the BibTeX entry of the project in the README.
 """
 
 import re
@@ -10,7 +10,6 @@ from pathlib import Path
 from unittest import TestCase
 
 ROOT = Path(__file__).resolve().parents[2]
-PAGES = "README.md", "docs/citations.md"
 ENTRY = re.compile(r"^@(\w+)\{([a-zA-Z][\w.-]*),\n(.*?)^\}$", re.S | re.M)
 FIELD = re.compile(r"^  (\w+) +?= (\{.*\}|[a-z]{3}),?$")
 NEEDED = {
@@ -24,15 +23,12 @@ NEEDED = {
 
 class CitationTests(TestCase):
     def setUp(self) -> None:
-        if not (ROOT / "docs/citations.md").is_file():
-            self.skipTest("requires a repository checkout")
-        self.blocks = [
-            block for page in PAGES for block in re.findall(
-                r"^```bibtex\n(.*?)^```$", (ROOT / page).read_text(encoding="utf-8"), re.S | re.M)
-        ]
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.blocks = re.findall(r"^```bibtex\n(.*?)^```$", text, re.S | re.M)
         self.entries = [entry for block in self.blocks for entry in ENTRY.findall(block)]
 
     def test_every_entry_has_the_right_form(self) -> None:
+        self.assertEqual(len(self.entries), 1)
         self.assertEqual(sum(block.count("@") for block in self.blocks), len(self.entries))
         for kind, key, body in self.entries:
             with self.subTest(entry=key):
@@ -44,16 +40,3 @@ class CitationTests(TestCase):
                 names = [field[1] for field in fields if field]
                 self.assertEqual(len(names), len(set(names)))
                 self.assertLessEqual(NEEDED[kind], set(names))
-
-    def test_no_key_is_used_twice(self) -> None:
-        keys = [key.lower() for _, key, _ in self.entries]
-        self.assertEqual(len(keys), len(set(keys)))
-
-    def test_every_external_reference_has_an_entry(self) -> None:
-        text = (ROOT / "README.md").read_text(encoding="utf-8")
-        section = text.split("### External References", 1)[1].split("\n## ", 1)[0]
-        links = {link.rstrip("/)") for link in re.findall(r"https?://[^\s)?#]+", section)}
-        cited = {link.rstrip("/") for _, _, body in self.entries
-                 for link in re.findall(r"url += \{(.+)\}", body)}
-        self.assertGreater(len(links), 5)
-        self.assertEqual(links - cited, set())

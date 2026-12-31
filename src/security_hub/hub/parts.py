@@ -30,7 +30,7 @@ import json
 from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Any
 
-from security_hub.agents.incidents import Action
+from security_hub.agents.analysis.incidents import Action
 from security_hub.checks import is_number, require_name
 
 from .access.quarantine import DeviceState, QuarantineController

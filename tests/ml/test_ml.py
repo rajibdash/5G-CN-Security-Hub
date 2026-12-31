@@ -54,7 +54,7 @@ class MlTests(unittest.TestCase):
                 load_jsonl(path)
 
     def test_the_monitor_separates_normal_from_attacks(self) -> None:
-        examples = Path(__file__).resolve().parents[2] / "examples"
+        examples = Path(__file__).resolve().parents[2] / "examples/data"
         monitor = TrustMonitor(
             train_validated(load_jsonl(examples / "normal_telemetry.jsonl"))
         )

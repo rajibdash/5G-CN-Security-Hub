@@ -13,9 +13,12 @@ This is a research prototype of a Security Hub for 5G core networks. It is not a
 | `src/security_hub/` | The Python package: `hub`, `agents`, `clearance`, `ml`, `simulation` |
 | `native/` | The network functions and the gate in C++20. [native/README.md](native/README.md) maps each Python file to its C++ file |
 | `bpf/` | Filters for the Linux kernel, in C |
-| `tests/` | Tests, in the same folders as the package |
+| `tests/` | Tests, in the same folders as the package. `tests/native/` checks the C++ programs |
+| `examples/` | `demos/` to run, and the `data/` they use |
+| `external-models/` | Models for ProVerif, ns-3, and SGP4 |
+| `docs/` | `project/` (scope, status), `design/`, `guides/`, `evidence/` (claims, measurements, plots), and `poster/` |
 | `docs/design/security-hub-design.md` | The main design: interfaces H1 to H11, layers, messages, agents |
-| `docs/status.md` | What is done, partly done, and missing, each with an ID |
+| `docs/project/status.md` | What is done, partly done, and missing, each with an ID |
 | `validators.toml` | Each claim with the check that proves it |
 
 ## Commands
@@ -46,6 +49,6 @@ ruff check . && pyright                       # Style and types
 - Each code file starts with its author and a description. Each function in `src/` has a docstring.
 - A new file needs a line in the README tree. A new document also needs one in `docs/README.md`, and a new Python file of the Hub one in `native/README.md`.
 - After a change in `docs/diagrams/`, run `scripts/release/render_diagrams.py`.
-- A new number in `docs/measurements.md` needs an entry in `validators.toml`.
+- A new number in `docs/evidence/measurements.md` needs an entry in `validators.toml`.
 - Write documents in short, plain sentences, and add a line to `CHANGELOG.md`.
 - Report a vulnerability as described in [SECURITY.md](SECURITY.md), not in an issue.

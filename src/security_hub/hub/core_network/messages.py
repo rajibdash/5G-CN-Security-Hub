@@ -11,7 +11,7 @@ Each name of a field or value below is copied from the OpenAPI files of Release 
 - NWDAF: TS 29.520, ``Nnwdaf_EventsSubscription``
 - RAN alarms: TS 28.111; crossed thresholds: TS 28.532; counter names: TS 28.552
 
-``tests/network_functions/test_core_network.py`` compares the messages with these files if
+``tests/hub/core_network/test_core_network.py`` compares the messages with these files if
 they are at hand. The files themselves are not in this repository, because they belong to 3GPP.
 
 A sender may add fields that this module does not know, so they are ignored. A field that the

@@ -67,7 +67,7 @@ flowchart TB
 | May connect an agent | No (`device_not_enrolled_for_agents`), and its own filter stays locked | With an approved code hash, a grant, and governance |
 | Checked again | At every monitor report | At every monitor report, against 0.95 |
 
-Both limits are in the policy file ([examples/access_policy.json](../../examples/access_policy.json)). The policy refuses a file in which the limit for devices with agents is lower than the general one.
+Both limits are in the policy file ([examples/data/access_policy.json](../../examples/data/access_policy.json)). The policy refuses a file in which the limit for devices with agents is lower than the general one.
 
 ## 6. When the network changes during a clearance
 

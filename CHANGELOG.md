@@ -7,7 +7,7 @@
 - Upgrade the Hub and its devices together. The answer to `/v1/state` has a new field, and a device with this version does not open its socket filter without it.
 - Each agent now needs an allowed connection before the socket filter opens for it. A cleared device alone is not enough.
 - A program that has its own socket filter class needs `withdraw_all`, and its `set_cleared` gets the age of the answer as a second argument. One that has its own gateway class needs `cleared_agents`.
-- Imports from `security_hub.hub` stay the same. Imports of a module inside it change, because the modules are now in folders:
+- Imports from `security_hub.hub` and `security_hub.agents` stay the same. Imports of a module inside them change, because the modules are now in folders:
 
 | Before | Now |
 | --- | --- |
@@ -16,6 +16,8 @@
 | `security_hub.hub.ntn`, `orbit` | `security_hub.hub.satellite.` and the same name |
 | `security_hub.hub.audit` | `security_hub.hub.audit.audit_log` |
 | `security_hub.hub.witness` | `security_hub.hub.audit.witness` |
+| `security_hub.agents.governance`, `grants`, `guardrails`, `registry`, `revocations` | `security_hub.agents.identity.` and the same name |
+| `security_hub.agents.incidents`, `intent`, `investigation`, `local_inference`, `network_analysis`, `ota_simulation`, `placement`, `telemetry`, `translator` | `security_hub.agents.analysis.` and the same name |
 
 `security_hub.hub.service` did not move.
 
@@ -46,19 +48,22 @@
 
 ### Added
 
-- Several Hubs that work as one (`security_hub.hub.cluster`): three keepers store every decision, and another Hub takes over in 3 to 4 seconds. See the [design](docs/design/several-hubs.md), `examples/run_cluster_demo.py`, and `scripts/measure/measure_cluster.py`.
+- Several Hubs that work as one (`security_hub.hub.cluster`): three keepers store every decision, and another Hub takes over in 3 to 4 seconds. See the [design](docs/design/several-hubs.md), `examples/demos/run_cluster_demo.py`, and `scripts/measure/measure_cluster.py`.
+- **Folders have clearer names.** Documents are in `docs/project`, `docs/evidence`, `docs/poster`, `docs/design`, and `docs/guides`. Examples are split into `examples/demos` and `examples/data`. `simulations` is now `external-models`. The tests of the Hub are in the same folders as its code, and those of the C++ programs in `tests/native`.
+- **Changed imports:** the agent modules moved to `security_hub.agents.identity` and `security_hub.agents.analysis`. Names imported from `security_hub.agents` itself work as before.
+- Fixed: the tests stopped with an import error when they were started with `discover -s tests`, as the CI does. The type check needed packages that the CI did not install. One test needed a file that the source archive does not have, which stopped the delivery check.
+- Removed the page with BibTeX entries for the sources. The entry for this project stays in the README.
 - `AGENTS.md` with the rules and commands for AI tools, and quick links at the top of the README.
 - `validators.toml` links each claim to its proof, and `scripts/data/validate_claims.py` checks all of them offline in seconds.
-- Signaling between the Hub, the RAN, and the core (`security_hub.hub.core_network`): slice authentication with EAP-TLS, events of the AMF, SMF, and NWDAF, reports of a gNB, and withdrawals over RADIUS and TLS. `CoreSignaling` and `ConnectedHub` join it to a running Hub. See `examples/run_signaling_demo.py`.
+- Signaling between the Hub, the RAN, and the core (`security_hub.hub.core_network`): slice authentication with EAP-TLS, events of the AMF, SMF, and NWDAF, reports of a gNB, and withdrawals over RADIUS and TLS. `CoreSignaling` and `ConnectedHub` join it to a running Hub. See `examples/demos/run_signaling_demo.py`.
 - `HubService.withdraw` returns a device to quarantine when the core reports something about it.
 - The [main design](docs/design/security-hub-design.md) shows every interface, protocol stack, message, and agent, with 17 PlantUML diagrams in `docs/diagrams/`, and compares the project with TS 33.501.
 - The gate of the AI domain in C++, state that survives a restart, several threads, and IPv6 for the C++ programs. `RemoteGate` connects the Hub to that gate.
-- BibTeX entries for the sources, on the [citations page](docs/citations.md).
-- Agents that work together from a question to a decision: `TelemetryStore`, `InvestigationAgent`, `IncidentAgent`, and the `IncidentDesk`, with `examples/run_agents_demo.py`. Only an operator can block or isolate.
+- Agents that work together from a question to a decision: `TelemetryStore`, `InvestigationAgent`, `IncidentAgent`, and the `IncidentDesk`, with `examples/demos/run_agents_demo.py`. Only an operator can block or isolate.
 - A [security design](docs/design/ps-and-ai-domain-security.md) for all functions of the 5G SA core, the PS domain, and the AI domain, with 31 attacks by AI agents on devices and at edge sites.
-- `AiDomainGate`: checks what AI agents ask of the network through the AI domain, with `examples/run_ai_domain_demo.py`.
-- `VoiceGuard`: checks registrations, calls, and flows of voice over 5G (VoNR), prepared for 6G, with a [design](docs/design/voice-security.md), `examples/run_voice_demo.py`, and `scripts/measure/measure_voice.py`.
-- `HubParts`: the running Hub now also serves the voice guard, the AI domain gate, network functions, and the incident desk, with `examples/run_whole_hub_demo.py`. A device that loses its clearance loses its calls and the changes of its agents in the same request.
+- `AiDomainGate`: checks what AI agents ask of the network through the AI domain, with `examples/demos/run_ai_domain_demo.py`.
+- `VoiceGuard`: checks registrations, calls, and flows of voice over 5G (VoNR), prepared for 6G, with a [design](docs/design/voice-security.md), `examples/demos/run_voice_demo.py`, and `scripts/measure/measure_voice.py`.
+- `HubParts`: the running Hub now also serves the voice guard, the AI domain gate, network functions, and the incident desk, with `examples/demos/run_whole_hub_demo.py`. A device that loses its clearance loses its calls and the changes of its agents in the same request.
 - `VoiceProxy`: emergency calls start and go on while the Hub is down. `LabCore` models sessions for emergency calls.
 - `AuditLog.read_on`: a reader gets only the new records, verified. The incident desk uses it and no longer reads the whole log each time.
 - `IncidentDesk.decide` can check that a grant belongs to the person who sent it.
@@ -71,7 +76,7 @@
 - `Guardrails` for agents: an emergency stop, a budget, an automatic stop after refusals, and checks of input and output.
 - `SlowAttemptDetector` notices rare refused requests by adding them up over many windows.
 - `train_validated`: training with a daily profile, the influence of the load, an alarm limit from separate data, and a test on new data. It refuses data that contains many unusual events, and a large change against the previous model.
-- [Claims and measurements](docs/measurements.md) with plots, and [use cases](docs/use-cases.md).
+- [Claims and measurements](docs/evidence/measurements.md) with plots, and [use cases](docs/project/use-cases.md).
 - `SeveralWatchdogs`: slice watchdogs on different hosts, so that one of them may fail together with the Hub.
 - `HubService.enroll` replaces the lists of slices and agent devices while the Hub runs. Only the devices that the change affects return to quarantine.
 - `scripts/measure/measure_endurance.py` measures many path reports at once, a silent watchdog, and a long run.
@@ -79,11 +84,11 @@
 - A lab proxy that watches signaling (`security_hub.hub.network_functions.sba_proxy`), and an XDP filter that separates network functions (`bpf/sba_segments.bpf.c`).
 - An NRF, a producer, and a proxy that run over HTTP/2 and mutual TLS (`security_hub.hub.network_functions.sba_service`), with the paths, tokens, certificates, and errors of 3GPP as far as the lab uses them. They need the new optional extra `sba`.
 - The proxy [in C++](native/README.md), with the same tests as the Python version, a fuzz test, and a comparison in the benchmark.
-- A [scope page](docs/scope.md): what is in scope and what is not, the limitations and their consequences, what the design recommends, what is built or missing, what the AI part is, and who can use the project.
+- A [scope page](docs/project/scope.md): what is in scope and what is not, the limitations and their consequences, what the design recommends, what is built or missing, what the AI part is, and who can use the project.
 - A [threat and risk analysis](docs/design/threat-and-risk-analysis.md). CI also checks the packages for known vulnerabilities.
 - Isolations of network functions can be stored, so that they survive a restart of the NRF.
 - `scripts/measure/measure_sba.py` measures what the checks between network functions cost and stop. It needs the `sba` extra.
-- The poster is also available as a [JPEG](docs/poster.jpg).
+- The poster is also available as a [JPEG](docs/poster/poster.jpg).
 
 ### Fixed
 
@@ -123,13 +128,13 @@
 ### Added
 
 - A stricter trust limit for devices with AI agents (0.95 against 0.90), `AccessContext.runs_agents`, and `PsDomainGateway(agent_devices=...)` for the operator's list of devices that may run agents.
-- The delivery ZIP includes `simulations/`, which the documents link to.
+- The delivery ZIP includes `external-models/`, which the documents link to.
 - A [defense-in-depth document](docs/design/defense-in-depth.md) for each layer, with what happens when the network changes during a clearance.
 - `QuarantineController.return_for_clearance`.
 - `SliceWatchdog.close` stops its threads.
 - `SliceWatchdog` and `RemoteSlices`: a watchdog on another host withdraws every slice about 15 seconds after the Hub stops renewing it. A [design document](docs/design/hub-outage-security.md) describes the threats while the Hub is down, and `scripts/measure/measure_outage.py` measures them.
 - A test and a measurement under overload: with twice as many clients as the Hub accepts, no check is skipped.
-- [Simulations](simulations/README.md) of the satellite rules with SGP4, ProVerif, and ns-3, with their results in the TN-NTN design and further satellite challenges.
+- [Simulations](external-models/README.md) of the satellite rules with SGP4, ProVerif, and ns-3, with their results in the TN-NTN design and further satellite challenges.
 - `AuditLog.records` yields the verified records.
 - Type checking with Pyright and linting with Ruff in CI. All 222 type errors are fixed.
 - A TN-NTN section in the README with the checks and the open debt.
@@ -221,7 +226,7 @@ The Python code is the same as in 0.2.0.
 - Files that keep device states, revoked grants, and used tokens across a restart; archives and a retention limit for the audit log.
 - A monitor that measures the trust and risk scores for the Hub.
 - Six agents that verify the repository, and three AI reviewer definitions.
-- `security-hub-score-telemetry`, the `cipher_app_auth` protection mode, records of failed and cancelled runs, and measured [results](docs/results.md).
+- `security-hub-score-telemetry`, the `cipher_app_auth` protection mode, records of failed and cancelled runs, and measured [results](docs/evidence/results.md).
 - A [security policy](SECURITY.md), weekly dependency updates, and CodeQL code scanning.
 - README sections for the vision, objectives, and goals, the conclusion, a disclaimer, and the author and license.
 - An explanation for every class and function, enforced by a test.
@@ -246,7 +251,7 @@ The Python code is the same as in 0.2.0.
 | Before | Now |
 | --- | --- |
 | `docs/README.md` | `docs/design/security-hub-design.md` |
-| `examples/run_simulation.py` | `examples/run_clearance_demo.py` |
+| `examples/run_simulation.py` | `examples/demos/run_clearance_demo.py` |
 | `models/ota-simulation-anomaly-v1.json` | `src/security_hub/ml/pretrained/ota-simulation-anomaly-v2.json` |
 | `src/security_hub/agents/behavior.py` | `src/security_hub/clearance/behavior.py` |
 | `src/security_hub/agents/device_agent.py` | `src/security_hub/clearance/device_agent.py` |

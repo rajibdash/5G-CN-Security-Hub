@@ -20,9 +20,9 @@ from security_hub.agents import (
     PlacementPolicy,
     TelemetryStore,
 )
-from security_hub.agents import telemetry
-from security_hub.agents.investigation import Investigation
-from security_hub.agents.translator import window_seconds
+from security_hub.agents.analysis import telemetry
+from security_hub.agents.analysis.investigation import Investigation
+from security_hub.agents.analysis.translator import window_seconds
 from security_hub.ml.detector import RobustBaselineDetector
 from security_hub.models import (
     AnomalyAssessment,

@@ -8,7 +8,7 @@ This document proposes a Network Security Hub that assesses and clears devices b
 
 ## Security technology recommendations
 
-These are recommendations for an operator's network, not a list of what this repository contains. The [scope page](../scope.md) compares them with the code.
+These are recommendations for an operator's network, not a list of what this repository contains. The [scope page](../project/scope.md) compares them with the code.
 
 | Layer | Recommended technologies |
 | --- | --- |
@@ -76,7 +76,7 @@ The architecture should be implemented with layered security technologies rather
 
 ## Current Best Thinking
 
-The goal is an end-to-end security architecture for public safety, mission-critical communications, and telecom infrastructure. The scope of this design, which is wider than the [scope of the code](../scope.md#scope), covers 4G/LTE, 5G, RAN, EPC/5GC, IMS, OSS/BSS, and Non-Terrestrial Networks (NTN).
+The goal is an end-to-end security architecture for public safety, mission-critical communications, and telecom infrastructure. The scope of this design, which is wider than the [scope of the code](../project/scope.md#scope), covers 4G/LTE, 5G, RAN, EPC/5GC, IMS, OSS/BSS, and Non-Terrestrial Networks (NTN).
 
 - **Path to 6G:** the same security infrastructure should scale and extend to __6G security__, because 6G targets AI-based network operation across cluster deployments.
 - **Larger attack surface:** AI-based access and operation add attack surfaces across existing network services and applications. Security policies must therefore adapt to changes in network state and AI-agent behaviour. This also applies to hybrid models that use vendor- or operator-specific information for authorization.
@@ -368,7 +368,7 @@ flowchart LR
 
 Some programs stay outside on purpose: the NRF and the signaling proxy, because the core must work without the Hub; the trust monitor, so that whoever controls the Hub's requests does not also produce the scores; and the watchdog and the audit witness, because they must survive the Hub.
 
-To see it: `python examples/run_whole_hub_demo.py`. Tests: [test_parts.py](../../tests/hub/test_parts.py).
+To see it: `python examples/demos/run_whole_hub_demo.py`. Tests: [test_parts.py](../../tests/hub/test_parts.py).
 
 ##### 5GC function coverage table
 
@@ -584,7 +584,7 @@ EN-DC security context and key derivation are EPS-based under TS 33.401. Do not 
 
 Assess failures of the LTE anchor, NR leg, backhaul, EPC, MC server, identity/KMS, and Hub independently. Provide redundant services and diverse failure domains where feasible; EN-DC itself is not independent redundancy. Define and test latency, jitter, loss, and call-setup budgets under peak load and failover, including security overhead, group rekey, revoked-member exclusion, mobility, NR release, downgrade detection, and missing or stale telemetry.
 
-Pre-approve narrowly scoped, time-limited degraded operation and audited break-glass procedures. Do not fail open to unrestricted new or elevated access, silently downgrade encryption, or tear down an ongoing critical call solely because the Hub is unreachable. (The lab version is stricter for on-device AI agents: their connections end within seconds without the Hub. See Q5 in the [status tracker](../status.md#needs-more-design-information).) Offline/direct mode or LMR interworking is available only when separately supported, engineered, and tested; it is not an automatic EN-DC feature.
+Pre-approve narrowly scoped, time-limited degraded operation and audited break-glass procedures. Do not fail open to unrestricted new or elevated access, silently downgrade encryption, or tear down an ongoing critical call solely because the Hub is unreachable. (The lab version is stricter for on-device AI agents: their connections end within seconds without the Hub. See Q5 in the [status tracker](../project/status.md#needs-more-design-information).) Offline/direct mode or LMR interworking is available only when separately supported, engineered, and tested; it is not an automatic EN-DC feature.
 
 #### Standards references for EN-DC and MC security
 
@@ -608,7 +608,7 @@ The Hub integrations above are proposal-specific and need deployment-specific th
 
 This chapter shows every message between the Hub and a network, layer by layer: who sends it, over which interface, with which content, and how it is protected. Each table says whether a message comes from a standard or from this project, and whether it is built.
 
-- **Built** means: the code sends and reads this message, and a test does so over a real connection. `python examples/run_signaling_demo.py` prints each one.
+- **Built** means: the code sends and reads this message, and a test does so over a real connection. `python examples/demos/run_signaling_demo.py` prints each one.
 - **3GPP only** means: the network sends it, this project does not. It is listed to show what happens below and around the Hub.
 - All names come from the published standards of Release 18. The JSON messages were checked against 3GPP's own schema files.
 

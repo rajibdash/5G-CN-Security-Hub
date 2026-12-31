@@ -23,7 +23,7 @@ from typing import Any
 import measure_hub
 from measure_hub import AUDIT_KEY, CLIENTS, DEVICES, ROOT, Lab, hub
 
-sys.path.insert(0, str(ROOT / "examples"))
+sys.path.insert(0, str(ROOT / "examples/demos"))
 
 from run_ntn_demo import ground_path, leo_path  # noqa: E402
 

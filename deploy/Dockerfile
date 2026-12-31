@@ -14,4 +14,4 @@ COPY examples/ examples/
 
 USER hub
 VOLUME /data
-CMD ["security-hub-run-ota", "examples/ota_packet_scenario.json", "--demo-context", "--no-pacing", "--output-dir", "/data/ota"]
+CMD ["security-hub-run-ota", "examples/data/ota_packet_scenario.json", "--demo-context", "--no-pacing", "--output-dir", "/data/ota"]

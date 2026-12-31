@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
-from security_hub.agents.incidents import Signal, SignalKind, Source, SubjectType
+from security_hub.agents.analysis.incidents import Signal, SignalKind, Source, SubjectType
 from security_hub.hub.network_functions.sba_proxy import SignalingReport
 from security_hub.ml.slow_attempts import SlowAttemptDetector
 

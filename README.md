@@ -13,17 +13,17 @@
 <p align="center">
   <a href="#getting-started"><strong>Install</strong></a> ·
   <a href="docs/design/security-hub-design.md">Design</a> ·
-  <a href="docs/use-cases.md">Use cases</a> ·
-  <a href="docs/measurements.md">Claims</a> ·
-  <a href="docs/status.md">Status</a> ·
-  <a href="docs/scope.md">Limits</a> ·
+  <a href="docs/project/use-cases.md">Use cases</a> ·
+  <a href="docs/evidence/measurements.md">Claims</a> ·
+  <a href="docs/project/status.md">Status</a> ·
+  <a href="docs/project/scope.md">Limits</a> ·
   <a href="SECURITY.md">Security</a> ·
   <a href="#citation">Cite</a>
 </p>
 
 <p align="center"><strong>Author:</strong> Rajib Dash</p>
 
-<p align="center"><a href="docs/poster.md"><img src="docs/poster.svg" width="900" alt="Project poster. The Security Hub advises the 5G core and stays outside the user-data path. Devices connect over a ground cell or a satellite. A device starts in quarantine, shows evidence, and reaches production when every check passes; it loses access when trust drops. Network functions need a token for each service, and a producer checks the subscriber too. Another diagram shows the ten connections of a proposed 6G AI domain, and one more how a gate checks what AI agents ask of the network. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
+<p align="center"><a href="docs/poster/poster.md"><img src="docs/poster/poster.svg" width="900" alt="Project poster. The Security Hub advises the 5G core and stays outside the user-data path. Devices connect over a ground cell or a satellite. A device starts in quarantine, shows evidence, and reaches production when every check passes; it loses access when trust drops. Network functions need a token for each service, and a producer checks the subscriber too. Another diagram shows the ten connections of a proposed 6G AI domain, and one more how a gate checks what AI agents ask of the network. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
 
 <p align="center"><em>Select the poster for the detailed version.</em></p>
 
@@ -86,7 +86,7 @@ baseline subscriber authentication, authorization, and ongoing security monitori
 | A design, a lab prototype, tests, simulations, and measurements on synthetic data | A 5G core, a radio, or a product for a live network |
 | Alignment with 3GPP and NIST as a design aim | Certification or a statement of compliance |
 
-The [scope page](docs/scope.md) defines the limits in detail, with the consequence of each limitation.
+The [scope page](docs/project/scope.md) defines the limits in detail, with the consequence of each limitation.
 
 ### Vision, Objectives, and Goals
 
@@ -96,7 +96,7 @@ people stay in control of every decision that AI supports.
 **Objectives:** what the project works toward
 
 1. Add a security layer to 5G Core networks that supports the 3GPP security controls and does not replace them.
-2. Stay outside the user-data path, so that a fault in the Hub does not stop the network's own data, nor emergency calls. A network that uses the voice guard cannot start normal calls meanwhile. AI agents on a device are the exception: without the Hub they lose access within seconds ([Q5](docs/status.md#needs-more-design-information)).
+2. Stay outside the user-data path, so that a fault in the Hub does not stop the network's own data, nor emergency calls. A network that uses the voice guard cannot start normal calls meanwhile. AI agents on a device are the exception: without the Hub they lose access within seconds ([Q5](docs/project/status.md#needs-more-design-information)).
 3. Give each device and AI agent only the access it needs, for a short time, and withdraw it when trust is lost.
 4. Keep AI advisory: it supplies evidence, and the responsible network function or operator decides.
 5. Prepare for post-quantum cryptography and 6G without a redesign.
@@ -107,14 +107,14 @@ people stay in control of every decision that AI supports.
 | --- | --- |
 | Refuse every device without a verified identity, fresh evidence, and enough trust | Works in the lab |
 | Keep on-device agents off the PS domain until their device is cleared | Works in a Linux kernel; not tested on a device |
-| Measure how well each kind of protection stops altered packets | Done in simulation; see the [results](docs/results.md) |
+| Measure how well each kind of protection stops altered packets | Done in simulation; see the [results](docs/evidence/results.md) |
 | Record every access decision so that later changes are noticed | Works in the lab |
 | Keep an AI agent that turns against the network within narrow limits | Works in the lab, for [31 attacks](docs/design/ps-and-ai-domain-security.md); not connected to an AI domain |
 | Protect voice calls over 5G (VoNR), and prepare for 6G | Works in the lab for [the steps of a call](docs/design/voice-security.md); data hidden in the shape of speech is not noticed; not connected to an IMS |
 | Let software of another project use the network functions | The AUSF of free5GC, unchanged, works with the lab NRF and UDM through an [adapter](docs/design/zero-trust-sba.md#12-test-with-an-open-source-5g-core) |
-| Notice attacks with agents, and let a person decide | Works in simulation for forbidden attempts, not for quiet theft; see the [measurements](docs/measurements.md) |
+| Notice attacks with agents, and let a person decide | Works in simulation for forbidden attempts, not for quiet theft; see the [measurements](docs/evidence/measurements.md) |
 | Keep the protection when a device moves between ground and satellite networks | Works on simulated orbits; [open-source tests](docs/design/ntn-security.md#tasks) are planned |
-| Connect the Hub to a 5G Core and test it with an operator | Not started; needs [outside decisions](docs/status.md#needs-more-design-information) |
+| Connect the Hub to a 5G Core and test it with an operator | Not started; needs [outside decisions](docs/project/status.md#needs-more-design-information) |
 
 ### Operational Resilience
 
@@ -215,24 +215,24 @@ python -m unittest discover -s tests
 
 | Task | Command |
 | --- | --- |
-| See a device leave quarantine and its agents reach the PS domain | `python examples/run_hub_demo.py` |
-| See which ground and satellite handovers are accepted | `python examples/run_ntn_demo.py` |
-| See how agents notice a slow attack, and how a person decides | `python examples/run_agents_demo.py` |
-| See how network functions check each other, and how one is isolated | `python examples/run_zero_trust_sba_demo.py` |
-| See what stops an AI agent that acts through the AI domain | `python examples/run_ai_domain_demo.py` |
-| See what stops attacks on voice calls | `python examples/run_voice_demo.py` |
-| See the whole Hub at work: one loss of trust ends calls and agent changes, not an emergency call | `python examples/run_whole_hub_demo.py` |
-| See a second Hub take over when the first one fails (clearance extra) | `python examples/run_cluster_demo.py` |
-| See every message between the Hub, a gNB, and the core (sba extra) | `python examples/run_signaling_demo.py` |
+| See a device leave quarantine and its agents reach the PS domain | `python examples/demos/run_hub_demo.py` |
+| See which ground and satellite handovers are accepted | `python examples/demos/run_ntn_demo.py` |
+| See how agents notice a slow attack, and how a person decides | `python examples/demos/run_agents_demo.py` |
+| See how network functions check each other, and how one is isolated | `python examples/demos/run_zero_trust_sba_demo.py` |
+| See what stops an AI agent that acts through the AI domain | `python examples/demos/run_ai_domain_demo.py` |
+| See what stops attacks on voice calls | `python examples/demos/run_voice_demo.py` |
+| See the whole Hub at work: one loss of trust ends calls and agent changes, not an emergency call | `python examples/demos/run_whole_hub_demo.py` |
+| See a second Hub take over when the first one fails (clearance extra) | `python examples/demos/run_cluster_demo.py` |
+| See every message between the Hub, a gNB, and the core (sba extra) | `python examples/demos/run_signaling_demo.py` |
 | Check every claim of this project offline, in seconds (Python 3.11 or later) | `python scripts/data/validate_claims.py` |
 | Connect the AUSF of an open-source 5G core | `python scripts/measure/measure_core.py --ausf PATH --commit ID` |
 | Run the network functions in C++ | See [native](native/README.md) |
-| Train a telemetry baseline | `security-hub-train-baseline examples/normal_telemetry.jsonl baseline-model.json` |
-| Score new telemetry with it | `security-hub-score-telemetry baseline-model.json examples/mixed_telemetry.jsonl` |
-| Run the bit-flip simulation | `security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing` |
+| Train a telemetry baseline | `security-hub-train-baseline examples/data/normal_telemetry.jsonl baseline-model.json` |
+| Score new telemetry with it | `security-hub-score-telemetry baseline-model.json examples/data/mixed_telemetry.jsonl` |
+| Run the bit-flip simulation | `security-hub-run-ota examples/data/ota_packet_scenario.json --demo-context --no-pacing` |
 | Draw the plots of the measurements again | `python scripts/measure/draw_plots.py` |
 | Verify the repository | `security-hub-verify-repo` |
-| Run the signed device clearance demo | `python -m pip install -e '.[clearance]'`, then `python examples/run_clearance_demo.py` |
+| Run the signed device clearance demo | `python -m pip install -e '.[clearance]'`, then `python examples/demos/run_clearance_demo.py` |
 
 This is a research prototype, not a production security product. See the [AI agents guide](docs/guides/ai-agents.md) for its safety boundaries.
 
@@ -251,9 +251,9 @@ This is a research prototype, not a production security product. See the [AI age
 | Is network behavior unusual? | `ml` | Learns a baseline for each hour and load, tests it, and scores telemetry or simulation reports |
 | What happens when bits are flipped in transit? | `simulation` | Compares four kinds of protection on synthetic packets |
 
-`run_hub_service_demo.py` runs the Hub as a lab service: a device and a monitor connect over mutual TLS, each with its own certificate. With [several Hubs](docs/design/several-hubs.md), another one takes over when the active one fails. That was tested on one computer, not yet on separate hosts (N1 in the [status tracker](docs/status.md#partially-done)).
+`run_hub_service_demo.py` runs the Hub as a lab service: a device and a monitor connect over mutual TLS, each with its own certificate. With [several Hubs](docs/design/several-hubs.md), another one takes over when the active one fails. That was tested on one computer, not yet on separate hosts (N1 in the [status tracker](docs/project/status.md#partially-done)).
 
-**Which languages?** The decisions are written in Python, where clarity matters more than speed. The on-device socket filter runs inside the Linux kernel, so it is written in [C as an eBPF program](bpf/ps_domain_filter.bpf.c). The NRF, the UDM, the proxy, and the gate for AI agents take part in every request, so they also exist in [C++](native/README.md), where they answer about four times as fast ([measurements](docs/measurements.md#requests-between-network-functions)).
+**Which languages?** The decisions are written in Python, where clarity matters more than speed. The on-device socket filter runs inside the Linux kernel, so it is written in [C as an eBPF program](bpf/ps_domain_filter.bpf.c). The NRF, the UDM, the proxy, and the gate for AI agents take part in every request, so they also exist in [C++](native/README.md), where they answer about four times as fast ([measurements](docs/evidence/measurements.md#requests-between-network-functions)).
 
 ## Ground and Satellite Networks (TN-NTN)
 
@@ -290,7 +290,7 @@ measurements.
 
 ### Simulations
 
-Three independent tools checked the satellite rules. The programs are in [simulations](simulations/README.md).
+Three independent tools checked the satellite rules. The programs are in [simulations](external-models/README.md).
 
 | Tool | Result |
 | --- | --- |
@@ -298,7 +298,7 @@ Three independent tools checked the satellite rules. The programs are in [simula
 | ProVerif 2.05 | An attacker who holds a satellite base station learns the next key after an Xn handover, over an open N2 link, or when the key is not changed. The key stays secret after an N2 handover over IPsec, or a new key from the core. The Hub refuses exactly the first three. |
 | ns-3 3.49 | A satellite cell is about 35 dB easier to jam than a ground cell: a few milliwatts within 100 m are enough |
 
-OpenAirInterface, OCUDU, UERANSIM, Open5GS, Tamarin, 5G-LENA, and Simu5G were not run. The [simulations page](simulations/README.md#tools-that-were-not-run) says why.
+OpenAirInterface, OCUDU, UERANSIM, Open5GS, Tamarin, 5G-LENA, and Simu5G were not run. The [simulations page](external-models/README.md#tools-that-were-not-run) says why.
 
 ## When the Hub Is Down or Overloaded
 
@@ -326,16 +326,16 @@ When the network changes between the nonce and the evidence (a bad handover, a s
 
 ## Project Status
 
-Not every function of the design is built, and nothing was tested in a 5G network. The [scope page](docs/scope.md) compares the design with the code and says who can use it. The [status tracker](docs/status.md) lists every item with an ID, so progress can be followed over time:
+Not every function of the design is built, and nothing was tested in a 5G network. The [scope page](docs/project/scope.md) compares the design with the code and says who can use it. The [status tracker](docs/project/status.md) lists every item with an ID, so progress can be followed over time:
 
 | Section | What it lists |
 | --- | --- |
-| [Done](docs/status.md#done) | Working parts of the prototype |
-| [Partially done](docs/status.md#partially-done) | What works and what is still missing |
-| [Not done](docs/status.md#not-done) | Designed parts that have no code |
-| [Needs more design information](docs/status.md#needs-more-design-information) | Open questions, and who can answer them |
-| [Needs investigation](docs/status.md#needs-investigation) | Technical questions that a test or a study can answer |
-| [Limitations](docs/status.md#limitations) | Limits that apply to the current work |
+| [Done](docs/project/status.md#done) | Working parts of the prototype |
+| [Partially done](docs/project/status.md#partially-done) | What works and what is still missing |
+| [Not done](docs/project/status.md#not-done) | Designed parts that have no code |
+| [Needs more design information](docs/project/status.md#needs-more-design-information) | Open questions, and who can answer them |
+| [Needs investigation](docs/project/status.md#needs-investigation) | Technical questions that a test or a study can answer |
+| [Limitations](docs/project/status.md#limitations) | Limits that apply to the current work |
 
 ## Security
 
@@ -349,20 +349,19 @@ The [documentation index](docs/README.md) helps you choose where to start.
 
 | Document | Contents |
 | --- | --- |
-| [Project poster](docs/poster.md) | One-page visual summary of the problem, architecture, flows, results, and status |
+| [Project poster](docs/poster/poster.md) | One-page visual summary of the problem, architecture, flows, results, and status |
 | [Complete design document](docs/design/security-hub-design.md) | Main design: layered controls, network flows, zero-trust access, and vulnerability review |
 | [Full PDF edition](docs/security-hub-framework-design-for-5g-core-networks.pdf) | Consolidated, print-formatted documentation authored by Rajib Dash |
-| [Scope and limitations](docs/scope.md) | Which functions of the design are built, partly built, or missing, what the AI part is, and who can use this repository |
+| [Scope and limitations](docs/project/scope.md) | Which functions of the design are built, partly built, or missing, what the AI part is, and who can use this repository |
 | [Customer delivery guide](DELIVERY.md) | Package contents, installation, demonstrations, and limitations |
 | [Deployment guide](docs/guides/deployment.md) | Direct and container installation, checks, safe operation, and removal |
 | [AI agents and ML baseline](docs/guides/ai-agents.md) | How to use the package, what each agent does, and its safety boundaries |
 | [Changelog](CHANGELOG.md) | Changes in each version, including moved and renamed files |
-| [Use cases](docs/use-cases.md) | What the Hub is for, how to try each case, and what is not covered |
-| [Claims and measurements](docs/measurements.md) | Each claim with its measured value and plot, and whether it holds |
-| [Simulation results](docs/results.md) | Measured numbers and how to reproduce them |
-| [Conclusion](docs/conclusion.md) | Main conclusions, limits of the work, and recommended next steps |
-| [Security reference synthesis](docs/reference-synthesis.md) | Findings from the reference material and what they mean for the Hub |
-| [Citations and BibTeX entries](docs/citations.md) | Entries for the standards, papers, web pages, and reports that the documents use |
+| [Use cases](docs/project/use-cases.md) | What the Hub is for, how to try each case, and what is not covered |
+| [Claims and measurements](docs/evidence/measurements.md) | Each claim with its measured value and plot, and whether it holds |
+| [Simulation results](docs/evidence/results.md) | Measured numbers and how to reproduce them |
+| [Conclusion](docs/project/conclusion.md) | Main conclusions, limits of the work, and recommended next steps |
+| [Security reference synthesis](docs/project/reference-synthesis.md) | Findings from the reference material and what they mean for the Hub |
 
 ### Design Documents
 
@@ -417,7 +416,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── Dockerfile                                              # Container image for the command-line tools
 │   └── install.sh                                              # Verifies, installs, and smoke-tests the package
 ├── docs/
-│   ├── design/
+│   ├── design/                                                 # Architecture, protocols, and threats
 │   │   ├── 6g-access-stratum-security.md                       # 6G AS-security notes and diagrams
 │   │   ├── 6g-core-ai-infusion.md                              # AI integration architecture for the 6G Core
 │   │   ├── agentic-ai-identity-framework.md                    # Agent IAM design and implementation
@@ -433,7 +432,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── threat-and-risk-analysis.md                         # Threats, risks, detection, and reaction
 │   │   ├── voice-security.md                                   # Voice over 5G (VoNR) and 6G
 │   │   └── zero-trust-sba.md                                   # Zero trust between network functions
-│   ├── diagrams/                                               # PlantUML sources and drawings of the design document
+│   ├── diagrams/                                               # PlantUML sources and their drawings
 │   │   ├── act-ai-request.puml                                 # Every check of the gate, in order
 │   │   ├── act-ai-request.svg                                  # The drawing
 │   │   ├── act-device.puml                                     # The life of a device
@@ -469,60 +468,69 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── stack-user-plane.puml                               # Protocol stack of the user plane
 │   │   ├── stack-user-plane.svg                                # The drawing
 │   │   └── style.iuml                                          # The common look of all diagrams
-│   ├── guides/
+│   ├── evidence/                                               # Claims, measurements, and plots
+│   │   ├── plots/                                              # Drawn from docs/evidence/raw by draw_plots.py
+│   │   │   ├── agents-together.svg
+│   │   │   ├── altered-packets.svg
+│   │   │   ├── attacks-stopped.svg
+│   │   │   ├── rare-attempts.svg
+│   │   │   ├── request-rate.svg
+│   │   │   ├── request-time.svg
+│   │   │   ├── satellite-position.svg
+│   │   │   ├── time-to-cut-off.svg
+│   │   │   └── training.svg
+│   │   ├── raw/                                                # Unchanged output of each measurement
+│   │   │   ├── agents.txt                                      # What the agents notice
+│   │   │   ├── cluster.txt                                     # Takeover times with several Hubs
+│   │   │   ├── core.txt                                        # The AUSF of free5GC with the lab NRF and UDM
+│   │   │   ├── crypto.txt                                      # Cost of the algorithms
+│   │   │   ├── hub.txt                                         # Load and cut-off times of the Hub
+│   │   │   ├── ntn.txt                                         # Satellite position check
+│   │   │   ├── outage.txt                                      # What ends while the Hub is down
+│   │   │   ├── sba.txt                                         # Checks between network functions
+│   │   │   ├── training.txt                                    # Simple and validated training
+│   │   │   └── voice.txt                                       # Hidden data in voice flows
+│   │   ├── measurements.md                                     # Each claim with its measured value and plot
+│   │   └── results.md                                          # Measured simulation results
+│   ├── guides/                                                 # How to use, deploy, and install it
 │   │   ├── ai-agents.md                                        # AI agent and ML implementation guide
-│   │   └── deployment.md                                       # Deployment guide
-│   ├── measurements/                                           # Unchanged output of each measurement
-│   │   ├── agents.txt                                          # What the agents notice
-│   │   ├── cluster.txt                                         # Takeover times with several Hubs
-│   │   ├── core.txt                                            # The AUSF of free5GC with the lab NRF and UDM
-│   │   ├── crypto.txt                                          # Cost of the algorithms
-│   │   ├── hub.txt                                             # Load and cut-off times of the Hub
-│   │   ├── ntn.txt                                             # Satellite position check
-│   │   ├── outage.txt                                          # What ends while the Hub is down
-│   │   ├── sba.txt                                             # Checks between network functions
-│   │   ├── training.txt                                        # Simple and validated training
-│   │   └── voice.txt                                           # Hidden data in voice flows
-│   ├── plots/                                                  # Drawn from the measurements by draw_plots.py
-│   │   ├── agents-together.svg
-│   │   ├── altered-packets.svg
-│   │   ├── attacks-stopped.svg
-│   │   ├── rare-attempts.svg
-│   │   ├── request-rate.svg
-│   │   ├── request-time.svg
-│   │   ├── satellite-position.svg
-│   │   ├── time-to-cut-off.svg
-│   │   └── training.svg
+│   │   ├── deployment.md                                       # Deployment guide
+│   │   └── pypi.md                                             # Project page shown on PyPI
+│   ├── poster/                                                 # The project on one page
+│   │   ├── poster.jpg                                          # Poster image as JPEG, for sharing
+│   │   ├── poster.md                                           # One-page visual summary
+│   │   └── poster.svg                                          # Poster image shown in poster.md
+│   ├── project/                                                # Scope, state, and conclusions of the project
+│   │   ├── conclusion.md                                       # Conclusions and next steps
+│   │   ├── reference-synthesis.md                              # Summary of the reference material
+│   │   ├── scope.md                                            # Scope, limitations, and who can use it
+│   │   ├── status.md                                           # Status tracker
+│   │   └── use-cases.md                                        # What the Hub is for, and what is not covered
 │   ├── README.md                                               # Documentation index
-│   ├── citations.md                                            # BibTeX entries for the standards and papers
-│   ├── conclusion.md                                           # Conclusions and next steps
-│   ├── measurements.md                                         # Each claim with its measured value and plot
-│   ├── poster.md                                               # One-page visual summary
-│   ├── poster.jpg                                              # Poster image as JPEG, for sharing
-│   ├── poster.svg                                              # Poster image shown in poster.md
-│   ├── pypi.md                                                 # Project page shown on PyPI
-│   ├── reference-synthesis.md                                  # Summary of the reference material
-│   ├── results.md                                              # Measured simulation results
-│   ├── scope.md                                                # Scope, limitations, and who can use it
-│   ├── security-hub-framework-design-for-5g-core-networks.pdf  # PDF edition
-│   ├── status.md                                               # Status tracker
-│   └── use-cases.md                                            # What the Hub is for, and what is not covered
+│   └── security-hub-framework-design-for-5g-core-networks.pdf  # PDF edition
 ├── examples/
-│   ├── access_policy.json                                      # Example operator policy
-│   ├── mixed_telemetry.jsonl                                   # Normal events and simulated attacks to score
-│   ├── normal_telemetry.jsonl                                  # Synthetic benign telemetry
-│   ├── ota_packet_scenario.json                                # OTA simulation scenario
-│   ├── run_agents_demo.py                                      # Agents, from telemetry to a decision by a person
-│   ├── run_ai_domain_demo.py                                   # What stops an AI agent in the AI domain
-│   ├── run_clearance_demo.py                                   # Device clearance demo (clearance extra)
-│   ├── run_cluster_demo.py                                     # One of two Hubs fails, the other takes over (clearance extra)
-│   ├── run_hub_demo.py                                         # Quarantine and on-device agent demo
-│   ├── run_hub_service_demo.py                                 # Hub service over mutual TLS (clearance extra)
-│   ├── run_ntn_demo.py                                         # Ground and satellite handover demo
-│   ├── run_signaling_demo.py                                   # Every message between Hub, RAN, and core (sba extra)
-│   ├── run_voice_demo.py                                       # What stops attacks on voice calls
-│   ├── run_whole_hub_demo.py                                   # All parts of the Hub together (clearance extra)
-│   └── run_zero_trust_sba_demo.py                              # Zero trust between network functions demo
+│   ├── data/                                                   # Synthetic input and settings
+│   │   ├── access_policy.json                                  # Example operator policy
+│   │   ├── mixed_telemetry.jsonl                               # Normal events and simulated attacks to score
+│   │   ├── normal_telemetry.jsonl                              # Synthetic benign telemetry
+│   │   └── ota_packet_scenario.json                            # OTA simulation scenario
+│   └── demos/                                                  # Programs to try
+│       ├── run_agents_demo.py                                  # Agents, from telemetry to a decision by a person
+│       ├── run_ai_domain_demo.py                               # What stops an AI agent in the AI domain
+│       ├── run_clearance_demo.py                               # Device clearance demo (clearance extra)
+│       ├── run_cluster_demo.py                                 # One of two Hubs fails, the other takes over (clearance extra)
+│       ├── run_hub_demo.py                                     # Quarantine and on-device agent demo
+│       ├── run_hub_service_demo.py                             # Hub service over mutual TLS (clearance extra)
+│       ├── run_ntn_demo.py                                     # Ground and satellite handover demo
+│       ├── run_signaling_demo.py                               # Every message between Hub, RAN, and core (sba extra)
+│       ├── run_voice_demo.py                                   # What stops attacks on voice calls
+│       ├── run_whole_hub_demo.py                               # All parts of the Hub together (clearance extra)
+│       └── run_zero_trust_sba_demo.py                          # Zero trust between network functions demo
+├── external-models/                                            # Models that run in other tools: ProVerif, ns-3, and SGP4
+│   ├── README.md                                               # How to run the simulations, and the tools not run
+│   ├── compare_orbit_sgp4.py                                   # Orbit calculation against SGP4
+│   ├── handover_keys.pv                                        # ProVerif model of the handover keys
+│   └── ntn_jamming.cc                                          # ns-3 program: jamming a satellite cell (GPL-2.0-only)
 ├── native/                                                     # The network functions in C++
 │   ├── bench/
 │   │   └── bench.cpp                                           # Load client for the benchmark
@@ -571,10 +579,10 @@ The [documentation index](docs/README.md) helps you choose where to start.
 ├── scripts/
 │   ├── data/                                                   # Creates the example data and the results
 │   │   ├── generate_telemetry.py                               # Recreates the example telemetry
-│   │   ├── run_evidence.py                                     # Recreates docs/results.md
+│   │   ├── run_evidence.py                                     # Recreates docs/evidence/results.md
 │   │   └── validate_claims.py                                  # Checks every claim in validators.toml, offline
 │   ├── measure/                                                # Measures speed, load, and attacks
-│   │   ├── draw_plots.py                                       # Draws docs/plots from docs/measurements
+│   │   ├── draw_plots.py                                       # Draws docs/evidence/plots from docs/evidence/raw
 │   │   ├── measure_agents.py                                   # What the agents notice, and how often they are wrong
 │   │   ├── measure_cluster.py                                  # Kills, freezes, and stops the active one of two Hubs
 │   │   ├── measure_core.py                                     # Connects the AUSF of free5GC, an open-source core
@@ -591,30 +599,29 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       ├── build_pdf.py                                        # Builds the PDF edition
 │       ├── release_notes.py                                    # Checks a version tag and prints its notes
 │       └── render_diagrams.py                                  # Draws docs/diagrams with PlantUML
-├── simulations/
-│   ├── README.md                                               # How to run the simulations, and the tools not run
-│   ├── compare_orbit_sgp4.py                                   # Orbit calculation against SGP4
-│   ├── handover_keys.pv                                        # ProVerif model of the handover keys
-│   └── ntn_jamming.cc                                          # ns-3 program: jamming a satellite cell (GPL-2.0-only)
 ├── src/
 │   └── security_hub/
 │       ├── agents/                                             # Human-reviewed AI agents
+│       │   ├── analysis/                                       # Agents that look for something wrong
+│       │   │   ├── __init__.py
+│       │   │   ├── incidents.py                                # Joins signs from several sources into one incident
+│       │   │   ├── intent.py                                   # Non-executable intent plans
+│       │   │   ├── investigation.py                            # The chain from a question to an incident
+│       │   │   ├── local_inference.py                          # NF-local anomaly inference
+│       │   │   ├── network_analysis.py                         # Cross-NF analysis
+│       │   │   ├── ota_simulation.py                           # OTA report assessment
+│       │   │   ├── placement.py                                # Inference placement policy
+│       │   │   ├── telemetry.py                                # Recent events, for read-only requests
+│       │   │   └── translator.py                               # Read-only telemetry requests
+│       │   ├── identity/                                       # Who an agent is and what it may do
+│       │   │   ├── __init__.py
+│       │   │   ├── governance.py                               # Deny-by-default authorization
+│       │   │   ├── grants.py                                   # Short-lived agent grants
+│       │   │   ├── guardrails.py                               # Limits that hold even if an agent is misled
+│       │   │   ├── registry.py                                 # Finds agents by granted capability
+│       │   │   └── revocations.py                              # Revoked grants, in memory or shared
 │       │   ├── __init__.py
-│       │   ├── governance.py                                   # Deny-by-default authorization
-│       │   ├── grants.py                                       # Short-lived agent grants
-│       │   ├── guardrails.py                                   # Limits that hold even if an agent is misled
-│       │   ├── incidents.py                                    # Joins signs from several sources into one incident
-│       │   ├── intent.py                                       # Non-executable intent plans
-│       │   ├── investigation.py                                # The chain from a question to an incident
-│       │   ├── local_inference.py                              # NF-local anomaly inference
-│       │   ├── network_analysis.py                             # Cross-NF analysis
-│       │   ├── ota_simulation.py                               # OTA report assessment
-│       │   ├── placement.py                                    # Inference placement policy
-│       │   ├── registry.py                                     # Finds agents by granted capability
-│       │   ├── repository.py                                   # Repository verification agents
-│       │   ├── revocations.py                                  # Revoked grants, in memory or shared
-│       │   ├── telemetry.py                                    # Recent events, for read-only requests
-│       │   └── translator.py                                   # Read-only telemetry requests
+│       │   └── repository.py                                   # Repository verification agents
 │       ├── clearance/                                          # Device clearance (clearance extra)
 │       │   ├── __init__.py
 │       │   ├── behavior.py                                     # Behavioral baseline
@@ -730,40 +737,60 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── clearance/
 │   │   ├── __init__.py
 │   │   └── test_clearance.py                                   # Device clearance (clearance extra)
-│   ├── hub/
+│   ├── hub/                                                    # In the same folders as src/security_hub/hub
+│   │   ├── access/
+│   │   │   ├── __init__.py
+│   │   │   ├── test_quarantine.py                              # Policy, quarantine, and restarts
+│   │   │   └── test_slices.py                                  # Slices and their watchdogs
+│   │   ├── ai_domain/
+│   │   │   ├── __init__.py
+│   │   │   └── test_ai_domain.py                               # Attacks by AI agents through the AI domain
+│   │   ├── audit/
+│   │   │   ├── __init__.py
+│   │   │   └── test_audit.py                                   # Audit log and its witness
+│   │   ├── cluster/
+│   │   │   ├── __init__.py
+│   │   │   ├── test_cluster.py                                 # Several Hubs with simulated faults and clocks
+│   │   │   └── test_cluster_service.py                         # The same over mutual TLS (clearance extra)
+│   │   ├── core_network/
+│   │   │   ├── __init__.py
+│   │   │   └── test_core_network.py                            # Signaling with the RAN and the core (sba extra)
+│   │   ├── device/
+│   │   │   ├── __init__.py
+│   │   │   └── test_ps_domain.py                               # On-device agents and the PS domain
+│   │   ├── network_functions/
+│   │   │   ├── __init__.py
+│   │   │   ├── test_jws.py                                     # Signed web tokens
+│   │   │   ├── test_sba.py                                     # Zero trust between network functions
+│   │   │   ├── test_sba_service.py                             # Network functions over HTTP/2 (sba extra)
+│   │   │   └── test_subscribers.py                             # Who may read which subscriber
+│   │   ├── response/
+│   │   │   ├── __init__.py
+│   │   │   └── test_response.py                                # Incident desk
+│   │   ├── satellite/
+│   │   │   ├── __init__.py
+│   │   │   └── test_ntn.py                                     # Ground and satellite handovers
+│   │   ├── voice/
+│   │   │   ├── __init__.py
+│   │   │   └── test_voice.py                                   # Voice calls over 5G and 6G
 │   │   ├── __init__.py
 │   │   ├── lab.py                                              # The Hub that these tests share
-│   │   ├── test_ai_domain.py                                   # Attacks by AI agents through the AI domain
-│   │   ├── test_audit.py                                       # Audit log and its witness
-│   │   ├── test_cluster.py                                     # Several Hubs with simulated faults and clocks
-│   │   ├── test_cluster_service.py                             # The same over mutual TLS (clearance extra)
-│   │   ├── test_ntn.py                                         # Ground and satellite handovers
 │   │   ├── test_parts.py                                       # The whole Hub, and emergency calls
-│   │   ├── test_ps_domain.py                                   # On-device agents and the PS domain
-│   │   ├── test_quarantine.py                                  # Policy, quarantine, and restarts
-│   │   ├── test_response.py                                    # Incident desk
-│   │   ├── test_service.py                                     # Hub service (clearance extra)
-│   │   ├── test_slices.py                                      # Slices and their watchdogs
-│   │   └── test_voice.py                                       # Voice calls over 5G and 6G
+│   │   └── test_service.py                                     # Hub service (clearance extra)
 │   ├── ml/
 │   │   ├── __init__.py
 │   │   ├── test_ml.py                                          # Telemetry detector
 │   │   ├── test_ota_ml.py                                      # OTA model and agent
 │   │   ├── test_slow_attempts.py                               # Rare refused requests
 │   │   └── test_training.py                                    # Telemetry training, also with bad data
-│   ├── network_functions/
+│   ├── native/                                                 # The C++ programs, compared with Python
 │   │   ├── __init__.py
-│   │   ├── test_core_network.py                                # Signaling with the RAN and the core (sba extra)
-│   │   ├── test_jws.py                                         # Signed web tokens
 │   │   ├── test_native_gate.py                                 # The C++ gate, also against Python
 │   │   ├── test_native_operation.py                            # Restarts, many connections, and faults in C++
-│   │   ├── test_sba.py                                         # Zero trust between network functions
-│   │   ├── test_sba_native.py                                  # The C++ programs against the same tests
-│   │   ├── test_sba_service.py                                 # Network functions over HTTP/2 (sba extra)
-│   │   └── test_subscribers.py                                 # Who may read which subscriber
+│   │   └── test_sba_native.py                                  # The C++ programs against the same tests
 │   ├── repository/
 │   │   ├── __init__.py
-│   │   ├── test_citations.py                                   # Form and completeness of the BibTeX entries
+│   │   ├── test_citations.py                                   # Form of the BibTeX entry in the README
 │   │   ├── test_docs.py                                        # Documentation links and indexes
 │   │   ├── test_native_map.py                                  # Python and C++ stay in step
 │   │   ├── test_plots.py                                       # Plots match the measurements
@@ -861,7 +888,7 @@ The [reference library](references/README.md) lists every PDF. Key documents:
 - **The next step is outside this repository.** The prototype needs agreed trust limits, a target device, and a test with an operator
   before it says anything about a live network.
 
-The [full conclusion](docs/conclusion.md) covers the findings, limits, and recommended next steps.
+The [full conclusion](docs/project/conclusion.md) covers the findings, limits, and recommended next steps.
 
 ## Disclaimer
 
@@ -913,7 +940,7 @@ This table is a summary. The [license text](LICENSE) is what counts.
 - The PDF files in [`references/`](references/README.md) are third-party publications. They belong to their authors and publishers, and
   this license does not cover them.
 - The [socket filter](bpf/ps_domain_filter.bpf.c) may also be used under `GPL-2.0-only`, the license of the Linux kernel.
-- The [ns-3 program](simulations/ntn_jamming.cc) is licensed under `GPL-2.0-only`, the license of ns-3, which it links to.
+- The [ns-3 program](external-models/ntn_jamming.cc) is licensed under `GPL-2.0-only`, the license of ns-3, which it links to.
 
 ## Citation
 

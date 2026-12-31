@@ -2,7 +2,7 @@
 
 """
 Author: Rajib Dash
-Description: Draw the plots in docs/plots from the stored results of the measurements.
+Description: Draw the plots in docs/evidence/plots from the stored results of the measurements.
 
 Each measurement writes Markdown tables, which are kept unchanged in ``docs/measurements``.
 This script reads the numbers from those tables, so nobody types a number into a plot. With
@@ -17,7 +17,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-DOCS = Path(__file__).resolve().parents[2] / "docs"
+DOCS = Path(__file__).resolve().parents[2] / "docs/evidence"
 WIDTH = 760
 COLORS = ("#257de0", "#f47230")  # Easy to tell apart, also with color blindness
 INK, QUIET, GRID, PAPER = "#191919", "#666666", "#e5e5e5", "#ffffff"
@@ -152,7 +152,7 @@ def plots() -> dict[str, str]:
         [(name, [percent(row["Rate"])]) for name, row in flips.items()], 100,
     )
 
-    sba = "measurements/sba.txt"
+    sba = "raw/sba.txt"
     stopped = table(sba, "Attack")["Stopped"]
     levels = [name for name in stopped if name != "Attack"]
     result["attacks-stopped"] = bars(
@@ -181,7 +181,7 @@ def plots() -> dict[str, str]:
         highest = max(value for _, row in found for value, _ in row)
         result[file] = bars(title, subtitle, ("Python", "C++"), found, highest)
 
-    agents = "measurements/agents.txt"
+    agents = "raw/agents.txt"
     rare = table(agents, "Attempts per minute")
     result["rare-attempts"] = lines(
         "Adding up small signs finds rare forbidden attempts",
@@ -198,7 +198,7 @@ def plots() -> dict[str, str]:
          for name, row in table(agents, "Case").items()], 100,
     )
 
-    training = table("measurements/training.txt", "Attack")
+    training = table("raw/training.txt", "Attack")
     result["training"] = bars(
         "Training that knows the hour and the load notices more at night",
         "Share of events that raise an alarm during an attack at 1:00 UTC (synthetic traffic)",
@@ -207,10 +207,10 @@ def plots() -> dict[str, str]:
          for name, row in training.items()], 100,
     )
 
-    outage = table("measurements/outage.txt", "Hub")
+    outage = table("raw/outage.txt", "Hub")
     cut = [
         (f"Device asks every {name}", row["Longest of 10"])
-        for name, row in table("measurements/hub.txt", "Device asks every").items()
+        for name, row in table("raw/hub.txt", "Device asks every").items()
     ] + [
         (f"{label}, Hub {hub.lower()}", row[column].split(", ")[1])
         for column, label in (
@@ -225,7 +225,7 @@ def plots() -> dict[str, str]:
     )
 
     ntn = {
-        name: row for name, row in table("measurements/ntn.txt", "Report").items()
+        name: row for name, row in table("raw/ntn.txt", "Report").items()
         if name in NTN_ROWS
     }
     result["satellite-position"] = bars(

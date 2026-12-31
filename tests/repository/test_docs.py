@@ -130,7 +130,7 @@ class DocumentationTests(TestCase):
         self.assertNotRegex(notes, r"\]\((?!https?:)")
 
     def test_every_open_item_has_a_todo_in_source_and_tests(self) -> None:
-        status = (ROOT / "docs" / "status.md").read_text(encoding="utf-8")
+        status = (ROOT / "docs/project/status.md").read_text(encoding="utf-8")
         unfinished = status.split("## Partially done")[1].split("## Needs more")[0]
         open_items = set(re.findall(r"^\| ([PN]\d+) \|", unfinished, re.M))
         self.assertTrue(open_items)

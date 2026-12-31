@@ -147,9 +147,9 @@ Every message is shown in the [main design](security-hub-design.md#message-conte
 
 ```sh
 python -m pip install -e '.[clearance]'
-python -m unittest tests.simulation.test_nr_aes tests.hub.test_audit tests.hub.test_service tests.agents.test_grants
+python -m unittest tests.simulation.test_nr_aes tests.hub.audit.test_audit tests.hub.test_service tests.agents.test_grants
 python scripts/measure/measure_crypto.py
-security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing --algorithms nr-aes
+security-hub-run-ota examples/data/ota_packet_scenario.json --demo-context --no-pacing --algorithms nr-aes
 ```
 
 To require the hybrid key exchange, pass `post_quantum=True` to `tls_context`. On an older Python version this raises an error and does not fall back.
@@ -165,7 +165,7 @@ To require the hybrid key exchange, pass `post_quantum=True` to `tls_context`. O
 | 256-bit radio algorithms | Identifiers in TS 33.501, or the 6G specifications | N12 |
 | Independent review | An outside reviewer | I9 |
 
-The [status tracker](../status.md) has the details of each item.
+The [status tracker](../project/status.md) has the details of each item.
 
 ## Sources
 

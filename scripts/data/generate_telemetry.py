@@ -17,7 +17,7 @@ import random
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
+EXAMPLES = Path(__file__).resolve().parents[2] / "examples/data"
 START = datetime(2026, 11, 2, tzinfo=timezone.utc)  # A Monday
 
 

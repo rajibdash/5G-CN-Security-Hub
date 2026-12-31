@@ -10,7 +10,7 @@ stores one such fact. A file that cannot be read or written raises OSError, and 
 then refuse access instead of guessing.
 
 Used by ``hub/access/quarantine.py``, ``hub/network_functions/sba.py``,
-``clearance/core_gateway.py``, and ``agents/revocations.py``.
+``clearance/core_gateway.py``, and ``agents/identity/revocations.py``.
 """
 
 from __future__ import annotations

@@ -4,7 +4,7 @@ This guide covers installing, checking, and removing the Security Hub prototype 
 
 > **In short:** the lab package can be built and installed. It is not ready for a live 5G network, and it needs no GPU.
 >
-> **Deploy in a lab only.** The [scope page](../scope.md) lists what is missing for a real deployment. The package contains command-line tools that work on synthetic data. It installs no background service and does not connect to a 5G Core. One demo starts a Hub service that only this computer can reach. Do not use it to admit, block, or quarantine real devices.
+> **Deploy in a lab only.** The [scope page](../project/scope.md) lists what is missing for a real deployment. The package contains command-line tools that work on synthetic data. It installs no background service and does not connect to a 5G Core. One demo starts a Hub service that only this computer can reach. Do not use it to admit, block, or quarantine real devices.
 
 ## What gets deployed
 
@@ -15,17 +15,17 @@ This guide covers installing, checking, and removing the Security Hub prototype 
 | Bit-flip packet simulation | `security-hub-run-ota` | No |
 | Simulation model training | `security-hub-train-ota-baseline` | No |
 | Repository verification (needs a git checkout) | `security-hub-verify-repo` | No |
-| Hub demo: quarantine and on-device agents | `examples/run_hub_demo.py` | No |
-| Hub service demo (optional) | `examples/run_hub_service_demo.py` | Only during installation |
-| Satellite handover demo | `examples/run_ntn_demo.py` | No |
-| Zero trust between network functions demo | `examples/run_zero_trust_sba_demo.py` | No |
-| AI domain demo: agents that want to change the network | `examples/run_ai_domain_demo.py` | No |
-| Voice demo: calls, attacks, and an emergency call | `examples/run_voice_demo.py` | No |
-| Whole Hub demo: calls, agents, incidents, and an emergency call without the Hub (optional) | `examples/run_whole_hub_demo.py` | Only during installation |
+| Hub demo: quarantine and on-device agents | `examples/demos/run_hub_demo.py` | No |
+| Hub service demo (optional) | `examples/demos/run_hub_service_demo.py` | Only during installation |
+| Satellite handover demo | `examples/demos/run_ntn_demo.py` | No |
+| Zero trust between network functions demo | `examples/demos/run_zero_trust_sba_demo.py` | No |
+| AI domain demo: agents that want to change the network | `examples/demos/run_ai_domain_demo.py` | No |
+| Voice demo: calls, attacks, and an emergency call | `examples/demos/run_voice_demo.py` | No |
+| Whole Hub demo: calls, agents, incidents, and an emergency call without the Hub (optional) | `examples/demos/run_whole_hub_demo.py` | Only during installation |
 | NRF, UDM, and proxy in C++ (optional, [built by you](../../native/README.md)) | `sba-native` | Yes, it accepts connections; by default only from this computer |
-| Signaling demo: every message between Hub, RAN, and core (optional, `sba` extra) | `examples/run_signaling_demo.py` | Only during installation |
-| Agents demo: from telemetry to a decision by a person | `examples/run_agents_demo.py` | No |
-| Device clearance demo (optional) | `examples/run_clearance_demo.py` | Only during installation |
+| Signaling demo: every message between Hub, RAN, and core (optional, `sba` extra) | `examples/demos/run_signaling_demo.py` | Only during installation |
+| Agents demo: from telemetry to a decision by a person | `examples/demos/run_agents_demo.py` | No |
+| Device clearance demo (optional) | `examples/demos/run_clearance_demo.py` | Only during installation |
 
 ## Is it ready?
 
@@ -34,10 +34,10 @@ This guide covers installing, checking, and removing the Security Hub prototype 
 | Can the package be built? | Yes: a Python wheel, a source archive, a ZIP with checksums, and a container image. CI builds and tests them. |
 | Can the C++ programs be built? | Yes, from source with CMake. They are not part of the wheel or the image, and there is no ready-made package. |
 | Can it run in a lab? | Yes, on one computer with Linux or macOS |
-| Can it protect a live 5G network? | No. The [scope page](../scope.md#are-the-interfaces-telco-grade) lists the gaps. |
+| Can it protect a live 5G network? | No. The [scope page](../project/scope.md#are-the-interfaces-telco-grade) lists the gaps. |
 | Does it run on a GPU? | No. No part uses one, and none needs one. |
 
-**Why no GPU?** The models are medians and sums, not neural networks. One processor core judges about 76,000 telemetry events in a second, and training on 120,960 events takes 2 seconds ([measurements](../measurements.md#training)). The checks of requests spend their time on signatures and network connections. A GPU becomes useful only if a later version uses a large neural network or a language model.
+**Why no GPU?** The models are medians and sums, not neural networks. One processor core judges about 76,000 telemetry events in a second, and training on 120,960 events takes 2 seconds ([measurements](../evidence/measurements.md#training)). The checks of requests spend their time on signatures and network connections. A GPU becomes useful only if a later version uses a large neural network or a language model.
 
 ## Requirements
 
@@ -124,4 +124,4 @@ The simulation prints one JSON result. With the included scenario, expect:
 
 ## Before any production use
 
-A production deployment needs work that this package does not include: supported integration with network functions, managed keys and identities, high availability, monitoring, validation on representative data, and an independent security review. The [conclusion](../conclusion.md#recommended-next-steps) lists the recommended order.
+A production deployment needs work that this package does not include: supported integration with network functions, managed keys and identities, high availability, monitoring, validation on representative data, and an independent security review. The [conclusion](../project/conclusion.md#recommended-next-steps) lists the recommended order.

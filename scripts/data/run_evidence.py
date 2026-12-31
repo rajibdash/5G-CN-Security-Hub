@@ -2,7 +2,7 @@
 
 """
 Author: Rajib Dash
-Description: Run the main simulation scenarios and write docs/results.md.
+Description: Run the main simulation scenarios and write docs/evidence/results.md.
 """
 
 from __future__ import annotations
@@ -101,7 +101,7 @@ def main() -> None:
         f"`{build_hash()[:16]}`.",
         "",
     ]
-    (ROOT / "docs" / "results.md").write_text("\n".join(lines), encoding="utf-8")
+    (ROOT / "docs/evidence/results.md").write_text("\n".join(lines), encoding="utf-8")
     print("\n".join(lines[6:-10]))
 
 

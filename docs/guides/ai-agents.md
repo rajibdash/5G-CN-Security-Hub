@@ -46,7 +46,7 @@ A sixth group, the [verification agents](#repository-verification-agents), check
 - Access ends by itself when the Hub falls silent.
 - A network function is isolated after two bad windows, but only if the operator has put its type on a list.
 
-The [measurements](../measurements.md#agents) show how good the observers are: they find forbidden attempts, but not quiet theft, and they cannot tell a wrong setting from an attack.
+The [measurements](../evidence/measurements.md#agents) show how good the observers are: they find forbidden attempts, but not quiet theft, and they cannot tell a wrong setting from an attack.
 
 The [main design](../design/security-hub-design.md#ai-agents-in-detail) lists the input, output, and limits of every agent, with diagrams.
 
@@ -91,7 +91,7 @@ flowchart LR
     D --> H["Hub: block or isolate"]
 ```
 
-Run `python examples/run_agents_demo.py` to see the whole path. It needs no extra packages.
+Run `python examples/demos/run_agents_demo.py` to see the whole path. It needs no extra packages.
 
 | Signs | What the incident agent does |
 | --- | --- |
@@ -105,7 +105,7 @@ Run `python examples/run_agents_demo.py` to see the whole path. It needs no extr
 
 ### Guardrails
 
-Rights say what an agent may do. The [guardrails](../../src/security_hub/agents/guardrails.py) limit an agent that has its rights but was misled:
+Rights say what an agent may do. The [guardrails](../../src/security_hub/agents/identity/guardrails.py) limit an agent that has its rights but was misled:
 
 | Guardrail | Rule |
 | --- | --- |
@@ -126,8 +126,8 @@ Requires Python 3.10 or later. The baseline and OTA tools require no runtime thi
 python -m venv .venv
 . .venv/bin/activate
 python -m pip install -e .
-security-hub-train-baseline examples/normal_telemetry.jsonl baseline-model.json
-security-hub-score-telemetry baseline-model.json examples/mixed_telemetry.jsonl
+security-hub-train-baseline examples/data/normal_telemetry.jsonl baseline-model.json
+security-hub-score-telemetry baseline-model.json examples/data/mixed_telemetry.jsonl
 ```
 
 The second command prints one result per event. `mixed_telemetry.jsonl` holds four normal events and four simulated attacks that were not used for training. `scripts/data/generate_telemetry.py` recreates both files.
@@ -152,7 +152,7 @@ Run tests with `python -m unittest discover -s tests`. Tests that need the `clea
 
 ## Device clearance demo
 
-With the `clearance` extra installed, run `python examples/run_clearance_demo.py`. It shows a trained edge agent obtaining clearance with a signed token, the gateway rejecting a tampered token, the agent refusing to sign for anomalous telemetry, and the gateway rejecting a validly signed token when the network observes an attack. An agent with fewer than 20 benign training samples never requests clearance.
+With the `clearance` extra installed, run `python examples/demos/run_clearance_demo.py`. It shows a trained edge agent obtaining clearance with a signed token, the gateway rejecting a tampered token, the agent refusing to sign for anomalous telemetry, and the gateway rejecting a validly signed token when the network observes an attack. An agent with fewer than 20 benign training samples never requests clearance.
 
 The gateway limits each device to the slices it was registered for. It also requires the network's own trust score, because a compromised device can sign any score about itself; the lower of the two scores decides. In the demo, both scores use the same synthetic samples. A real deployment must measure the network score independently.
 
@@ -160,7 +160,7 @@ The first 20 training samples set a fixed reference, and later samples far from 
 
 ## Hub demo: on-device agents and the PS domain
 
-Run `python examples/run_hub_demo.py`. It needs no extra packages and shows how an agent on a device reaches the packet-switched (PS) domain:
+Run `python examples/demos/run_hub_demo.py`. It needs no extra packages and shows how an agent on a device reaches the packet-switched (PS) domain:
 
 1. The device starts in quarantine. The bootstrap agent keeps every other on-device agent locked.
 2. The device presents good evidence and moves to production.
@@ -178,11 +178,11 @@ sudo python3 bpf/test_filter.py
 
 ## AI domain demo: agents that want to change the network
 
-Run `python examples/run_ai_domain_demo.py`. It needs no extra packages. An assistant on a phone and a planner at an edge site send good requests. Then the translator, the planner, and the assistant are compromised one after the other. The demo shows what stops each of them, how their changes end, and how a person approves a change with great impact. The [design](../design/ps-and-ai-domain-security.md) lists 31 attacks with their tests.
+Run `python examples/demos/run_ai_domain_demo.py`. It needs no extra packages. An assistant on a phone and a planner at an edge site send good requests. Then the translator, the planner, and the assistant are compromised one after the other. The demo shows what stops each of them, how their changes end, and how a person approves a change with great impact. The [design](../design/ps-and-ai-domain-security.md) lists 31 attacks with their tests.
 
 ## Hub service demo
 
-With the `clearance` extra installed, run `python examples/run_hub_service_demo.py`. It starts the Hub on your computer and uses mutual TLS, so each client proves its name and role with a certificate:
+With the `clearance` extra installed, run `python examples/demos/run_hub_service_demo.py`. It starts the Hub on your computer and uses mutual TLS, so each client proves its name and role with a certificate:
 
 | Role | May do |
 | --- | --- |
@@ -194,7 +194,7 @@ With the `clearance` extra installed, run `python examples/run_hub_service_demo.
 | `issuer` | Revoke a grant |
 | `service` | Ask whether a grant is revoked |
 
-The Hub reads its limits from [`access_policy.json`](../../examples/access_policy.json). It checks signed attestation results and Ed25519 grants with public keys, so it cannot create either. If the audit log cannot be written, it refuses every request that needs a decision.
+The Hub reads its limits from [`access_policy.json`](../../examples/data/access_policy.json). It checks signed attestation results and Ed25519 grants with public keys, so it cannot create either. If the audit log cannot be written, it refuses every request that needs a decision.
 
 ## Repository verification agents
 
@@ -219,7 +219,7 @@ These agents follow fixed rules, so the same input always gives the same result.
 
 ## Are these AI agents?
 
-Mostly not in the sense of a language model. The [scope page](../scope.md#the-ai-part) lists what each part may do.
+Mostly not in the sense of a language model. The [scope page](../project/scope.md#the-ai-part) lists what each part may do.
 
 - **Statistical models:** `RobustBaselineDetector`, `SlowAttemptDetector`, `OtaSimulationDetector`, and `BehavioralBaseline` learn from data.
 - **Fixed rules:** authorization, grants, guardrails, placement, incidents, quarantine, and the verification agents. These decisions must be predictable, so they do not use a model.
@@ -227,7 +227,7 @@ Mostly not in the sense of a language model. The [scope page](../scope.md#the-ai
 
 ## Component map
 
-This map covers the current components. The [status tracker](../status.md) lists what is partly built or missing.
+This map covers the current components. The [status tracker](../project/status.md) lists what is partly built or missing.
 
 | Agent Component | Purpose |
 | --- | --- |
@@ -279,7 +279,7 @@ are explicitly unsupported.
 Run the synthetic scenario and write only lab artifacts under `artifacts/`:
 
 ```sh
-security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing
+security-hub-run-ota examples/data/ota_packet_scenario.json --demo-context --no-pacing
 ```
 
 The command uses the model that ships inside the package, so it works from any

@@ -8,8 +8,9 @@ Description: Tests of the rules that join signs into incidents.
 import threading
 from unittest import TestCase
 
-from security_hub.agents import IncidentAgent, incidents
-from security_hub.agents.incidents import (
+from security_hub.agents import IncidentAgent
+from security_hub.agents.analysis import incidents
+from security_hub.agents.analysis.incidents import (
     Action,
     Incident,
     Priority,

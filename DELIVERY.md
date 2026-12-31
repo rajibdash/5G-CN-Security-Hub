@@ -14,8 +14,8 @@ See `docs/guides/ai-agents.md` for the integration and safety boundaries.
 - `native/`: source of the NRF, the UDM, and the proxy in C++. The package holds no compiled program; `native/README.md` explains the build. The tests and the benchmark are in the source distribution and the repository.
 - `deploy/`: installer and container recipe; see `docs/guides/deployment.md`.
 - `examples/`: synthetic input and the Hub, agents, AI domain, satellite handover, zero-trust, and device clearance demos.
-- `simulations/`: the SGP4, ProVerif, and ns-3 checks of the satellite rules. The ns-3 program is licensed under GPL-2.0-only.
-- `docs/` and `README.md`: design and usage documentation. Start with `docs/README.md`; `docs/scope.md` lists what is built and what is missing.
+- `external-models/`: the SGP4, ProVerif, and ns-3 checks of the satellite rules. The ns-3 program is licensed under GPL-2.0-only.
+- `docs/` and `README.md`: design and usage documentation. Start with `docs/README.md`; `docs/project/scope.md` lists what is built and what is missing.
 - `CHANGELOG.md`: changes in each version, including moved files.
 - `BUILD_INFO.json`: package version and source commit.
 - `SECURITY.md`: how to report a vulnerability.
@@ -41,10 +41,10 @@ shell; on Windows activate with `.venv\Scripts\activate` instead.
 python -m venv .venv
 . .venv/bin/activate
 python -m pip install packages/*.whl
-security-hub-train-baseline examples/normal_telemetry.jsonl baseline-model.json
-security-hub-score-telemetry baseline-model.json examples/mixed_telemetry.jsonl
-python examples/run_hub_demo.py
-security-hub-run-ota examples/ota_packet_scenario.json --demo-context --no-pacing
+security-hub-train-baseline examples/data/normal_telemetry.jsonl baseline-model.json
+security-hub-score-telemetry baseline-model.json examples/data/mixed_telemetry.jsonl
+python examples/demos/run_hub_demo.py
+security-hub-run-ota examples/data/ota_packet_scenario.json --demo-context --no-pacing
 ```
 
 The simulation writes local artifacts under `artifacts/ota`. The model

@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 name = "security-hub-ai"
 version = "0.2.3"
 description = "Defensive, human-reviewed AI agents and anomaly detection for the 5G Security Hub design"
-readme = "docs/pypi.md"
+readme = "docs/guides/pypi.md"
 authors = [{ name = "Rajib Dash" }]
 license = "GPL-3.0-only"
 license-files = ["LICENSE"]
@@ -47,7 +47,7 @@ where = ["src"]
 [tool.pyright]
 # Also used by Pylance in VS Code
 include = ["src", "tests", "scripts", "examples", "bpf"]
-extraPaths = ["src", "examples", "scripts/measure", "scripts/data", "scripts/release"]
+extraPaths = ["src", "examples/demos", "scripts/measure", "scripts/data", "scripts/release"]
 pythonVersion = "3.10"
 typeCheckingMode = "standard"
 

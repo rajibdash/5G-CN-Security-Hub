@@ -55,7 +55,7 @@ class NativeMapTests(TestCase):
         for (python, name), (cpp, other) in {
             ("src/security_hub/hub/ai_domain/requests.py", "_PURPOSE"):
                 ("native/src/agents.cpp", "kRequestPurpose"),
-            ("src/security_hub/agents/grants.py", "_PURPOSE"): ("native/src/agents.cpp", "kGrantPurpose"),
+            ("src/security_hub/agents/identity/grants.py", "_PURPOSE"): ("native/src/agents.cpp", "kGrantPurpose"),
             ("src/security_hub/hub/ai_domain/gate.py", "_VERSION"): ("native/src/gate.cpp", "kGateVersion"),
             ("src/security_hub/hub/device/on_device.py", "_VERSION"): ("native/src/gate.cpp", "kPsVersion"),
             ("src/security_hub/hub/ai_domain/gate.py", "AUDIENCE"): ("native/src/gate.cpp", "kGateAudience"),
@@ -67,7 +67,7 @@ class NativeMapTests(TestCase):
         gate = (ROOT / "native/src/gate.cpp").read_text(encoding="utf-8")
         gate += (ROOT / "native/src/agents.cpp").read_text(encoding="utf-8")
         python_text = "".join((PACKAGE / name).read_text(encoding="utf-8") for name in (
-            "hub/ai_domain/gate.py", "hub/device/on_device.py", "agents/governance.py", "agents/guardrails.py"))
+            "hub/ai_domain/gate.py", "hub/device/on_device.py", "agents/identity/governance.py", "agents/identity/guardrails.py"))
         refused = {name for name in reasons.findall(python_text)
                    if re.search(rf'(?:_Refused\(|return |reason = |, )"{name}"', python_text)}
         for name in ("target_is_another_device", "limit_of_the_host", "too_many_reviews", "budget_used_up"):

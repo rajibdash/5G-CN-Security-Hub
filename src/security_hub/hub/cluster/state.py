@@ -20,7 +20,7 @@ from collections.abc import Callable, Iterable
 from datetime import datetime, timezone
 from typing import Any
 
-from security_hub.agents.revocations import MemoryRevocations
+from security_hub.agents.identity.revocations import MemoryRevocations
 from security_hub.storage import DeviceStore
 
 from ..access.quarantine import DEVICE_EVENTS, DeviceState

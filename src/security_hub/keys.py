@@ -4,7 +4,7 @@
 Author: Rajib Dash
 Description: Keys that seal text: one shared secret, or a separate signing and checking key.
 
-Agent grants (``agents/grants.py``) and attestation results (``hub/access/attestation.py``)
+Agent grants (``agents/identity/grants.py``) and attestation results (``hub/access/attestation.py``)
 carry a seal made here. The choice of key decides who can create one:
 
 - ``SharedKey``: everybody who can check can also create. For small demos only.

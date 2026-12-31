@@ -19,7 +19,7 @@ from security_hub.ml import ota_train, score, train
 from security_hub.simulation.ota import cli
 from security_hub.simulation.ota.runner import ExperimentRunner
 
-EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
+EXAMPLES = Path(__file__).resolve().parents[2] / "examples/data"
 NORMAL = str(EXAMPLES / "normal_telemetry.jsonl")
 MIXED = str(EXAMPLES / "mixed_telemetry.jsonl")
 SCENARIO = str(EXAMPLES / "ota_packet_scenario.json")

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from unittest import TestCase
 
 from security_hub.agents import GuardrailError, Guardrails
-from security_hub.agents.guardrails import EVERYONE
+from security_hub.agents.identity.guardrails import EVERYONE
 from security_hub.models import AgentPlan, Placement, Principal
 
 RIGHTS = frozenset({"r"}), frozenset({"t"})

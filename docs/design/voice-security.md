@@ -4,7 +4,7 @@ This document covers voice calls over 5G (VoNR) and the same service over 6G: wh
 
 - The [guard](../../src/security_hub/hub/voice/guard.py) decides about registrations, calls, and flows.
 - The [traffic check](../../src/security_hub/hub/voice/traffic.py) learns what speech looks like and notices some kinds of hidden data.
-- There is a [demo](../../examples/run_voice_demo.py), a [simulation of conversations](../../src/security_hub/simulation/voice.py), a [measurement](../../scripts/measure/measure_voice.py), and [tests](../../tests/hub/test_voice.py).
+- There is a [demo](../../examples/demos/run_voice_demo.py), a [simulation of conversations](../../src/security_hub/simulation/voice.py), a [measurement](../../scripts/measure/measure_voice.py), and [tests](../../tests/hub/voice/test_voice.py).
 
 **State:** a lab version with a model of the IMS and the core. The [running Hub](security-hub-design.md#how-the-parts-of-the-hub-work-together) offers the guard over mutual TLS, with its own request format instead of a 3GPP interface. No real call, phone, or IMS was used (status item N17).
 
@@ -119,7 +119,7 @@ Other simulated calls than those for learning, three minutes each:
 
 So the guard cannot prevent hidden data. It limits it to the speed of speech: whoever behaves like a conversation gets about 6 kbit/s, and one way about 13 kbit/s. Music on hold looks like data in one direction, so a stricter rule would end good calls. The good calls ended a little more often than the target of 0.1%.
 
-All decisions of one call take about 0.7 ms, most of it for four audit records. Judging ten seconds of a flow takes about 11 µs. The [output](../measurements/voice.txt) is unchanged.
+All decisions of one call take about 0.7 ms, most of it for four audit records. Judging ten seconds of a flow takes about 11 µs. The [output](../evidence/raw/voice.txt) is unchanged.
 
 ### How real is the simulation?
 

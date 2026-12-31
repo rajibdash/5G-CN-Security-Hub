@@ -4,15 +4,15 @@ This document covers trust between the network functions (NFs) of a 5G core: who
 
 **What exists:**
 
-- The [decisions](../../src/security_hub/hub/network_functions/sba.py) of an NRF, a service producer, an edge proxy, and the Hub, with a [demo](../../examples/run_zero_trust_sba_demo.py) and [tests](../../tests/network_functions/test_sba.py).
-- A [check of single subscribers](../../src/security_hub/hub/network_functions/subscribers.py): which function may read or take over which one, with [tests](../../tests/network_functions/test_subscribers.py).
-- The NRF, the [UDM](../../src/security_hub/hub/network_functions/udm_service.py), and the proxy as [services](../../src/security_hub/hub/network_functions/sba_service.py) over [HTTP/2 and mutual TLS](../../src/security_hub/hub/network_functions/http2.py), with [tests](../../tests/network_functions/test_sba_service.py) over real connections.
+- The [decisions](../../src/security_hub/hub/network_functions/sba.py) of an NRF, a service producer, an edge proxy, and the Hub, with a [demo](../../examples/demos/run_zero_trust_sba_demo.py) and [tests](../../tests/hub/network_functions/test_sba.py).
+- A [check of single subscribers](../../src/security_hub/hub/network_functions/subscribers.py): which function may read or take over which one, with [tests](../../tests/hub/network_functions/test_subscribers.py).
+- The NRF, the [UDM](../../src/security_hub/hub/network_functions/udm_service.py), and the proxy as [services](../../src/security_hub/hub/network_functions/sba_service.py) over [HTTP/2 and mutual TLS](../../src/security_hub/hub/network_functions/http2.py), with [tests](../../tests/hub/network_functions/test_sba_service.py) over real connections.
 - [Signed web tokens](../../src/security_hub/hub/network_functions/jws.py) and [certificates of network functions](../../src/security_hub/hub/network_functions/nf_certificates.py) in the form that 3GPP specifies.
 - A [proxy that watches signaling](../../src/security_hub/hub/network_functions/sba_proxy.py), limits each function's rate, and reports unusual behavior to the Hub.
 - An [eBPF/XDP filter](../../bpf/sba_segments.bpf.c) that lets network functions communicate only in allowed pairs, and its [controller](../../src/security_hub/hub/network_functions/segment_filter.py). It was [tested](../../bpf/test_segments.py) in a Linux kernel.
 - A [benchmark](../../scripts/measure/measure_sba.py) of latency against security over real HTTP/2 and TLS 1.3 connections ([section 9](#9-measured-latency-and-security)).
 
-The network functions, the traffic, and the attacks are synthetic, with one exception: the AUSF of the open-source core free5GC was connected ([section 12](#12-test-with-an-open-source-5g-core)). The [status page](../status.md) tracks the rest as item N16.
+The network functions, the traffic, and the attacks are synthetic, with one exception: the AUSF of the open-source core free5GC was connected ([section 12](#12-test-with-an-open-source-5g-core)). The [status page](../project/status.md) tracks the rest as item N16.
 
 ## 1. Short answer
 
@@ -436,7 +436,7 @@ What this shows:
 
 - **Rate is a weak sign.** In the first version, the harmless wave of registrations isolated the AMF in 100 of 100 runs. Since then, a high rate only asks for a review.
 - **The baseline must follow the load.** Ordinary growth of 50% sends almost every window to review. The telemetry model already follows the time of day; this proxy baseline does not yet.
-- **One window is not enough for patient attackers.** The [agents](../measurements.md#agents) therefore add up refusals over many windows. They notice 6 attempts a minute in every run, after 1.7 minutes (median). Theft at a normal rate still looks normal; there, narrow tokens limit the damage.
+- **One window is not enough for patient attackers.** The [agents](../evidence/measurements.md#agents) therefore add up refusals over many windows. They notice 6 attempts a minute in every run, after 1.7 minutes (median). Theft at a normal rate still looks normal; there, narrow tokens limit the damage.
 - **A wrong setting can isolate a healthy function.** This is why the list of automatic types is empty by default.
 - **Real traffic is burstier** than random arrivals, so real false-alarm rates will be higher.
 
@@ -456,15 +456,15 @@ The ranges cover three runs. The list held two allowed pairs. No network card wa
 ## 10. Try it
 
 ```sh
-python examples/run_zero_trust_sba_demo.py
-python -m unittest tests.network_functions.test_sba tests.network_functions.test_jws
+python examples/demos/run_zero_trust_sba_demo.py
+python -m unittest tests.hub.network_functions.test_sba tests.hub.network_functions.test_jws
 ```
 
 The services and the benchmark need the `sba` extra. The filter test needs Linux, root, `clang`, `bpftool`, and the `libbpf` headers:
 
 ```sh
 python -m pip install '.[sba]'
-python -m unittest tests.network_functions.test_sba_service tests.network_functions.test_subscribers
+python -m unittest tests.hub.network_functions.test_sba_service tests.hub.network_functions.test_subscribers
 python scripts/measure/measure_sba.py  # with --native native/build also in C++
 sudo python3 bpf/test_segments.py
 ```
@@ -497,12 +497,12 @@ The demo needs no other packages. It shows an allowed request, a stolen token, a
 | Isolation over the network, from the proxy to the producer | `test_forbidden_attempts_isolate_a_function_everywhere` |
 | An isolation survives a restart | `test_an_isolation_survives_a_restart` |
 | One function cannot take every connection | `test_one_function_cannot_take_every_connection` |
-| The C++ version refuses for the same reasons as the Python version | [test_sba_native.py](../../tests/network_functions/test_sba_native.py) |
+| The C++ version refuses for the same reasons as the Python version | [test_sba_native.py](../../tests/native/test_sba_native.py) |
 | The last function of a type needs an operator | `test_the_last_function_of_a_type_needs_an_operator` |
 
 ## 11. Done, not done, and further improvements
 
-"Done" means built and tested in this repository, on synthetic data. It does not mean ready for production. The [status page](../status.md) tracks this work as item N16.
+"Done" means built and tested in this repository, on synthetic data. It does not mean ready for production. The [status page](../project/status.md) tracks this work as item N16.
 
 ### Done
 
@@ -562,7 +562,7 @@ A producer accepts tokens up to 2 seconds ahead of its clock, so a real deployme
 
 ## 12. Test with an open-source 5G core
 
-The AUSF of [free5GC](https://github.com/free5gc/free5gc) was built from its source without a change (commit `dfd75e53adbe`, 24 December 2026) and connected to the lab NRF and the lab UDM. The NRF ran once in Python and once in C++, with the same results. The [output](../measurements/core.txt) of the [script](../../scripts/measure/measure_core.py) shows every request.
+The AUSF of [free5GC](https://github.com/free5gc/free5gc) was built from its source without a change (commit `dfd75e53adbe`, 24 December 2026) and connected to the lab NRF and the lab UDM. The NRF ran once in Python and once in C++, with the same results. The [output](../evidence/raw/core.txt) of the [script](../../scripts/measure/measure_core.py) shows every request.
 
 ```mermaid
 flowchart LR

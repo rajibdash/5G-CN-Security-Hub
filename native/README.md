@@ -23,10 +23,10 @@ The Python version is the reference. This table names every file of the Hub and 
 | `hub/ai_domain/requests.py` | `agents.cpp` | Both |
 | `hub/ai_domain/remote_gate.py` | `gate_service.cpp` | The two ends of one interface |
 | `hub/device/on_device.py` | `gate.cpp` | Both for the gateway. The part on the device is Python only |
-| `agents/grants.py` | `agents.cpp` | Both for checking. Only the issuer in Python can create a grant |
-| `agents/governance.py` | `agents.cpp` | Both |
-| `agents/guardrails.py` | `agents.cpp` | Both |
-| `agents/revocations.py` | `gate.cpp` | The Hub sends the list to the gate |
+| `agents/identity/grants.py` | `agents.cpp` | Both for checking. Only the issuer in Python can create a grant |
+| `agents/identity/governance.py` | `agents.cpp` | Both |
+| `agents/identity/guardrails.py` | `agents.cpp` | Both |
+| `agents/identity/revocations.py` | `gate.cpp` | The Hub sends the list to the gate |
 | `hub/network_functions/sba.py` | `checks.cpp`, `nrf.cpp` | Both |
 | `hub/network_functions/sba_service.py` | `services.cpp`, `nrf_service.cpp` | Both |
 | `hub/network_functions/sba_proxy.py` | `checks.cpp`, `services.cpp` | Both. The Hub in Python judges the counts |
@@ -65,17 +65,17 @@ The Python version is the reference. This table names every file of the Hub and 
 | `hub/cluster/log_file.py` | - | The same |
 | `hub/cluster/seat.py` | - | The same |
 | `hub/cluster/state.py` | - | The same |
-| `agents/incidents.py` | - | 76,000 events a second in Python, more than the lab ever needs |
-| `agents/intent.py` | - | Once for each wish of a person |
-| `agents/investigation.py` | - | Once for each incident |
-| `agents/local_inference.py` | - | Once for each window of telemetry |
-| `agents/network_analysis.py` | - | The same |
-| `agents/ota_simulation.py` | - | A simulation |
-| `agents/placement.py` | - | Once for each plan |
-| `agents/registry.py` | - | At the start |
+| `agents/analysis/incidents.py` | - | 76,000 events a second in Python, more than the lab ever needs |
+| `agents/analysis/intent.py` | - | Once for each wish of a person |
+| `agents/analysis/investigation.py` | - | Once for each incident |
+| `agents/analysis/local_inference.py` | - | Once for each window of telemetry |
+| `agents/analysis/network_analysis.py` | - | The same |
+| `agents/analysis/ota_simulation.py` | - | A simulation |
+| `agents/analysis/placement.py` | - | Once for each plan |
+| `agents/identity/registry.py` | - | At the start |
 | `agents/repository.py` | - | Checks this repository |
-| `agents/telemetry.py` | - | Once for each window |
-| `agents/translator.py` | - | Untrusted by design: the gate checks what it sends |
+| `agents/analysis/telemetry.py` | - | Once for each window |
+| `agents/analysis/translator.py` | - | Untrusted by design: the gate checks what it sends |
 
 What the C++ version lacks in the roles that it has: tokens with a shared key (the small demo only), requests from another network (SEPP), and hybrid keys with ML-DSA for agents and grants.
 
@@ -128,7 +128,7 @@ The tests start the program and attack it over the network. Without the program 
 
 ```sh
 python -m pip install '.[sba]'
-python -m unittest tests.network_functions.test_sba_native tests.network_functions.test_native_operation tests.network_functions.test_native_gate
+python -m unittest tests.native.test_sba_native tests.native.test_native_operation tests.native.test_native_gate
 python scripts/measure/measure_sba.py --native native/build
 ```
 

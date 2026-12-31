@@ -16,9 +16,9 @@ from typing import Any
 from unittest import TestCase
 
 from security_hub.agents import GovernanceAgent, GrantAuthority, GrantError
-from security_hub.agents.grants import _PURPOSE as GRANT_PURPOSE, GrantDeadlineError
-from security_hub.agents.revocations import SharedRevocations
-from security_hub.agents.registry import AgentRegistry
+from security_hub.agents.identity.grants import _PURPOSE as GRANT_PURPOSE, GrantDeadlineError
+from security_hub.agents.identity.revocations import SharedRevocations
+from security_hub.agents.identity.registry import AgentRegistry
 from security_hub.keys import HybridPrivateKey, KeyRing, PrivateKey, SharedKey
 
 KEY = b"k" * 32
@@ -244,7 +244,7 @@ class GrantTests(TestCase):
             second.verify(child, "hub")
             grant_id = json.loads(bytes.fromhex(grant.split(".")[0]))["id"]
             code = (
-                "import sys; from security_hub.agents.revocations import SharedRevocations;"
+                "import sys; from security_hub.agents.identity.revocations import SharedRevocations;"
                 "SharedRevocations(sys.argv[1]).add(sys.argv[2], 9e9, 0)"
             )
             subprocess.run([sys.executable, "-c", code, str(path), grant_id], check=True)

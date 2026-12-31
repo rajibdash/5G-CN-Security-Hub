@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from security_hub.agents import IncidentAgent, LocalInferenceAgent, NetworkAnalysisAgent  # noqa: E402
-from security_hub.agents.incidents import Action, Signal, SignalKind, Source, SubjectType  # noqa: E402
+from security_hub.agents.analysis.incidents import Action, Signal, SignalKind, Source, SubjectType  # noqa: E402
 from security_hub.hub.network_functions.sba import NfIdentity  # noqa: E402
 from security_hub.hub.network_functions.sba_proxy import SignalingBaseline, judge  # noqa: E402
 from security_hub.hub.response.signals import SignalingSigns  # noqa: E402

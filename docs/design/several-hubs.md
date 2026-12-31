@@ -82,7 +82,7 @@ sequenceDiagram
 
 ## 5. How it was tested
 
-**Simulated faults.** A [simulation](../../tests/hub/test_cluster.py) runs three Hubs and three keepers with clocks that are up to 4% wrong. Messages get lost, arrive late, or arrive twice. Programs crash, disks are replaced, and a Hub freezes while others go on. After each step it checks that at most one Hub is active. At each takeover it checks that no confirmed decision is missing. A larger run of 200 such lives had 2,028 takeovers and 17,666 confirmed decisions, without a fault. If the time margin is removed on purpose, the simulation finds two active Hubs. So it can notice the fault that it looks for.
+**Simulated faults.** A [simulation](../../tests/hub/cluster/test_cluster.py) runs three Hubs and three keepers with clocks that are up to 4% wrong. Messages get lost, arrive late, or arrive twice. Programs crash, disks are replaced, and a Hub freezes while others go on. After each step it checks that at most one Hub is active. At each takeover it checks that no confirmed decision is missing. A larger run of 200 such lives had 2,028 takeovers and 17,666 confirmed decisions, without a fault. If the time margin is removed on purpose, the simulation finds two active Hubs. So it can notice the fault that it looks for.
 
 **What the tests found.** Four errors in the first version, all corrected:
 
@@ -91,7 +91,7 @@ sequenceDiagram
 - After two Hubs had asked at once, one keeper could refuse the winner until the next takeover. The group then had no spare keeper, and nobody noticed. A measurement with frozen processes showed it, not the simulation.
 - The simulation itself froze Hubs so often that few different situations fitted into a run.
 
-**Real processes.** Measured on one computer ([output](../measurements/cluster.txt)):
+**Real processes.** Measured on one computer ([output](../evidence/raw/cluster.txt)):
 
 | Measurement | Result |
 | --- | --- |
@@ -103,12 +103,12 @@ sequenceDiagram
 | Active Hub stopped as planned | 0.8 s (0.6 to 1.0 s) |
 | Reading a log of 100,000 records at a takeover | 3.3 s more |
 
-To repeat it, run `scripts/measure/measure_cluster.py`. To see a takeover, run `examples/run_cluster_demo.py`.
+To repeat it, run `scripts/measure/measure_cluster.py`. To see a takeover, run `examples/demos/run_cluster_demo.py`.
 
 ## 6. How to run it
 
 1. Start three `LogKeeper` objects on three hosts, each behind a `HubServer` with a certificate for the role `keeper`. Set `new_group=True` **only at the very first start**. A second start with it is refused.
-2. Start a `ClusterHub` on each Hub host. All of them need the same audit key and the same `build` function. The [demo](../../examples/run_cluster_demo.py) shows one.
+2. Start a `ClusterHub` on each Hub host. All of them need the same audit key and the same `build` function. The [demo](../../examples/demos/run_cluster_demo.py) shows one.
 3. Give the clients all Hub addresses: `HubClient(..., standby=[...])`.
 4. Give each `RemoteSlices` the epoch: `RemoteSlices(client, epoch=start.epoch)`.
 5. As an operator, ask each Hub for `/v1/hubs`. `keepers_behind` must be 0. Otherwise the group has no spare keeper.

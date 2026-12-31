@@ -13,7 +13,7 @@ import threading
 from pathlib import Path
 from unittest import TestCase, skipUnless
 
-from security_hub.agents.ota_simulation import OtaSimulationAnalysisAgent
+from security_hub.agents.analysis.ota_simulation import OtaSimulationAnalysisAgent
 from security_hub.ml import ota_train
 from security_hub.ml.ota_detector import (
     OTA_FEATURE_NAMES,

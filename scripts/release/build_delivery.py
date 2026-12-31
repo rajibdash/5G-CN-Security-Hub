@@ -28,7 +28,7 @@ CONTENTS = (
     "docs",
     "examples",
     "native",
-    "simulations",
+    "external-models",
 )
 SOURCES = (
     "README.md",
@@ -39,10 +39,10 @@ SOURCES = (
     "SECURITY.md",
     "pyproject.toml",
     "bpf",
-    "docs/pypi.md",
+    "docs/guides/pypi.md",
     "examples",
     "native",
-    "simulations/handover_keys.pv",
+    "external-models/handover_keys.pv",
     "src",
     "tests",
 )

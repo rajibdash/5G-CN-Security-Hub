@@ -6,7 +6,7 @@ Description: Robust anomaly detector for OTA simulation aggregates.
 
 Works like ``detector.py``, but judges a whole simulation run by five rates, for example how
 many altered packets were accepted. The model file also stores its validation result, and the
-agent in ``agents/ota_simulation.py`` refuses a model that did not pass.
+agent in ``agents/analysis/ota_simulation.py`` refuses a model that did not pass.
 """
 
 from __future__ import annotations

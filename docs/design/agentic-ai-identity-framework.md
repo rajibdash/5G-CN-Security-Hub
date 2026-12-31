@@ -380,7 +380,7 @@ The paper proposes an architecture using DIDs, VCs, ZKPs, capability-based disco
 
 The paper is an arXiv preprint (version 1, dated May 25, 2025). Its example ANS schema, credential structures, protocol payloads, MAESTRO threat mapping, and cross-protocol session mechanism are conceptual proposals. They are not 3GPP, W3C, IETF, MCP, or A2A normative requirements merely because those technologies are discussed. Confirm standards status, deployed protocol versions, cryptographic requirements, and legal obligations with their current authoritative sources.
 
-For repository-level 5G context, read this guide alongside the [main 5G Security Hub design](security-hub-design.md), [implementation notes](design-notes.md), and [reference synthesis](../reference-synthesis.md). The Hub remains supplementary to subscriber authentication, NF security, and service authorization.
+For repository-level 5G context, read this guide alongside the [main 5G Security Hub design](security-hub-design.md), [implementation notes](design-notes.md), and [reference synthesis](../project/reference-synthesis.md). The Hub remains supplementary to subscriber authentication, NF security, and service authorization.
 
 ## Source
 

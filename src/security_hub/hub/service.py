@@ -35,7 +35,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Protocol
 
-from security_hub.agents.revocations import MemoryRevocations, Revocations
+from security_hub.agents.identity.revocations import MemoryRevocations, Revocations
 from security_hub.checks import certificate_name, is_name, is_number, require_name
 from security_hub.files import parse_json
 

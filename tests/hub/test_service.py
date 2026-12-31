@@ -35,8 +35,8 @@ except ModuleNotFoundError as error:
     raise unittest.SkipTest("requires the optional clearance extra") from error
 
 from security_hub.agents import GovernanceAgent, GrantAuthority, GrantError
-from security_hub.agents.grants import _PURPOSE as GRANT_PURPOSE
-from security_hub.agents.revocations import MemoryRevocations, SharedRevocations
+from security_hub.agents.identity.grants import _PURPOSE as GRANT_PURPOSE
+from security_hub.agents.identity.revocations import MemoryRevocations, SharedRevocations
 from security_hub.hub import (
     AccessPolicy,
     AttestationPolicy,
@@ -658,7 +658,7 @@ class ServiceTests(unittest.TestCase):
             HubService(plain, self.gateway, {}, LocalJsonlSink(self.folder / "e"))
 
     def test_simulation_events_need_an_authenticated_sender(self) -> None:
-        scenario = json.loads((ROOT / "examples/ota_packet_scenario.json").read_text())
+        scenario = json.loads((ROOT / "examples/data/ota_packet_scenario.json").read_text())
         scenario["traffic"]["packets_per_run"] = 5
         config = ScenarioConfig.from_mapping(scenario)
         report = ExperimentRunner().run(
@@ -1020,8 +1020,8 @@ class ServiceTests(unittest.TestCase):
                 read_device_certificate(certificate, trusted)
 
     def test_the_demo_shows_the_complete_path(self) -> None:
-        sys.path.insert(0, str(ROOT / "examples"))
-        self.addCleanup(sys.path.remove, str(ROOT / "examples"))
+        sys.path.insert(0, str(ROOT / "examples/demos"))
+        self.addCleanup(sys.path.remove, str(ROOT / "examples/demos"))
         import run_hub_service_demo
 
         output = io.StringIO()

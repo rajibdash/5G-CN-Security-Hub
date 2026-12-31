@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def run_cli(*, attack: dict, protection: str, deadline_ms: float = 100) -> dict:
-    scenario = json.loads((ROOT / "examples" / "ota_packet_scenario.json").read_text())
+    scenario = json.loads((ROOT / "examples/data" / "ota_packet_scenario.json").read_text())
     scenario["traffic"]["packets_per_run"] = 40
     scenario["attack"].update(attack)
     scenario["protection"]["mode"] = protection

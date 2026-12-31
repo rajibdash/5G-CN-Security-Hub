@@ -19,8 +19,8 @@ from unittest import TestCase
 from unittest.mock import Mock
 
 from security_hub.agents import GovernanceAgent, GrantAuthority, IncidentAgent
-from security_hub.agents.guardrails import Guardrails
-from security_hub.agents.incidents import Action
+from security_hub.agents.identity.guardrails import Guardrails
+from security_hub.agents.analysis.incidents import Action
 from security_hub.hub import (
     AccessPathMonitor,
     AccessPolicy,
@@ -52,11 +52,11 @@ from security_hub.keys import SharedKey
 from security_hub.simulation.ota.reporting import LocalJsonlSink
 
 from .lab import KEY
-from .test_ai_domain import RATE, RULES
-from .test_ai_domain import Core as AgentCore
-from .test_ntn import NOW, as_json, lab
-from .test_voice import BASELINE, BUSY, GATEWAY, PROXY, SPEECH, BrokenAudit
-from .test_voice import Core as VoiceCore
+from tests.hub.ai_domain.test_ai_domain import RATE, RULES
+from tests.hub.ai_domain.test_ai_domain import Core as AgentCore
+from tests.hub.satellite.test_ntn import NOW, as_json, lab
+from tests.hub.voice.test_voice import BASELINE, BUSY, GATEWAY, PROXY, SPEECH, BrokenAudit
+from tests.hub.voice.test_voice import Core as VoiceCore
 
 PHONE, IMSI, ADDRESS, NUMBER = "phone-1", "imsi-1", "2001:db8::a", "+4910000001"
 AGENT, AGENT_KEY = "phone-1/helper", SharedKey(b"a" * 32)

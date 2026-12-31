@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Protocol
 from urllib.parse import unquote
 
-from security_hub.agents.ota_simulation import OtaSimulationAnalysisAgent
+from security_hub.agents.analysis.ota_simulation import OtaSimulationAnalysisAgent
 from security_hub.files import command
 from security_hub.hub.access.policy import AccessContext, AccessOutcome, AccessPolicy
 from security_hub.ml.ota_detector import PRETRAINED_MODEL, OtaSimulationDetector

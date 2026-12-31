@@ -67,7 +67,7 @@ struct DeadlineRefused : Refused {
   using Refused::Refused;
 };
 
-// Checks grants. It cannot create one. See agents/grants.py.
+// Checks grants. It cannot create one. See agents/identity/grants.py.
 class Grants {
  public:
   Grants(std::string issuer, KeyRing keys, double longest_s)
@@ -86,7 +86,7 @@ class Grants {
   std::set<std::string> revoked_;
 };
 
-// Return policy_allow, or the first reason against it. See agents/governance.py.
+// Return policy_allow, or the first reason against it. See agents/identity/governance.py.
 std::string authorize(const Principal& principal, const std::string& issuer,
                       const std::set<std::string>& allowed, const std::string& capability,
                       const std::string& target);
@@ -113,7 +113,7 @@ std::optional<AgentRequest> read_request(const std::string& signed_text,
 // Return the first problem of a result that an agent is about to get, or an empty text.
 std::string output_problem(const Json& result);
 
-// Stops an agent that asks too often or breaks rules, as agents/guardrails.py does. It has no
+// Stops an agent that asks too often or breaks rules, as agents/identity/guardrails.py does. It has no
 // lock of its own.
 class Guardrails {
  public:
