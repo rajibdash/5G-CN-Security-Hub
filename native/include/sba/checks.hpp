@@ -4,11 +4,13 @@
 
 #include <functional>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
 
 #include "sba/crypto.hpp"
+#include "sba/state.hpp"
 
 namespace sba {
 
@@ -30,13 +32,15 @@ Response problem(int status, const std::string& cause = "", Fields headers = {})
 Response refusal(const std::string& reason, const std::string& api, const std::string& service,
                  bool has_proof);
 
-// A clock that never runs backwards, so that an expired token stays expired.
+// A clock that never runs backwards, so that an expired token stays expired. Several threads
+// may use it.
 class SteadyTime {
  public:
   // Return the time, or refuse when it is no number.
   double at(double now);
 
  private:
+  std::mutex mutex_;
   double latest_ = 0;
 };
 
@@ -67,6 +71,7 @@ struct ProducerPolicy {
   std::map<std::string, std::set<std::string>> services;  // Service to consumer types
   std::set<std::string> proxies;
   long long longest_token_s = 300;
+  std::string isolations = {};  // The file that keeps them. Empty is none
 };
 
 struct ProducerRequest {
@@ -78,6 +83,10 @@ struct ProducerRequest {
 };
 
 // Checks each request in the same order as LabProducer in sba.py.
+//
+// ``verify`` takes nearly all the time, and several threads may call it at once. ``decide``
+// and ``isolation_changed`` need a lock of the caller, who holds it until the decision is
+// recorded and carried out. Nothing can then change between a decision and its effect.
 class ProducerCheck {
  public:
   ProducerCheck(ProducerPolicy policy, const ProofVerifier& proofs);
@@ -85,18 +94,31 @@ class ProducerCheck {
   // A producer's own rule for one request. It gets the consumer and the time.
   using Rule = std::function<void(const Identity& consumer, double now)>;
 
-  // Return the consumer's id, or throw Refused. ``rule`` is asked last.
+  // The consumer whom the token and the certificates have proved, and when.
+  struct Proven {
+    Identity consumer;
+    double now;
+  };
+
+  // Check the token, the proof, and what the operator allows, or throw Refused.
+  Proven verify(const ProducerRequest& request, double now);
+
+  // Refuse an isolated function. ``rule`` is asked last.
+  void decide(const Identity& caller, const Proven& proven, const Rule& rule) const;
+
+  // Do both, for one thread. Return the consumer's id.
   std::string check(const ProducerRequest& request, double now, const Rule& rule = nullptr);
 
   // Refuse an isolated function at once instead of when its token ends.
-  void isolation_changed(const std::string& id, bool isolated);
+  void isolation_changed(const std::string& id, bool isolated) { isolated_.changed(id, isolated); }
 
+  const std::set<std::string>& isolated() const { return isolated_.ids(); }
   const ProducerPolicy& policy() const { return policy_; }
 
  private:
   ProducerPolicy policy_;
   CallerCheck callers_;
-  std::set<std::string> isolated_;
+  Isolations isolated_;
   SteadyTime time_;
 };
 
@@ -112,13 +134,16 @@ struct ProxyPolicy {
   double rate_per_s = 0;  // 0 is no limit
   double burst = 0;
   // For each consumer type, pairs of producer type and service
-  std::map<std::string, std::set<std::pair<std::string, std::string>>> usual;
+  std::map<std::string, std::set<std::pair<std::string, std::string>>> usual = {};
+  std::string isolations = {};  // The file that keeps them. Empty is none
 };
 
-// Refuses isolated functions, limits rates, and counts for the Hub.
+// Refuses isolated functions, limits rates, and counts for the Hub. Several threads share it,
+// so a function gains nothing by using several connections.
 class ProxyCheck {
  public:
-  explicit ProxyCheck(ProxyPolicy policy) : policy_(std::move(policy)) {}
+  explicit ProxyCheck(ProxyPolicy policy)
+      : policy_(std::move(policy)), isolated_(policy_.isolations) {}
 
   // Throw Refused if the request must not be forwarded. ``now`` never goes back.
   void check(const Identity& caller, const std::optional<std::string>& proof, double now);
@@ -135,8 +160,9 @@ class ProxyCheck {
     double left;
     double last;
   };
-  ProxyPolicy policy_;
-  std::set<std::string> isolated_;
+  const ProxyPolicy policy_;
+  std::mutex mutex_;  // For everything below
+  Isolations isolated_;
   std::map<std::string, Bucket> buckets_;
   std::map<std::string, Counts> window_;
 };

@@ -94,17 +94,21 @@ Notifier::Notifier(Loop& loop, const std::vector<Route>& receivers) : loop_(loop
 }
 
 void Notifier::changed(const std::string& id, bool isolated) {
-  for (auto& [name, receiver] : receivers_) {
-    receiver.pending[id] = isolated;
-    send(receiver);
-  }
+  loop_.post([this, id, isolated] {
+    for (auto& [name, receiver] : receivers_) {
+      receiver.pending[id] = isolated;
+      send(receiver);
+    }
+  });
 }
 
-void Notifier::resend(const std::string& name, const std::set<std::string>& isolated) {
-  const auto found = receivers_.find(name);
-  if (found == receivers_.end()) return;
-  for (const auto& id : isolated) found->second.pending.emplace(id, true);
-  send(found->second);
+void Notifier::resend(const std::string& name, const NrfCheck::States& states) {
+  if (!receivers_.contains(name)) return;
+  loop_.post([this, name, states] {
+    Receiver& receiver = receivers_.at(name);
+    for (const auto& [id, isolated] : states) receiver.pending[id] = isolated;
+    send(receiver);
+  });
 }
 
 // Send the first state that waits. The next one follows when this one has an answer.

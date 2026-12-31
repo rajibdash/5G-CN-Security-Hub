@@ -19,7 +19,7 @@ Description: Lab versions of the Hub's policy engine, audit log, quarantine, and
 """
 
 # The service is not imported here, so that nothing else pulls in network code.
-# TODO: N4 - Add adapters for the NSSAAF, SMF, PCF, NRF, and NEF once Q1 is answered.
+# TODO: N4 - Try ``core_network`` with real functions, and add the PCF and NEF, once Q1 is answered.
 from .access.attestation import AttestationError, AttestationPolicy, AttestationService
 from .ai_domain.gate import ActionRule, AiDomainGate, EnrolledAgent, HostKind
 from .ai_domain.requests import AgentRequest, sign_request

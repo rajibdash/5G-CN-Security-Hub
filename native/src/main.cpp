@@ -1,75 +1,53 @@
 // Author: Rajib Dash
-// Description: Run the proxy, the UDM, or the NRF from a JSON file, or check a list of requests.
+// Description: Run the proxy, the UDM, the NRF, or the gate from a JSON file, or check requests.
+#include <atomic>
 #include <csignal>
 #include <cstdio>
 #include <iostream>
+#include <thread>
 
+#include "sba/gate_role.hpp"
 #include "sba/services.hpp"
+#include "sba/settings.hpp"
 
 namespace {
 
 using namespace sba;
 
-volatile std::sig_atomic_t stopped = 0;
-
-// Return an object's member, after refusing names that nothing reads. A misspelled
-// setting would otherwise be ignored in silence.
-class Settings {
- public:
-  Settings(const Json& value, std::string where, std::set<std::string> known)
-      : value_(value), where_(std::move(where)) {
-    if (!value.is_object()) throw std::runtime_error(where_ + " must be an object");
-    for (const auto& [name, unused] : value.items())
-      if (!known.contains(name))
-        throw std::runtime_error(where_ + " has an unknown setting: " + name);
-  }
-
-  template <class T>
-  T get(const char* name) const {
-    try {
-      return value_.at(name).get<T>();
-    } catch (const Json::exception&) {
-      throw std::runtime_error(where_ + " needs a valid value for " + name);
-    }
-  }
-
-  template <class T>
-  T get(const char* name, T fallback) const {
-    return value_.contains(name) ? get<T>(name) : fallback;
-  }
-
-  // Return a whole number. The JSON library would cut 1.5 to 1, and read true as 1.
-  int whole(const char* name) const {
-    const Json value = get<Json>(name);
-    if (!value.is_number_integer() || value > Json(1'000'000'000) || value < Json(-1'000'000'000))
-      throw std::runtime_error(where_ + " needs a whole number for " + name);
-    return value.get<int>();
-  }
-  int whole(const char* name, int fallback) const {
-    return value_.contains(name) ? whole(name) : fallback;
-  }
-
-  // An empty object stands for a missing one.
-  Json object(const char* name) const { return get<Json>(name, Json::object()); }
-
- private:
-  Json value_;
-  std::string where_;
-};
-
-// Return a text that is an instance id. An empty or wrong one could never match.
-std::string checked_id(const std::string& id) {
-  if (!is_uuid4(id)) throw std::runtime_error("an instance id must be a UUID of version 4");
-  return id;
-}
-
-AuditLog open_log(const Settings& settings) {
-  const Json value = settings.get<Json>("audit");
-  const Settings audit(value, "audit", {"path", "key"});
-  return AuditLog(audit.get<std::string>("path"), read_file(audit.get<std::string>("key")));
-}
+std::atomic<bool> stopped = false;
 
 using Services = std::map<std::string, std::set<std::string>>;
+
+// Wait for SIGTERM or SIGINT in a thread of its own. A signal handler could interrupt any
+// code, also code that holds a lock, so there is none. Create this before other threads:
+// they inherit that both signals are blocked.
+class StopSignals {
+ public:
+  explicit StopSignals(Loop& loop) {
+    sigemptyset(&signals_);
+    sigaddset(&signals_, SIGTERM);
+    sigaddset(&signals_, SIGINT);
+    if (pthread_sigmask(SIG_BLOCK, &signals_, nullptr) != 0)
+      throw std::runtime_error("cannot block the signals");
+    waiter_ = std::thread([this, &loop] {
+      int received = 0;
+      while (sigwait(&signals_, &received) != 0) {
+      }
+      stopped = true;
+      loop.post([] {});  // Wakes it, so that it sees the change at once
+    });
+  }
+  StopSignals(const StopSignals&) = delete;
+  StopSignals& operator=(const StopSignals&) = delete;
+  ~StopSignals() {
+    pthread_kill(waiter_.native_handle(), SIGTERM);  // It may still wait, after an error
+    waiter_.join();
+  }
+
+ private:
+  sigset_t signals_{};
+  std::thread waiter_;
+};
 
 // Everything that a UDM consists of. The parts refer to each other, so it never moves.
 class Udm {
@@ -77,10 +55,15 @@ class Udm {
   Udm(const Json& value, const Identity& self, const ProofVerifier& proofs)
       : settings_(value, "producer",
                   {"nrf_id", "nrf_keys", "slices", "services", "proxies", "longest_token_s",
-                   "audit", "contents", "subscribers"}),
-        check(read_policy(self), proofs), register_(read_subscribers()),
+                   "audit", "contents", "subscribers", "isolations"}),
+        check(read_policy(self), proofs),
+        register_(read_subscribers(),
+                  settings_.object("subscribers").value("file", std::string())),
         log_(open_log(settings_)),
-        service(check, register_, log_, settings_.get("contents", UdmService::Contents())) {}
+        service(check, register_, log_, settings_.get("contents", UdmService::Contents())) {
+    // The program may have ended between the two files
+    for (const auto& id : check.isolated()) register_.isolation_changed(id, true);
+  }
 
  private:
   ProducerPolicy read_policy(const Identity& self) const {
@@ -95,13 +78,16 @@ class Udm {
     for (const auto& id : policy.proxies) checked_id(id);
     policy.longest_token_s = settings_.get("longest_token_s", 300LL);
     if (policy.longest_token_s < 1) throw std::runtime_error("longest_token_s must be positive");
+    policy.isolations = settings_.get("isolations", std::string());
     return policy;
   }
 
   SubscriberPolicy read_subscribers() const {
     const Json value = settings_.object("subscribers");
     const Settings settings(value, "subscribers",
-                            {"confirmation_s", "sessions_per_period", "period_s", "maximum"});
+                            {"confirmation_s", "sessions_per_period", "period_s", "maximum",
+                             "file"});
+    settings.get("file", std::string());
     SubscriberPolicy policy;
     policy.confirmation_s = settings.whole("confirmation_s", policy.confirmation_s);
     policy.sessions_per_period =
@@ -134,7 +120,9 @@ class Nrf {
         check(read_policy(self), proofs), log_(open_log(settings_)),
         service(check, log_, checked_id(settings_.get<std::string>("hub_id")),
                 [this](const std::string& id) {
-                  if (notifier) notifier->resend(id, check.isolated());
+                  if (notifier) check.with_states([&](const NrfCheck::States& states) {
+                    notifier->resend(id, states);
+                  });
                 }) {}
 
   void start_notices(Loop& loop) {
@@ -151,7 +139,9 @@ class Nrf {
       notifier->changed(id, isolated);
     });
     // The receivers may have restarted together with this program
-    for (const auto& id : check.isolated()) notifier->changed(id, true);
+    check.with_states([this](const NrfCheck::States& states) {
+      for (const auto& [id, isolated] : states) notifier->changed(id, isolated);
+    });
   }
 
  private:
@@ -198,17 +188,55 @@ class Nrf {
   NrfService service;
 };
 
-// Serve requests until somebody stops the program.
-template <class Handle>
-int serve(Loop& loop, const std::string& host, int port, Handle handle) {
-  const int bound = loop.listen(host, port, std::move(handle));
-  std::cout << "listening on port " << bound << std::endl;
-  loop.run([] { return stopped != 0; });
-  return 0;
-}
+// The threads of the program, each with a part of the connections. The first one is the one
+// that starts them. It also accepts connections and sends the notices.
+class Threads {
+ public:
+  Threads(int count, const TlsFiles& files, const Limits& limits, ProofVerifier& proofs)
+      : census_(limits) {
+    for (int i = 0; i < count; ++i)
+      loops_.push_back(std::make_unique<Loop>(files, limits, proofs, census_));
+  }
 
-int run_proxy(Loop& loop, const Json& value, const std::string& host, int port) {
-  const Settings settings(value, "proxy", {"nrf_id", "hub_id", "routes", "rate", "usual"});
+  Loop& first() { return *loops_.front(); }
+
+  // Serve requests until somebody stops the program. ``make`` returns what answers the
+  // requests of one loop.
+  int serve(const std::string& host, int port, const std::function<Handler(Loop&)>& make) {
+    std::vector<Loop*> others;
+    for (const auto& loop : loops_) {
+      loop->handle_with(make(*loop));
+      if (loop != loops_.front()) others.push_back(loop.get());
+    }
+    const int bound = first().listen(host, port, others);
+    std::atomic<bool> failed = false;
+    const auto work = [this, &failed](Loop& loop) {
+      try {
+        loop.run([] { return stopped.load(); });
+      } catch (const std::exception& error) {
+        std::fprintf(stderr, "a thread has failed: %s\n", error.what());
+        failed = true;
+      }
+      // One missing thread would leave its connections without an answer
+      stopped = true;
+      for (const auto& other : loops_) other->post([] {});
+    };
+    std::vector<std::thread> threads;
+    for (Loop* loop : others) threads.emplace_back(work, std::ref(*loop));
+    std::cout << "listening on port " << bound << std::endl;
+    work(first());
+    for (auto& thread : threads) thread.join();
+    return failed ? 1 : 0;
+  }
+
+ private:
+  Census census_;
+  std::vector<std::unique_ptr<Loop>> loops_;
+};
+
+int run_proxy(Threads& threads, const Json& value, const std::string& host, int port) {
+  const Settings settings(value, "proxy",
+                          {"nrf_id", "hub_id", "routes", "rate", "usual", "isolations"});
   ProxyPolicy policy;
   if (value.contains("rate")) {
     const Json rate_value = settings.object("rate");
@@ -219,6 +247,7 @@ int run_proxy(Loop& loop, const Json& value, const std::string& host, int port) 
       throw std::runtime_error("the rate and the burst must be positive");
   }
   policy.usual = settings.get("usual", decltype(policy.usual)());
+  policy.isolations = settings.get("isolations", std::string());
   std::map<std::string, Route> routes;
   const Json listed = settings.object("routes");
   for (const auto& [root, item] : listed.items()) {
@@ -228,10 +257,14 @@ int run_proxy(Loop& loop, const Json& value, const std::string& host, int port) 
                     route.whole("port"), checked_id(route.get<std::string>("id"))};
   }
   ProxyCheck check(std::move(policy));
-  ProxyService proxy(check, loop, checked_id(settings.get<std::string>("nrf_id")),
-                     checked_id(settings.get<std::string>("hub_id")), std::move(routes));
-  return serve(loop, host, port, [&proxy](const Identity& caller, Request request, Reply reply) {
-    proxy.handle(caller, std::move(request), reply);
+  const std::string nrf_id = checked_id(settings.get<std::string>("nrf_id"));
+  const std::string hub_id = checked_id(settings.get<std::string>("hub_id"));
+  std::vector<std::unique_ptr<ProxyService>> proxies;
+  return threads.serve(host, port, [&](Loop& loop) -> Handler {
+    proxies.push_back(std::make_unique<ProxyService>(check, loop, nrf_id, hub_id, routes));
+    return [proxy = proxies.back().get()](const Identity& caller, Request request, Reply reply) {
+      proxy->handle(caller, std::move(request), reply);
+    };
   });
 }
 
@@ -277,16 +310,18 @@ int run(int count, char** arguments) {
     throw std::runtime_error("usage: sba-native settings.json [--check]");
   const Json value = parse_json(read_file(arguments[1]));
   const Settings settings(value, "the file", {"tls", "listen", "idle_ms", "request_ms",
-                                             "proxy", "producer", "nrf"});
+                                             "threads", "proxy", "producer", "nrf", "gate"});
   const Json tls_value = settings.get<Json>("tls");
   const Settings tls(tls_value, "tls", {"certificate", "key", "authority", "revoked"});
   const TlsFiles files{tls.get<std::string>("certificate"), tls.get<std::string>("key"),
                        tls.get<std::string>("authority"), tls.get("revoked", std::string())};
   const Identity self = read_identity(load_certificate(files.certificate).get());
   ProofVerifier proofs(files.authority, files.revoked);
-  if (value.contains("proxy") + value.contains("producer") + value.contains("nrf") != 1)
-    throw std::runtime_error("the file needs a proxy, a producer, or an nrf, and only one");
+  if (value.contains("proxy") + value.contains("producer") + value.contains("nrf") +
+          value.contains("gate") != 1)
+    throw std::runtime_error("the file needs a proxy, a producer, an nrf, or a gate, and only one");
   if (count == 3) {
+    if (value.contains("gate")) return check_gate(value.at("gate"));
     if (value.contains("nrf")) {
       Nrf nrf(value.at("nrf"), self, proofs);
       return run_check(nrf.service, nullptr);
@@ -305,18 +340,32 @@ int run(int count, char** arguments) {
   limits.request = std::chrono::milliseconds(settings.whole("request_ms", 5'000));
   if (limits.idle.count() < 1 || limits.request.count() < 1)
     throw std::runtime_error("idle_ms and request_ms must be positive");
-  Loop loop(files, limits, proofs);
-  std::signal(SIGTERM, [](int) { stopped = 1; });
-  std::signal(SIGINT, [](int) { stopped = 1; });
-  if (value.contains("proxy")) return run_proxy(loop, value.at("proxy"), host, port);
-  const auto answer_with = [&loop, &host, port](auto& service) {
-    return serve(loop, host, port, [&](const Identity& caller, Request request, Reply reply) {
-      loop.respond(reply, service.handle(caller, request, wall_clock()));
+  const int count_threads = settings.whole("threads", 1);
+  if (count_threads < 1 || count_threads > 16)
+    throw std::runtime_error("threads must be from 1 to 16");
+  if (value.contains("gate")) {
+    limits.body = 1'048'576;  // The state of all devices comes in one message
+    limits.streams = 8;
+  }
+  Threads threads(count_threads, files, limits, proofs);
+  const StopSignals signals(threads.first());
+  if (value.contains("proxy")) return run_proxy(threads, value.at("proxy"), host, port);
+  const auto answer_with = [&threads, &host, port](auto& service) {
+    return threads.serve(host, port, [&service](Loop& loop) -> Handler {
+      return [&service, &loop](const Identity& caller, Request request, Reply reply) {
+        loop.respond(reply, service.handle(caller, request, wall_clock()));
+      };
     });
   };
+  if (value.contains("gate")) {
+    GateRole gate(value.at("gate"), wall_clock());
+    return threads.serve(host, port, [&](Loop& loop) {
+      return gate.serve(loop, &loop == &threads.first());
+    });
+  }
   if (value.contains("nrf")) {
     Nrf nrf(value.at("nrf"), self, proofs);
-    nrf.start_notices(loop);
+    nrf.start_notices(threads.first());
     return answer_with(nrf.service);
   }
   Udm udm(value.at("producer"), self, proofs);

@@ -27,6 +27,7 @@ from unittest import SkipTest, TestCase
 
 ROOT = Path(__file__).resolve().parents[2]
 PROGRAM = Path(os.environ.get("SBA_NATIVE", ROOT / "native/build/sba-native"))
+THREADS = int(os.environ.get("SBA_THREADS", "1"))
 if not PROGRAM.exists():
     raise SkipTest("requires the C++ programs, see native/README.md")
 if not all(importlib.util.find_spec(name) for name in ("cryptography", "h2")):
@@ -112,7 +113,7 @@ class NativeTestCase(services.NetworkTestCase):
                 "certificate": str(certificate), "key": str(key),
                 "authority": str(self.folder / "ca.pem"), "revoked": str(self.revoked),
             },
-            "listen": {"port": port}, role: value, **self.more,
+            "listen": {"port": port}, role: value, "threads": THREADS, **self.more,
         }
 
     def producer_settings(self) -> dict[str, Any]:

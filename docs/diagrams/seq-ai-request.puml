@@ -1,0 +1,33 @@
+' Author: Rajib Dash
+' Description: An AI agent asks for a change of the network through the AI domain.
+@startuml seq-ai-request
+!include style.iuml
+title An AI agent changes something in the PS domain
+participant "AI agent\n(device or edge)" as A
+participant "Translator\n(AI domain, not trusted)" as T
+participant "AiDomainGate\n(Python) or sba-native\n(C++)" as G $HUB
+participant "Security Hub" as HUB $HUB
+participant "Network function\n(PS domain)" as C
+participant "Person" as P
+HUB --[#B7791F]> A : grant: subject, audience ai-domain-gate, capabilities,\ntargets, at most 300 s
+loop every second (C++ gate)
+  HUB --[#B7791F]> G : PUT /lab-ai/v1/state: cleared devices, agents and their keys,\nwho is at which edge site, revoked grants, valid for 5 s
+end
+A --> T : signed request {id, agent, action, target,\nparameters, created_at, hash of the grant}
+T --> G : POST /lab-ai/v1/requests {request, grant}
+G -> G : every check, see the activity diagram; audit record
+alt allowed
+  G --> C : PUT /lab-core/v1/changes/{reference}
+  C --> G : 204
+  G --> T : {outcome: allow, reference}
+else great impact
+  G --> T : {outcome: review, reference}
+  P --> G : approve: everything is checked again
+  G --> C : PUT /lab-core/v1/changes/{reference}
+else refused
+  G --> T : {outcome: deny}, without the reason
+end
+T --> A : outcome
+... time is over, clearance lost, grant revoked, agent stopped, or the Hub is silent ...
+G --> C : DELETE /lab-core/v1/changes/{reference}, until it is confirmed
+@enduml

@@ -107,10 +107,11 @@ class CodeSafetyAgent:
         "smtplib", "socket", "socketserver", "telnetlib", "urllib", "urllib3",
     }
 
-    # The only two exceptions. Both require a certificate from every client, and listen on
+    # The only exceptions. Each requires a certificate from every client, and listens on
     # this computer only unless told otherwise
     _NETWORK_MODULES = frozenset({
         "src/security_hub/hub/service.py", "src/security_hub/hub/network_functions/http2.py",
+        "src/security_hub/hub/core_network/aaa.py",
     })
 
     def inspect(self, repository: Repository) -> Iterator[Finding]:

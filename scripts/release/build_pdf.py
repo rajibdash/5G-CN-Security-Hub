@@ -123,6 +123,13 @@ PARTS = (
     ),
     Part(
         "Part 8",
+        "Hubs on Several Hosts",
+        "docs/design/several-hubs.md",
+        "Describes how several Hubs work as one, how another one takes over within seconds "
+        "without forgetting a decision, which faults were tested, and what stays open.",
+    ),
+    Part(
+        "Part 9",
         "Defense in Depth for the Security Hub",
         "docs/design/defense-in-depth.md",
         "Goes through each layer from the AI agent to the operator: its controls, what "
@@ -131,7 +138,7 @@ PARTS = (
         "clearance.",
     ),
     Part(
-        "Part 9",
+        "Part 10",
         "Zero Trust for the Service-Based Architecture",
         "docs/design/zero-trust-sba.md",
         "Covers trust between network functions: how each request is checked, how "
@@ -139,7 +146,7 @@ PARTS = (
         "function is isolated, and how this maps to NIST and 3GPP.",
     ),
     Part(
-        "Part 10",
+        "Part 11",
         "Security of the SA Core, the PS Domain, and the AI Domain",
         "docs/design/ps-and-ai-domain-security.md",
         "Goes through every function of the 5G standalone core with its threat and state, "
@@ -147,14 +154,14 @@ PARTS = (
         "through the AI domain, what stops each attack, and what stays open.",
     ),
     Part(
-        "Part 11",
+        "Part 12",
         "Security of Voice over 5G and 6G",
         "docs/design/voice-security.md",
         "Covers voice calls over 5G (VoNR) and what is known about them in 6G: attacks, the "
         "checks of each step, emergency calls, and hidden data in a voice flow.",
     ),
     Part(
-        "Part 12",
+        "Part 13",
         "Threat and Risk Analysis",
         "docs/design/threat-and-risk-analysis.md",
         "Rates each threat and shows what prevents, detects, and stops it, with a test as "
@@ -162,7 +169,7 @@ PARTS = (
         "of the code.",
     ),
     Part(
-        "Part 13",
+        "Part 14",
         "Agentic AI Identity and Access Management",
         "docs/design/agentic-ai-identity-framework.md",
         "Shows how AI agents receive verifiable identities, narrow and short-lived "
@@ -170,7 +177,7 @@ PARTS = (
         "these controls around a 5G core.",
     ),
     Part(
-        "Part 14",
+        "Part 15",
         "6G Access-Stratum Security",
         "docs/design/6g-access-stratum-security.md",
         "Looks ahead to 6G radio security: 256-bit algorithms, authenticated "
@@ -178,7 +185,7 @@ PARTS = (
         "against false base stations, and key separation.",
     ),
     Part(
-        "Part 15",
+        "Part 16",
         "AI Infusion in the 6G Core",
         "docs/design/6g-core-ai-infusion.md",
         "Compares AI placed inside network functions with a separate AI subsystem, and "
@@ -186,7 +193,7 @@ PARTS = (
         "authority over network actions.",
     ),
     Part(
-        "Part 16",
+        "Part 17",
         "OTA Bit-Flip Simulation Design",
         "docs/design/ota-bit-flip-simulation-design.md",
         "Specifies a safe, isolated simulation of bit-flipping attacks on encrypted 5G "
@@ -194,49 +201,49 @@ PARTS = (
         "status of the current implementation.",
     ),
     Part(
-        "Part 17",
+        "Part 18",
         "AI Agents and ML Baseline Guide",
         "docs/guides/ai-agents.md",
         "A practical guide to the prototype code: safety boundaries, components, "
         "training the baseline model, and running the demonstrations.",
     ),
     Part(
-        "Part 18",
+        "Part 19",
         "Deployment Guide",
         "docs/guides/deployment.md",
         "Explains how to install the prototype directly or in a container, check that "
         "it works, operate it safely in a lab, and remove it.",
     ),
     Part(
-        "Part 19",
+        "Part 20",
         "Simulation Results",
         "docs/results.md",
         "Lists how many altered packets each protection mode let through, measured over "
         "five independent runs of 5,000 packets for each attack.",
     ),
     Part(
-        "Part 20",
+        "Part 21",
         "Claims and Measurements",
         "docs/measurements.md",
         "Compares each claim with the measured value, shows plots of the results, and names "
         "the claims that do not hold.",
     ),
     Part(
-        "Part 21",
+        "Part 22",
         "Use Cases",
         "docs/use-cases.md",
         "Describes twelve uses of the Hub, how to try each one, the test that proves it, and "
         "the cases that are not covered.",
     ),
     Part(
-        "Part 22",
+        "Part 23",
         "Scope and Limitations",
         "docs/scope.md",
         "Defines what the project covers and what it does not, lists its limitations and "
         "their consequences, compares the design with the code, and says who can use it.",
     ),
     Part(
-        "Part 23",
+        "Part 24",
         "Conclusion",
         "docs/conclusion.md",
         "Summarizes what the design establishes, what the prototype shows, the limits "
@@ -251,6 +258,12 @@ PARTS = (
     ),
     Part(
         "Appendix B",
+        "Citations and BibTeX Entries",
+        "docs/citations.md",
+        "Lists entries for the standards, papers, and reports that the documents use.",
+    ),
+    Part(
+        "Appendix C",
         "Repository Guide and Sources",
         "README.md",
         "Lists the commands for getting started, the files in the repository, the "
@@ -379,6 +392,17 @@ def render_code(content: str, language: str) -> str:
         return f"<pre><code>{html.escape(content)}</code></pre>"
 
 
+def fit(image: str) -> str:
+    """Let an SVG shrink to the width of the page. PlantUML writes a fixed size into it."""
+    opening = re.search(r"<svg\b[^>]*>", image)
+    size = re.search(r'viewBox="0 0 ([\d.]+) [\d.]+"', opening[0]) if opening else None
+    if not opening or not size:
+        return image
+    tag = re.sub(r' (?:width|height|style|preserveAspectRatio)="[^"]*"', "", opening[0])
+    style = f' style="width:100%;max-width:{size[1]}px;height:auto;max-height:225mm"'
+    return tag[:-1] + style + ">" + image[opening.end():]
+
+
 def split_image(image: str) -> list[str]:
     """Cut a tall SVG at its ``data-print-break`` height, so it prints on several pages."""
     match = re.search(r'viewBox="0 0 (\d+) (\d+)" data-print-break="([\d ]+)"', image)
@@ -504,7 +528,7 @@ def render_part(
                 # Inline, because the page is printed without access to other files
                 picture = (ROOT / part.source).parent / str(child.attrGet("src"))
                 child.type = "html_inline"
-                child.content = picture.read_text(encoding="utf-8")
+                child.content = fit(picture.read_text(encoding="utf-8"))
             if child.type == "link_open":
                 href = resolve_link(part.source, str(child.attrGet("href")), anchors)
                 child.attrSet("href", href)

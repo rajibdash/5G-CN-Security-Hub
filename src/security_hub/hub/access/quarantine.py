@@ -74,7 +74,7 @@ class _Device:
 
 _WITHDRAWING_S = 1.0  # Longest time for slice withdrawals in one call
 _BATCH = 200  # Devices in one withdrawal request
-_DEVICE_EVENTS = frozenset({
+DEVICE_EVENTS = frozenset({
     "admitted", "evidence_evaluated", "production_recheck", "released", "request_refused",
     "returned",
 })
@@ -139,7 +139,8 @@ class QuarantineController:
         self._to_withdraw: set[str] = set()
         self._failed: dict[str, int] = {}
         self._failures = itertools.count(1)
-        self._restore()
+        with audit.batch():  # One confirmation, however many devices there are
+            self._restore()
 
     @_locked
     def _restore(self) -> None:
@@ -149,7 +150,9 @@ class QuarantineController:
         down. The audit log is protected by a key, so a device that it shows as blocked
         stays blocked.
         """
-        logged, last = self._last_in_the_log() if self._store else (set[str](), "")
+        logged, last = set[str](), ""
+        if self._store:
+            logged, last = self._store.from_log() or self._last_in_the_log()
         saved = {name: (state, failures) for name, state, failures in (
             self._store.load() if self._store else ()
         )}
@@ -190,7 +193,7 @@ class QuarantineController:
         last = ""
         for record in self._audit.records():
             last = str(record["recorded_at"])
-            if record["event"] in _DEVICE_EVENTS:
+            if record["event"] in DEVICE_EVENTS:
                 change = (
                     blocked.add if record["target"] == DeviceState.BLOCKED.value
                     else blocked.discard

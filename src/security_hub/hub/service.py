@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from security_hub.agents.revocations import MemoryRevocations, Revocations
-from security_hub.checks import is_name, is_number, require_name
+from security_hub.checks import certificate_name, is_name, is_number, require_name
 from security_hub.files import parse_json
 
 from .satellite.ntn import AccessPath, AccessPathMonitor, RepeatedReport
@@ -207,6 +207,12 @@ class HubService:
                 "enrollment_changed",
             )
 
+    def withdraw(self, device_id: str, reason: str) -> None:
+        """Return one cleared device to quarantine, because the core reported something."""
+        with self._consequences(), self._devices.hold():
+            if device_id in self._devices.in_production():
+                self._devices.withdraw([device_id], reason)
+
     def maintain(self) -> None:
         """Withdraw access from devices without a recent assessment or a good path.
 
@@ -217,6 +223,11 @@ class HubService:
         finally:
             if self._parts:
                 self._parts.maintain()
+
+    def stand_down(self) -> None:
+        """Take back what must not stay, because another Hub decides from now on."""
+        if self._parts:
+            self._parts.stand_down()
 
     def _maintain_devices(self) -> None:
         """Check every cleared device, and renew the slices of those that stay cleared."""
@@ -606,7 +617,7 @@ class _Handler(BaseHTTPRequestHandler):
         except ValueError:
             self._answer(400, {"error": "expected a JSON object"})
             return
-        name, role = _identity(self.connection.getpeercert())
+        name, role = certificate_name(self.connection.getpeercert())
         self._answer(*self.server.service.handle(name, role, self.path, body))
 
     def _answer(self, status: int, answer: dict[str, object]) -> None:
@@ -622,22 +633,14 @@ class _Handler(BaseHTTPRequestHandler):
         """Decisions are in the audit log; requests are not printed."""
 
 
-def _identity(certificate: Mapping | None) -> tuple[str, str]:
-    """Return the name and role in a client certificate. TLS has already verified it."""
-    subject = [item for part in (certificate or {}).get("subject", ()) for item in part]
-    names = [value for key, value in subject if key == "commonName"]
-    roles = [value for key, value in subject if key == "organizationalUnitName"]
-    if len(names) != 1 or len(roles) != 1 or not is_name(names[0]):
-        return "", ""  # Matches no role
-    return names[0], roles[0]
-
-
 class HubClient:
     """Send requests to a Hub. A refusal is raised, never returned as an answer.
 
-    ``standby`` lists the addresses to try when no connection to the first is possible.
-    A request that was already sent is never repeated elsewhere, because the Hub may
-    have acted on it.
+    ``standby`` lists the addresses of the other Hubs. The next one is tried when no
+    connection is possible, or when a Hub answers that it is not the active one. A request
+    that got no answer is never repeated elsewhere, because the Hub may have acted on it.
+    The next request then starts with the next address, and otherwise with the one that
+    answered last.
 
     The server's certificate must state ``server_role``. Otherwise any other server of
     the same authority could pose as the Hub, for example during an outage.
@@ -654,11 +657,36 @@ class HubClient:
     ) -> None:
         self._server_role, self._timeout_s = server_role, timeout_s
         self._addresses = [(host, port), *standby]
+        self._first = 0  # Where the next request starts
         self._context = context
 
     def post(self, path: str, body: Mapping[str, object]) -> dict[str, Any]:
-        """Send one request and return the Hub's answer."""
-        connection = self._connect()
+        """Send one request and return the active Hub's answer."""
+        start = self._first
+        failure = OSError("no address to connect to")
+        for step in range(len(self._addresses)):
+            index = (start + step) % len(self._addresses)
+            try:
+                connection = self._connect(self._addresses[index])
+            except OSError as error:
+                failure = error
+                continue
+            self._first = (index + 1) % len(self._addresses)  # In case no answer comes
+            status, answer = self._ask(connection, path, body)
+            if status == 503 and answer.get("active") is False:
+                failure = Refused(str(answer.get("error", "this Hub is not active")))
+                continue  # It has done nothing
+            self._first = index
+            if status == 200:
+                return answer
+            kind = {400: ValueError, 403: PermissionError}.get(status, Refused)
+            raise kind(str(answer.get("error", f"status {status}")))
+        raise failure
+
+    def _ask(
+        self, connection: HTTPSConnection, path: str, body: Mapping[str, object]
+    ) -> tuple[int, dict[str, Any]]:
+        """Send one request over a new connection. Return the status and the answer."""
         try:
             connection.request("POST", path, json.dumps(dict(body), allow_nan=False).encode())
             response = connection.getresponse()
@@ -669,28 +697,20 @@ class HubClient:
             connection.close()
         if not isinstance(answer, dict):
             raise OSError("the Hub did not answer with a JSON object")
-        if response.status == 200:
-            return answer
-        kind = {400: ValueError, 403: PermissionError}.get(response.status, Refused)
-        raise kind(str(answer.get("error", f"status {response.status}")))
+        return response.status, answer
 
-    def _connect(self) -> HTTPSConnection:
-        """Connect to the first address that answers and proves that it is a Hub."""
-        failure = OSError("no address to connect to")
-        for address in self._addresses:
-            connection = HTTPSConnection(
-                *address, context=self._context, timeout=self._timeout_s
-            )
-            try:
-                connection.connect()
-                certificate = getattr(connection.sock, "getpeercert")()
-                if _identity(certificate)[1] != self._server_role:
-                    raise OSError(f"the server is not a {self._server_role}")
-                return connection
-            except OSError as error:
-                connection.close()
-                failure = error
-        raise failure
+    def _connect(self, address: tuple[str, int]) -> HTTPSConnection:
+        """Connect to an address, and make sure that a Hub is there."""
+        connection = HTTPSConnection(*address, context=self._context, timeout=self._timeout_s)
+        try:
+            connection.connect()
+            certificate = getattr(connection.sock, "getpeercert")()
+            if certificate_name(certificate)[1] != self._server_role:
+                raise OSError(f"the server is not a {self._server_role}")
+            return connection
+        except OSError:
+            connection.close()
+            raise
 
 
 class HubGateway:

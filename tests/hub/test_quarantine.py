@@ -215,7 +215,7 @@ class OutageTests(HubTestCase):
         lock.release()
 
 
-# TODO: N4 - Test the network-function adapters against a recorded exchange.
+# TODO: N4 - Test ``core_network`` against an exchange that was recorded in a real core.
 # TODO: N5 - Test with evidence from device hardware and a real NSSAAF.
 class QuarantineTests(HubTestCase):
     def test_a_device_leaves_quarantine_only_with_good_evidence(self) -> None:

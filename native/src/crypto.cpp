@@ -38,6 +38,28 @@ const unsigned char* bytes(const std::string& text) {
   return reinterpret_cast<const unsigned char*>(text.data());
 }
 
+std::string text_of(const ASN1_STRING* data) {
+#if OPENSSL_VERSION_NUMBER >= 0x40100000L  // Later versions warn about the older function
+  const std::size_t size = ASN1_STRING_get_length(data);
+#else
+  const auto size = static_cast<std::size_t>(ASN1_STRING_length(data));
+#endif
+  return {reinterpret_cast<const char*>(ASN1_STRING_get0_data(data)), size};
+}
+
+// Return -1 if a moment is over, 1 if it is still to come, and 0 if it cannot be read.
+int compare_with_now(const ASN1_TIME* moment) {
+  // RFC 5280 allows one form for each type: with seconds, and in UTC
+  const std::string text = text_of(moment);
+  if (text.size() != (ASN1_STRING_type(moment) == V_ASN1_UTCTIME ? 13u : 15u) ||
+      text.back() != 'Z')
+    return 0;
+  int days = 0;
+  int seconds = 0;
+  if (ASN1_TIME_diff(&days, &seconds, nullptr, moment) != 1) return 0;
+  return days > 0 || seconds > 0 ? 1 : -1;
+}
+
 Json read_object(std::string_view part) {
   Json value = parse_json(decode_base64url(part));
   if (!value.is_object()) throw BadInput("not a JSON object");
@@ -77,8 +99,7 @@ std::string read_type(X509* certificate) {
     throw Refused("certificate_not_for_a_function");
   const ASN1_OCTET_STRING* data =
       X509_EXTENSION_get_data(X509_get_ext(certificate, place));
-  const std::string value(reinterpret_cast<const char*>(ASN1_STRING_get0_data(data)),
-                          static_cast<std::size_t>(ASN1_STRING_length(data)));
+  const std::string value = text_of(data);
   if (value.size() < 5 || value.size() > 36 || value[0] != 0x30 ||
       static_cast<std::size_t>(value[1]) != value.size() - 2 || value[2] != 0x16 ||
       static_cast<std::size_t>(value[3]) != value.size() - 4)
@@ -226,8 +247,7 @@ Identity read_identity(X509* certificate) {
     if (name->type != GEN_URI && name->type != GEN_DNS) continue;
     const ASN1_IA5STRING* data = name->type == GEN_URI ? name->d.uniformResourceIdentifier
                                                        : name->d.dNSName;
-    const std::string text(reinterpret_cast<const char*>(ASN1_STRING_get0_data(data)),
-                           static_cast<std::size_t>(ASN1_STRING_length(data)));
+    const std::string text = text_of(data);
     if (name->type == GEN_URI && text.starts_with(kUrn)) ids.push_back(text.substr(kUrn.size()));
     if (name->type == GEN_DNS)
       if (std::string network = read_network(text); !network.empty()) networks.insert(network);
@@ -245,8 +265,8 @@ ProofVerifier::ProofVerifier(const std::string& authority_path, std::string revo
 
 void ProofVerifier::reload() {
   const ClearErrors clear;
-  revoked_.reset();
   if (revoked_path_.empty()) return;
+  List fresh;
   try {
     const std::string text = read_file(revoked_path_);
     RevocationList list(
@@ -254,15 +274,23 @@ void ProofVerifier::reload() {
     if (list && X509_CRL_verify(list.get(), X509_get0_pubkey(authority_.get())) == 1 &&
         X509_NAME_cmp(X509_CRL_get_issuer(list.get()),
                       X509_get_subject_name(authority_.get())) == 0)
-      revoked_ = std::move(list);
+      fresh = std::move(list);
   } catch (const std::runtime_error&) {
     // Without a list, every proof is refused until a valid one is there
   }
+  const std::lock_guard lock(mutex_);
+  revoked_ = std::move(fresh);
+}
+
+ProofVerifier::List ProofVerifier::revoked() const {
+  const std::lock_guard lock(mutex_);
+  return revoked_;
 }
 
 bool ProofVerifier::is_revoked(X509* certificate) const {
   X509_REVOKED* entry = nullptr;
-  return revoked_ && X509_CRL_get0_by_cert(revoked_.get(), &entry, certificate) != 0;
+  const List list = revoked();
+  return list && X509_CRL_get0_by_cert(list.get(), &entry, certificate) != 0;
 }
 
 std::pair<Identity, Json> ProofVerifier::verify(std::string_view proof) const {
@@ -298,8 +326,8 @@ void ProofVerifier::check(X509* certificate) const {
   for (const X509* item : {static_cast<const X509*>(certificate),
                            static_cast<const X509*>(authority_.get())})
     // Zero means that the time cannot be read
-    if (X509_cmp_current_time(X509_get0_notBefore(item)) >= 0 ||
-        X509_cmp_current_time(X509_get0_notAfter(item)) <= 0)
+    if (compare_with_now(X509_get0_notBefore(item)) >= 0 ||
+        compare_with_now(X509_get0_notAfter(item)) <= 0)
       throw Refused("proof_certificate_expired");
   const uint32_t flags = X509_get_extension_flags(certificate);
   if (!(flags & EXFLAG_KUSAGE) || flags & (EXFLAG_INVALID | EXFLAG_CRITICAL))
@@ -308,8 +336,9 @@ void ProofVerifier::check(X509* certificate) const {
   if (!(usage & KU_DIGITAL_SIGNATURE) || usage & KU_KEY_CERT_SIGN)
     throw Refused("proof_certificate_not_for_signing");
   if (revoked_path_.empty()) return;
-  const ASN1_TIME* next = revoked_ ? X509_CRL_get0_nextUpdate(revoked_.get()) : nullptr;
-  if (!next || X509_cmp_current_time(next) <= 0)
+  const List list = revoked();
+  const ASN1_TIME* next = list ? X509_CRL_get0_nextUpdate(list.get()) : nullptr;
+  if (!next || compare_with_now(next) <= 0)
     throw Refused("proof_revocation_list_not_valid");
   if (is_revoked(certificate)) throw Refused("proof_certificate_revoked");
 }

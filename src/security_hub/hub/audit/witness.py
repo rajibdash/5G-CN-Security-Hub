@@ -103,12 +103,24 @@ class Client(Protocol):
     def post(self, path: str, body: Mapping[str, object]) -> dict[str, Any]: ...
 
 
+class Witness(Protocol):
+    """Confirms each new record before the Hub acts on it: a ``RemoteWitness`` or a ``Seat``."""
+
+    needs_whole_log: bool  # Whether it follows the file, so that nothing may be archived
+
+    def save(self, count: int, head: str) -> None: ...
+
+    def last(self) -> tuple[int, str]: ...
+
+
 class RemoteWitness:
     """The Hub's side: report each new hash, and ask for the last one at the start.
 
     Every problem is an OSError. The Hub then makes no decision, exactly as when it
     cannot write its own audit log.
     """
+
+    needs_whole_log = False
 
     def __init__(self, client: Client) -> None:
         self._client = client

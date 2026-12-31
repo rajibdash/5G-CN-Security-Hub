@@ -4,12 +4,14 @@
 
 #include <functional>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
 #include <vector>
 
 #include "sba/checks.hpp"
+#include "sba/state.hpp"
 
 namespace sba {
 
@@ -39,20 +41,6 @@ struct NrfPolicy {
   std::string isolations;     // The file that keeps them. Empty is none
 };
 
-// The isolated functions, one id in each line. A new file replaces the old one at once,
-// so a crash leaves either the old state or the new one.
-class IsolationFile {
- public:
-  explicit IsolationFile(std::string path) : path_(std::move(path)) {}
-
-  // Return what is stored. A damaged file must stop the program, or a function would be back.
-  std::set<std::string> load() const;
-  void save(const std::set<std::string>& isolated) const;
-
- private:
-  std::string path_;
-};
-
 struct TokenRequest {
   std::string nf_type;
   std::string scope;
@@ -65,22 +53,25 @@ struct TokenRequest {
 };
 
 // The same decisions as LabNrf in sba.py, with the same reasons. Roaming is not included.
-// A refusal is thrown as Refused, and an unknown function as BadInput.
+// A refusal is thrown as Refused, and an unknown function as BadInput. Several threads may use
+// it. They check signatures and sign at the same time, and wait only for what can change.
 class NrfCheck {
  public:
   using Listener = std::function<void(const std::string& id, bool isolated)>;
 
   NrfCheck(NrfPolicy policy, const ProofVerifier& proofs);
 
-  // Hear about each isolation (true), and each release or arrival (false).
+  // Hear about each isolation (true), and each release or arrival (false), in this order. The
+  // listener must return at once, and must not call this object. Set it before the first use.
   void subscribe(Listener listener) { listener_ = std::move(listener); }
 
   // Return the operator's profile if the certificate matches it.
+  // The profile never changes, so it can be used without a lock.
   const NfProfile& known(const Identity& caller) const;
 
   // Mark a known function as available, and return whether it was not.
   bool arrive(const std::string& id);
-  void leave(const std::string& id) { available_.erase(id); }
+  void leave(const std::string& id);
 
   std::vector<std::string> discover(const Identity& caller, const std::string& nf_type,
                                     const std::string& service,
@@ -94,7 +85,10 @@ class NrfCheck {
   bool isolate(const std::string& id, bool keep_last);
   void release(const std::string& id);
 
-  const std::set<std::string>& isolated() const { return isolated_; }
+  // Tell a function whether each known function is isolated. No change can come in between.
+  using States = std::map<std::string, bool>;
+  void with_states(const std::function<void(const States&)>& action) const;
+
   std::optional<std::string> nf_type(const std::string& id) const;
   std::optional<NfAddress> address(const std::string& id) const;
   const NrfPolicy& policy() const { return policy_; }
@@ -113,6 +107,7 @@ class NrfCheck {
   NrfPolicy policy_;
   CallerCheck callers_;
   std::map<std::string, NfProfile> profiles_;
+  mutable std::mutex mutex_;  // For the two sets
   std::set<std::string> available_;
   std::set<std::string> isolated_;
   Listener listener_;

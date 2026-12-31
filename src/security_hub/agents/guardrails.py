@@ -27,7 +27,7 @@ import re
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import fields, is_dataclass
 from typing import Any
 
@@ -60,6 +60,8 @@ class Guardrails:
 
     ``record`` writes the name of an agent, or of an operator, and what happened. If it fails,
     the request fails too, so that nothing passes without a trace.
+
+    ``stopped`` names the agents that were stopped before a restart.
     """
 
     def __init__(
@@ -68,6 +70,7 @@ class Guardrails:
         *,
         requests_per_minute: int = 30,
         refusals_until_stop: int = 5,
+        stopped: Collection[str] = (),
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         for value in (requests_per_minute, refusals_until_stop):
@@ -77,7 +80,7 @@ class Guardrails:
         self._budget, self._allowed_refusals = requests_per_minute, refusals_until_stop
         self._requests: dict[str, deque[float]] = {}
         self._refusals: dict[str, deque[float]] = {}
-        self._stopped: set[str] = set()
+        self._stopped: set[str] = {require_name(name, "agent") for name in stopped}
         self._lock = threading.Lock()
 
     def stop(self, agent: str, operator: str) -> None:

@@ -76,7 +76,7 @@ The most important limits come first. The last column names the entry in the [st
 
 | Limitation | Consequence | What would remove it | ID |
 | --- | --- | --- | --- |
-| One active Hub, with a standby on the same host | The loss of that host ends all access until the Hub is back | Hub instances on several hosts | N1 |
+| [Several Hubs](design/several-hubs.md) work as one, but were tested on one computer only | Whether a takeover works as fast between real hosts is not known | Tests on separate hosts, and a list of keepers that can change without a stop | N1 |
 | Keys are files, and one lab authority signs every role | Whoever copies a key can act as its owner | Hardware storage and a managed authority | Q7, L12 |
 | At most 32 connections to the Hub | One client with a certificate can fill them | A design for many clients | L12 |
 | The kernel filters trust root | Whoever has root rights on the host can remove them | A verified boot chain | L13, Q3 |
@@ -115,11 +115,12 @@ The rows follow the [recommended technologies](design/security-hub-design.md#sec
 
 | Function | State | What exists | What is missing |
 | --- | --- | --- | --- |
-| Quarantine before access | Lab | States, policy, evidence, and a model of the slice change | A real NSSAAF, AMF, and SMF (N4, N5) |
+| Quarantine before access | Lab | States, policy, evidence, and slice authentication with EAP-TLS over a lab NSSAAF and AMF (D46) | The NSSAAF, AMF, and SMF of a vendor (N4, N5) |
+| Signaling with RAN and core | Lab | Events of the AMF, SMF, and NWDAF, reports of a gNB, and withdrawals, in the form of 3GPP | A real gNB and core, NAS protection, NGAP, and Diameter (N4) |
 | Micro-segmentation | Lab | An XDP filter for pairs of network functions | IPv6, container networks, and a real cluster |
 | Mutual TLS | Lab | TLS 1.3 with a certificate on both sides, everywhere in the lab | IPsec for N2, N3, and N4 is only read from a report |
-| Rate limits | Partly | Limits in the proxy, the services, and the Hub | Protection of the radio access and the AMF against signaling floods |
-| Intrusion detection (IDS, IPS, NDR) | Missing | The proxy counts requests of each network function | Inspection of NGAP, PFCP, GTP-U, or Diameter |
+| Rate limits | Partly | Limits in the proxy, the services, and the Hub. A gNB and an AMF report a flood as a sign. | Protection of the radio access and the AMF against signaling floods. The Hub only tells a person. |
+| Intrusion detection (IDS, IPS, NDR) | Missing | The proxy counts requests of each network function. The Hub reads causes, counters, and alarms that others report | Inspection of NGAP, PFCP, GTP-U, or Diameter |
 | Ground and satellite handovers | Lab | Checks of protection, keys, orbit, and position | Reports from a real network (N14, N15) |
 
 ### 5G core and services
@@ -130,7 +131,7 @@ The rows follow the [recommended technologies](design/security-hub-design.md#sec
 | API security | Partly | Function, service, slice, network, and time of each request, and whether an AMF serves this subscriber | The same question for other functions than the UDM, and checks against the 3GPP schemas |
 | API exposure through the NEF (CAPIF, WAF) | Missing | - | All of it |
 | User plane (UPF, N4) | Missing | A simulation shows why integrity protection matters | Any check of PFCP or GTP-U |
-| All other functions of the SA core | Missing | [Named with their threats](design/ps-and-ai-domain-security.md#2-each-function-of-the-5g-sa-core) | Code for the PCF, CHF, NWDAF, 5G-EIR, and others |
+| All other functions of the SA core | Missing | [Named with their threats](design/ps-and-ai-domain-security.md#2-each-function-of-the-5g-sa-core) | Code for the PCF, CHF, 5G-EIR, and others. The NWDAF, AMF, SMF, and NSSAAF exist as lab versions that only do what the Hub's tests need |
 | Voice over 5G (VoNR) | Partly | A [guard](design/voice-security.md) for registrations, calls, and flows, with a model of the IMS (N17) | A real IMS, SIP, signed numbers, and group calls |
 | Voice over 6G | Partly | The same guard, prepared from the agreed principles of the 6G study | A specification: none exists yet |
 | 4G, EN-DC, other IMS services, and mission-critical services | Missing | Described in the design | All of it |
@@ -147,7 +148,7 @@ The rows follow the [recommended technologies](design/security-hub-design.md#sec
 | Automatic response (SOAR) | Partly | Two fixed reactions, and an incident desk where an operator approves a block or an isolation | Playbooks, tickets, and a second person for approval |
 | Administrator access (PAM, MFA) | Missing | A certificate with the role `operator` | Personal logins, a second factor, and sessions that are recorded |
 | Screen for operators | Missing | - | All of it |
-| High availability | Partly | A second Hub on the same host, and watchdogs on other hosts | Several Hub instances on different hosts (N1) |
+| High availability | Partly | [Several Hubs](design/several-hubs.md), of which one decides and another takes over in about 3 to 4 seconds, and watchdogs. Tested as separate processes on one computer. | Tests on separate hosts, updates without interruption (N1) |
 
 ### Governance and recovery
 
@@ -164,10 +165,10 @@ The rows follow the [recommended technologies](design/security-hub-design.md#sec
 
 | Expected of a telco product | Here | Gap |
 | --- | --- | --- |
-| Forms of 3GPP: HTTP/2, TLS 1.3, tokens, errors | Built for the NRF, UDM, and proxy (TS 29.500, TS 29.503, TS 29.510) | A small part of the operations. The Hub's own interface is HTTP/1.1 with JSON and follows no standard. |
-| Published interface description (OpenAPI) | None | A description of each path, and tests against the files that 3GPP publishes |
-| Interworking with other vendors | Only tested with itself | Tests with at least one open-source core |
-| Availability of 99.999%, about 5 minutes a year | One active Hub, with a standby on the same host | Several instances with shared state, updates without interruption, and proof over months |
+| Forms of 3GPP: HTTP/2, TLS 1.3, tokens, errors | Built for the NRF, UDM, and proxy (TS 29.500, TS 29.503, TS 29.510), and for events, slice authentication, and withdrawal (TS 29.508, TS 29.518, TS 29.520, TS 29.526, TS 29.561, TS 28.532) | A small part of the operations. The Hub's interface for devices and people is HTTP/1.1 with JSON and follows no standard. |
+| Published interface description (OpenAPI) | None for the Hub's own paths. Each message to and from the core was compared with the files that 3GPP publishes. | A description of each path of the Hub |
+| Interworking with other vendors | Tested with one function of another project, the AUSF of free5GC | Tests with a whole core and a gNB of others |
+| Availability of 99.999%, about 5 minutes a year | Several Hubs with a common log. A takeover takes about 3 to 4 seconds on one computer. | Separate hosts, updates without interruption, and proof over months |
 | Load | 5,237 requests per second for the C++ producer with one thread; 32 connections to the Hub | Several threads, and scaling over many hosts |
 | Overload control | A limit for each function, with status 429 or 503 and `Retry-After` | The load and overload headers of TS 29.500, and priorities of messages |
 | Versions and upgrades | One version, `v1`, `v2` in the path | Negotiation of optional features, and rules for old clients |

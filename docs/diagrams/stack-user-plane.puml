@@ -1,0 +1,27 @@
+' Author: Rajib Dash
+' Description: Protocol stack of the user plane, after TS 38.300 clause 4.4.1 and TS 23.501 clause 8.3.1.
+@startuml stack-user-plane
+!include style.iuml
+title User plane: UE, gNB, UPF, and the data network
+skinparam rectangle {
+  BackgroundColor transparent
+  BorderColor transparent
+}
+rectangle R [
+|= UE |= Uu |= gNB, radio side |= gNB, core side |= N3 |= UPF, radio side |= UPF, outer side |= N6 |= Data network |
+|<#E8F1FB> application, TCP / UDP (L4) | ---- | ---- | ---- | ---- | ---- | ---- | ---- |<#E8F1FB> application, TCP / UDP (L4) |
+|<#E8F1FB> IP (L3) | ---- | ---- | ---- | ---- |<#E8F1FB> IP (L3) |<#E8F1FB> IP (L3) | <-> |<#E8F1FB> IP (L3) |
+|<#FBE3E1> SDAP (L2) | <-> |<#FBE3E1> SDAP (L2) |<#E8F1FB> GTP-U | <-> |<#E8F1FB> GTP-U | data link (L2) | <-> | data link (L2) |
+|<#DDF3E4> PDCP (L2) | <-> |<#DDF3E4> PDCP (L2) |<#E8F1FB> UDP (L4) | <-> |<#E8F1FB> UDP (L4) | physical (L1) | fibre | physical (L1) |
+|<#FBE3E1> RLC (L2) | <-> |<#FBE3E1> RLC (L2) |<#DDF3E4> IP + IPsec (L3) | <-> |<#DDF3E4> IP + IPsec (L3) |  |  |  |
+|<#FBE3E1> MAC (L2) | <-> |<#FBE3E1> MAC (L2) | data link (L2) | <-> | data link (L2) |  |  |  |
+|<#FBE3E1> PHY (L1) | radio |<#FBE3E1> PHY (L1) | physical (L1) | fibre | physical (L1) |  |  |  |
+]
+note bottom of R
+  Encryption and integrity of user data in PDCP follow the security policy of the session.
+  The SDAP header is not encrypted (TS 38.323). IPsec on N3 is the operator's decision (TS 33.501 clause 9.3).
+  The kernel filter of this project works in the UE, above this stack: it stops the sockets
+  of an AI agent, so nothing reaches SDAP. The Hub never sees user data. It gets
+  events about sessions from the SMF and the NWDAF.
+end note
+@enduml

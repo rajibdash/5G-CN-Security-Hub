@@ -97,14 +97,21 @@ void AuditLog::verify() {
 
 void AuditLog::append(const std::string& event, const std::string& subject,
                       const std::string& target, bool allowed, const std::string& reason) {
+  write(event, subject, target, allowed ? "allow" : "deny", reason, kPolicyVersion);
+}
+
+void AuditLog::write(const std::string& event, const std::string& subject,
+                     const std::string& target, const std::string& outcome,
+                     const std::string& reason, const std::string& version) {
+  const std::lock_guard lock(mutex_);
   struct stat by_name {}, opened {};
   if (stat(path_.c_str(), &by_name) != 0 || fstat(file_, &opened) != 0 ||
       by_name.st_ino != opened.st_ino || by_name.st_dev != opened.st_dev ||
       opened.st_size != size_)
     throw std::runtime_error("the audit log was changed by something else");
   Json record = {{"event", event},
-                 {"outcome", allowed ? "allow" : "deny"},
-                 {"policy_version", kPolicyVersion},
+                 {"outcome", outcome},
+                 {"policy_version", version},
                  {"reason", reason},
                  {"recorded_at", now_as_text()},
                  {"sequence", count_ + 1},
@@ -113,7 +120,7 @@ void AuditLog::append(const std::string& event, const std::string& subject,
   const std::string head = mac(key_, head_, record.dump(-1, ' ', true));
   record["mac"] = head;
   const std::string line = record.dump(-1, ' ', true) + "\n";
-  if (write(file_, line.data(), line.size()) != static_cast<ssize_t>(line.size())) {
+  if (::write(file_, line.data(), line.size()) != static_cast<ssize_t>(line.size())) {
     // A full disk can leave half a record, which would make the log unusable
     if (ftruncate(file_, static_cast<off_t>(size_)) != 0)
       std::fputs("cannot repair the audit log\n", stderr);

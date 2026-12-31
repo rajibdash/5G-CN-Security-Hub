@@ -70,7 +70,7 @@ The likelihood assumes a network of a mission-critical operator with capable att
 
 | ID | Threat | Before | Prevented by | Noticed by | Stopped by | After | Proof |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T21 | The Hub is killed, frozen, or cut off | 6 | A standby on the same host | Missing renewals | The filter locks within 5 s; a watchdog withdraws slices within 16 s | 4 | `test_a_silent_hub_loses_every_slice` |
+| T21 | The Hub is killed, frozen, or cut off | 6 | [Several Hubs](several-hubs.md), of which another one takes over | Missing renewals | The filter locks within 5 s; a watchdog withdraws slices within 16 s | 4 | `test_a_silent_hub_loses_every_slice` |
 | T22 | Overload of the Hub | 6 | 32 places, and time limits | Refused connections | Clients try again; no check is skipped | 4 | `test_no_check_is_skipped_under_high_load` |
 | T23 | Records are changed or deleted | 6 | Linked, keyed records | Verification, and a witness on another host | No decision without a record | 2 | `test_a_shortened_or_rewritten_log_is_noticed` |
 | T24 | Another server poses as the Hub | 6 | The role in the server's certificate | The client refuses | No connection | 1 | `test_a_device_cannot_pose_as_the_hub` |
@@ -108,9 +108,9 @@ T36 stays at 4, because calls from other networks and forged voices are not chec
 
 | ID | Threat | Risk | What an operator needs instead |
 | --- | --- | --- | --- |
-| T30 | Signaling flood from devices against the AMF | 9 | Overload control in the RAN and AMF |
+| T30 | Signaling flood from devices against the AMF | 9 | Overload control in the RAN and AMF. The Hub gets a sign from the gNB (H5) and the AMF (H2) and shows it to a person, but it stops nothing |
 | T31 | Escape from a container, or a takeover of the platform | 9 | Runtime protection, signed images, and few rights |
-| T32 | False PFCP sessions on N4 | 6 | IPsec, a check of the peer, and a check of the session state |
+| T32 | False PFCP sessions on N4 | 6 | IPsec, a check of the peer, and a check of the session state. The Hub sees only sessions that the SMF reports (H3) |
 | T33 | GTP-U abuse, or one device attacking another | 6 | Filters at the UPF, and monitoring of the user plane |
 | T35 | A changed supplier component in the core | 6 | An SBOM, and checks of origin |
 

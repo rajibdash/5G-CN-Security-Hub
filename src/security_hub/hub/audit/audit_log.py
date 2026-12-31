@@ -15,6 +15,7 @@ those three.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import json
@@ -29,7 +30,7 @@ from typing import Any
 
 from security_hub.files import parse_json
 
-from .witness import RemoteWitness
+from .witness import Witness
 
 FIELDS = ("event", "subject", "target", "outcome", "reason", "policy_version")
 _START = "0" * 64
@@ -57,6 +58,9 @@ class AuditLog:
     the last hash. Give ``head_copy`` a path on other storage to keep that copy and
     to check it at every start. A ``witness`` on another host does the same, and the
     Hub's own host cannot change what it has already reported there.
+
+    ``reader`` receives each record while the file is verified at the start, so that a
+    caller who needs the records does not have to verify a long log twice.
     """
 
     def __init__(
@@ -65,7 +69,8 @@ class AuditLog:
         key: bytes,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         head_copy: str | Path | None = None,
-        witness: RemoteWitness | None = None,
+        witness: Witness | None = None,
+        reader: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         _check_key(key)
         self._path = Path(path)
@@ -79,10 +84,12 @@ class AuditLog:
             else:
                 self._next.rename(self._path)
         self.count, self.head = (
-            verify_audit_log(self._path, key) if self._path.exists() else (0, _START)
+            verify_audit_log(self._path, key, reader) if self._path.exists() else (0, _START)
         )
         self._size = self._path.stat().st_size if self._path.exists() else 0
         self._archived: list[Path] = []  # By this object, oldest first
+        self._closed = False
+        self._collecting: int | None = None  # The thread that writes a batch
         self._head_copy = Path(head_copy) if head_copy else None
         self._witness = witness
         if self._head_copy and self._head_copy.exists():
@@ -145,14 +152,42 @@ class AuditLog:
         with self._lock:
             return self._append(fields)
 
+    @contextlib.contextmanager
+    def batch(self) -> Iterator[None]:
+        """Let this thread write many records, and have them confirmed together at the end.
+
+        Nothing that was recorded inside may take effect before the end, unless it only
+        withdraws access. Records of other threads are confirmed one by one as always.
+        """
+        with self._lock:
+            if self._collecting is not None:
+                raise ValueError("another batch is being written")
+            self._collecting = threading.get_ident()
+        before = self.count
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._collecting = None
+                if self.count > before:
+                    self._report_head()
+
+    def close(self) -> None:
+        """Accept no further record. Waits for the one that is being written."""
+        with self._lock:
+            self._closed = True
+
     def _append(self, fields: dict[str, str]) -> dict[str, object]:
         """Add a record if nobody else has changed the file."""
+        if self._closed:
+            raise OSError("this audit log is closed")
         size = self._path.stat().st_size if self._path.exists() else 0
         if size != self._size:
             raise OSError("the audit log was changed by something else")
         self._path.parent.mkdir(parents=True, exist_ok=True)
         record = self._write(self._path, "a", fields)
-        self._report_head()
+        if self._collecting != threading.get_ident():
+            self._report_head()
         return record
 
     def _report_head(self) -> None:
@@ -188,6 +223,8 @@ class AuditLog:
     def archive(self, folder: str | Path) -> Path:
         """Move the records so far to a read-only file, and continue the same chain."""
         with self._lock:
+            if self._closed or (self._witness and self._witness.needs_whole_log):
+                raise OSError("this audit log cannot be archived")
             size = self._path.stat().st_size if self._path.exists() else 0
             if not size or size != self._size:
                 raise OSError("the audit log is empty or was changed by something else")
@@ -218,12 +255,16 @@ class AuditLog:
             return target
 
 
-def verify_audit_log(path: str | Path, key: bytes) -> tuple[int, str]:
+def verify_audit_log(
+    path: str | Path, key: bytes, reader: Callable[[dict[str, Any]], None] | None = None
+) -> tuple[int, str]:
     """Return the record count and last hash, or raise ValueError at the first fault."""
     count, head = 0, _START
     for record in _verified(path, key):
         # After archiving, a log does not start at record 1
         count, head = int(record["sequence"]), str(record["mac"])
+        if reader:
+            reader(record)
     return count, head
 
 

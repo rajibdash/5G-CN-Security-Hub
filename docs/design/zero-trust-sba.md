@@ -550,7 +550,7 @@ In the suggested order:
 
 | Improvement | Why | How to know that it works |
 |---|---|---|
-| 1. Connect more functions of open-source cores | One AUSF was tested ([section 12](#12-test-with-an-open-source-5g-core)). An AMF, an NSSAAF, or another project may differ | Each gets a token here and uses a service, without an adapter if possible |
+| 1. Connect more functions of open-source cores | One AUSF was tested ([section 12](#12-test-with-an-open-source-5g-core)). The lab has an own AMF and NSSAAF for the [signaling](security-hub-design.md#each-network-element-and-the-hub), but those of another project may differ | Each gets a token here and uses a service, without an adapter if possible |
 | 2. Bind an authentication to the AMF that asked for it | A faster AMF can take over a subscriber | The faster AMF is refused |
 | 3. Remember certificates that were already checked | Checking a proof takes about 0.58 ms more than a token alone | Lower latency, and a revoked certificate is still refused at once |
 | 4. A proxy baseline that follows the time of day, like the telemetry model | Growth of 50% sends almost every window to review | Fewer reviews on recorded traffic, with the same detection |

@@ -2,14 +2,9 @@
 // Description: The decisions of an NRF: who is known, who finds whom, tokens, and isolation.
 #include "sba/nrf.hpp"
 
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
 #include <algorithm>
-#include <filesystem>
 #include <iterator>
-#include <sstream>
+#include <mutex>
 
 namespace sba {
 namespace {
@@ -69,48 +64,7 @@ std::set<std::string> common(const std::set<std::string>& one,
   return result;
 }
 
-// Write a file or directory to the disk itself. Without this, a power failure could undo it.
-void flush(const std::string& path, int flags) {
-  const int file = open(path.c_str(), flags | O_CLOEXEC);
-  const bool done = file >= 0 && fsync(file) == 0;
-  if (file >= 0) close(file);
-  if (!done) throw std::runtime_error("cannot save the isolations");
-}
-
 }  // namespace
-
-std::set<std::string> IsolationFile::load() const {
-  struct stat info {};
-  if (stat(path_.c_str(), &info) != 0) {
-    if (errno != ENOENT) throw std::runtime_error("cannot read the isolations");
-    save({});  // Fails now if the place cannot be written, and not in an emergency
-    return {};
-  }
-  const std::string text = read_file(path_);
-  if (!text.empty() && text.back() != '\n')
-    throw std::runtime_error("the file with the isolations is damaged");
-  std::set<std::string> result;
-  std::istringstream lines(text);
-  for (std::string line; std::getline(lines, line);)
-    if (!is_uuid4(line) || !result.insert(line).second)
-      throw std::runtime_error("the file with the isolations is damaged");
-  return result;
-}
-
-void IsolationFile::save(const std::set<std::string>& isolated) const {
-  std::string text;
-  for (const auto& id : isolated) text += id + "\n";
-  const std::string temporary = path_ + ".tmp";
-  const int file = open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-  const bool written =
-      file >= 0 && write(file, text.data(), text.size()) == static_cast<ssize_t>(text.size()) &&
-      fsync(file) == 0;
-  if (file >= 0) close(file);
-  if (!written || rename(temporary.c_str(), path_.c_str()) != 0)
-    throw std::runtime_error("cannot save the isolations");
-  const std::string folder = std::filesystem::path(path_).parent_path();
-  flush(folder.empty() ? "." : folder, O_RDONLY);
-}
 
 NrfCheck::NrfCheck(NrfPolicy policy, const ProofVerifier& proofs)
     : policy_(std::move(policy)), callers_("NRF", policy_.proxies, proofs) {
@@ -144,14 +98,31 @@ const NfProfile& NrfCheck::known(const Identity& caller) const {
   const auto found = profiles_.find(caller.id);
   if (found == profiles_.end() || found->second.identity != caller)
     throw Refused("function_not_enrolled");
+  const std::lock_guard lock(mutex_);
   if (isolated_.contains(caller.id)) throw Refused("function_isolated");
   return found->second;
 }
 
 bool NrfCheck::arrive(const std::string& id) {
+  const std::lock_guard lock(mutex_);
+  // It may have been isolated since its certificate was compared
+  if (isolated_.contains(id)) throw Refused("function_isolated");
   const bool is_new = available_.insert(id).second;
   if (is_new && listener_) listener_(id, false);
   return is_new;
+}
+
+void NrfCheck::leave(const std::string& id) {
+  const std::lock_guard lock(mutex_);
+  available_.erase(id);
+}
+
+void NrfCheck::with_states(const std::function<void(const States&)>& action) const {
+  const std::lock_guard lock(mutex_);
+  States states;
+  for (const auto& [id, profile] : profiles_) states[id] = false;
+  for (const auto& id : isolated_) states[id] = true;
+  action(states);
 }
 
 // Return the profile of the consumer. A proxy must be enrolled too.
@@ -165,6 +136,7 @@ const NfProfile& NrfCheck::consumer(const Identity& caller,
   if ((claimed_type && *claimed_type != found.identity.type) ||
       (claimed_plmn && *claimed_plmn != found.identity.plmn))
     throw Refused("claims_do_not_match_certificate");
+  const std::lock_guard lock(mutex_);
   if (!available_.contains(found.identity.id)) throw Refused("function_not_registered");
   return found;
 }
@@ -175,6 +147,7 @@ std::vector<std::string> NrfCheck::producers(const Identity& consumer,
                                              const std::set<std::string>& slices) const {
   std::vector<std::string> result;
   const auto wanted = words(scope);
+  const std::lock_guard lock(mutex_);
   for (const auto& id : available_) {
     const NfProfile& profile = profiles_.at(id);
     if (profile.identity.type != nf_type || common(slices, profile.slices).empty()) continue;
@@ -241,12 +214,17 @@ std::string NrfCheck::sign(const Identity& consumer, const Json& audience,
       {"consumerPlmnId", plmn_claim(consumer.plmn)},
       {"producerPlmnId", plmn_claim(policy_.self.plmn)}};
   if (!slices.is_null()) claims["producerSnssaiList"] = slices;
-  return sign_token(claims, policy_.key.get(), policy_.kid);
+  std::string text = sign_token(claims, policy_.key.get(), policy_.kid);
+  // Signing takes time. A token must not leave after the Hub was told of the isolation
+  const std::lock_guard lock(mutex_);
+  if (isolated_.contains(consumer.id)) throw Refused("function_isolated");
+  return text;
 }
 
 bool NrfCheck::isolate(const std::string& id, bool keep_last) {
   const auto found = profiles_.find(id);
   if (found == profiles_.end()) throw BadInput("unknown network function");
+  const std::lock_guard lock(mutex_);
   if (isolated_.contains(id)) {
     remember();  // Saving it may have failed the first time
     return true;
@@ -275,6 +253,7 @@ bool NrfCheck::isolate(const std::string& id, bool keep_last) {
 }
 
 void NrfCheck::release(const std::string& id) {
+  const std::lock_guard lock(mutex_);
   if (!profiles_.contains(id) && !isolated_.contains(id))
     throw BadInput("unknown network function");
   // First in the file: if that fails, the function stays isolated

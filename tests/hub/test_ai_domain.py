@@ -101,7 +101,7 @@ class AiDomainTestCase(HubTestCase):
         self.now += 2
         self.count = 0
 
-    def new_guardrails(self, **limits: int) -> Guardrails:
+    def new_guardrails(self, **limits: Any) -> Guardrails:
         def record(name: str, what: str) -> None:
             self.audit.append(event="guardrail", subject=name, target="agents",
                               outcome="noted", reason=what, policy_version="lab")
@@ -638,6 +638,23 @@ class FailureTests(AiDomainTestCase):
         self.assertEqual(self.ask(), "core_did_not_confirm")
         self.assertFalse(self.core.effects)
         self.assertEqual(self.gate.maintain(), [])
+
+    def test_a_gate_that_stands_down_takes_its_changes_back(self) -> None:
+        """Another Hub decides from now on, so this one writes nothing and keeps nothing."""
+        self.assertEqual(self.ask(), "policy_allow")
+        self.assertEqual(len(self.core.effects), 1)
+        before = self.path.read_bytes()
+        self.gate.stand_down()
+        self.assertFalse(self.core.effects)
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertNotEqual(self.ask(), "policy_allow")
+        self.assertFalse(self.core.effects)
+
+    def test_a_gate_stands_down_even_if_the_core_does_not_answer(self) -> None:
+        self.assertEqual(self.ask(), "policy_allow")
+        self.core.fails = {"remove"}
+        self.gate.stand_down()  # The next Hub removes all changes at its start
+        self.assertFalse(self.gate._in_force)
 
     def test_a_change_that_the_core_does_not_remove_is_tried_again_and_still_counts(self) -> None:
         answer = self.send(self.request(PLANNER, mbps=50))

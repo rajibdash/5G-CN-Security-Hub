@@ -177,6 +177,11 @@ class HubParts:
         if failure:
             raise failure
 
+    def stand_down(self) -> None:
+        """Take back the changes of AI agents, because another Hub decides from now on."""
+        if self._gate:
+            self._gate.stand_down()
+
     def _take_signaling(self) -> None:
         """Hand the finished windows of the signaling proxy to the incident desk."""
         if self._signaling and self._desk:

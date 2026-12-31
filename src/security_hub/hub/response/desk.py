@@ -15,6 +15,7 @@ import threading
 import time
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import replace
+from datetime import datetime
 from typing import Protocol
 
 from security_hub.agents.governance import GovernanceAgent
@@ -28,6 +29,7 @@ from security_hub.models import DecisionOutcome
 
 AUDIENCE = "incident-desk"
 _VERSION = "lab-incident-desk-v1"
+_DECISION = "incident_decision"
 
 
 class Devices(Protocol):
@@ -94,8 +96,22 @@ class IncidentDesk:
                     # A call names the subscriber, everything else names the device
                     name = self._device_of(signal.subject)
                     self.incidents.add(replace(signal, subject=name))
+                elif record["event"] == _DECISION and record["outcome"] != "deny":
+                    self._close_decided(record)
             self._place = place
             return len(records)
+
+    def _close_decided(self, record: dict[str, object]) -> None:
+        """Close an incident that a person decided before a restart, or on another Hub.
+
+        Signs that came after the decision keep it open.
+        """
+        decided_at = datetime.fromisoformat(str(record["recorded_at"])).timestamp()
+        for incident in self.incidents.incidents():
+            if incident.subject == record["target"] and all(
+                signal.at <= decided_at for signal in incident.signals
+            ):
+                self.incidents.close(incident.incident_id)
 
     def decide(
         self, incident_id: str, action: Action, grant: str, caller: str | None = None
@@ -130,10 +146,13 @@ class IncidentDesk:
 
     def _act(self, incident: Incident, action: Action, operator: str) -> None:
         """Call the control that the action needs. The control writes its own record too."""
-        device = incident.subject_type is SubjectType.DEVICE
-        if action is Action.BLOCK_DEVICE and device and self._devices:
+        kind = incident.subject_type
+        if action is Action.BLOCK_DEVICE and kind is SubjectType.DEVICE and self._devices:
             self._devices.block(incident.subject, operator)
-        elif action is Action.ISOLATE_FUNCTION and not device and self._functions:
+        elif (
+            action is Action.ISOLATE_FUNCTION and kind is SubjectType.NETWORK_FUNCTION
+            and self._functions
+        ):
             self._functions.isolate(incident.subject, operator)
         elif action is not Action.DISMISS:
             raise ValueError(f"{action.value} is not possible for {incident.subject}")
@@ -141,6 +160,6 @@ class IncidentDesk:
     def _record(self, operator: str, incident: Incident, outcome: str, reason: str) -> None:
         """Write who decided what about whom."""
         self._audit.append(
-            event="incident_decision", subject=operator, target=incident.subject,
+            event=_DECISION, subject=operator, target=incident.subject,
             outcome=outcome, reason=reason, policy_version=_VERSION,
         )

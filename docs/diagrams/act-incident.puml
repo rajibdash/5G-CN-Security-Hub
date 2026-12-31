@@ -1,0 +1,49 @@
+' Author: Rajib Dash
+' Description: From signs of an attack to the decision of a person.
+@startuml act-incident
+!include style.iuml
+title From a sign to a decision
+start
+fork
+  :LocalInferenceAgent:
+  unusual telemetry;
+fork again
+  :Proxy (H8):
+  forbidden or slow attempts;
+fork again
+  :Hub and gate:
+  refusals, lost trust;
+fork again
+  :Core (H2 to H4):
+  sessions, registrations;
+fork again
+  :RAN (H5):
+  alarms, crossed limits;
+end fork
+:IncidentAgent joins the signs of one
+device, function, or cell (15 minutes);
+if (Same sign at 3 or more places?) then (yes)
+  :High priority
+  Proposal: look for a shared cause;
+elseif (Two independent sources,\nand not only weak signs?) then (yes)
+  if (What is it about?) then (device)
+    :Proposal: block_device;
+  elseif () then (function)
+    :Proposal: isolate_function;
+  else (cell)
+    :Proposal: investigate;
+  endif
+else (no)
+  :Proposal: investigate;
+endif
+:**A person** decides at the IncidentDesk,
+with a grant for exactly this action;
+if (Decision?) then (block or isolate)
+  :Audit record first;
+  :Device: H1 Disconnect-Request
+  Function: H7 isolation at the NRF;
+else (dismiss)
+  :Audit record;
+endif
+stop
+@enduml

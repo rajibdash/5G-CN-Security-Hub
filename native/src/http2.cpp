@@ -7,6 +7,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <openssl/err.h>
+#include <openssl/pem.h>
 #include <openssl/x509v3.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -47,13 +48,43 @@ void set_options(int socket) {
   setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
 }
 
-sockaddr_in read_address(const std::string& host, int port) {
-  sockaddr_in address{};
-  address.sin_family = AF_INET;
-  address.sin_port = htons(static_cast<uint16_t>(port));
-  if (port < 0 || port > 65'535 || inet_pton(AF_INET, host.c_str(), &address.sin_addr) != 1)
-    throw std::runtime_error("an address must be IPv4 with a port");
+// An address of IPv4 or IPv6, in the form that the system wants.
+struct Address {
+  sockaddr_storage value{};
+  socklen_t length = 0;
+  const sockaddr* get() const { return reinterpret_cast<const sockaddr*>(&value); }
+};
+
+// A name is refused: whoever controls the name service could then choose the other side.
+Address read_address(const std::string& host, int port) {
+  Address address;
+  const auto network_port = htons(static_cast<uint16_t>(port));
+  sockaddr_in four{};
+  sockaddr_in6 six{};
+  if (port < 0 || port > 65'535) throw std::runtime_error("a port must be from 0 to 65535");
+  if (inet_pton(AF_INET, host.c_str(), &four.sin_addr) == 1) {
+    four.sin_family = AF_INET;
+    four.sin_port = network_port;
+    std::memcpy(&address.value, &four, address.length = sizeof four);
+  } else if (host.find('%') == std::string::npos &&  // Some systems would drop what follows
+             inet_pton(AF_INET6, host.c_str(), &six.sin6_addr) == 1) {
+    six.sin6_family = AF_INET6;
+    six.sin6_port = network_port;
+    std::memcpy(&address.value, &six, address.length = sizeof six);
+  } else {
+    throw std::runtime_error("an address must be IPv4 or IPv6, not a name");
+  }
   return address;
+}
+
+// Return when a certificate ends, at most a year from now.
+Clock::time_point end_of(const X509* certificate) {
+  constexpr int most = 365;
+  int days = 0, seconds = 0;
+  if (ASN1_TIME_diff(&days, &seconds, nullptr, X509_get0_notAfter(certificate)) != 1)
+    return Clock::now();
+  if (days >= most) return Clock::now() + std::chrono::hours(24 * most);
+  return Clock::now() + std::chrono::hours(24 * days) + std::chrono::seconds(seconds);
 }
 
 nghttp2_nv field(const std::string& name, const std::string& value) {
@@ -80,14 +111,37 @@ std::string file_state(const std::string& path) {
 
 }  // namespace
 
-TlsContext make_tls(const TlsFiles& files, bool server) {
+Holder load_holder(const TlsFiles& files) {
+  Holder holder;
+  const std::unique_ptr<BIO, Deleter<BIO_free_all>> file(
+      BIO_new_file(files.certificate.c_str(), "r"));
+  while (file) {
+    Certificate next(PEM_read_bio_X509(file.get(), nullptr, nullptr, nullptr));
+    if (!next) break;
+    if (holder.certificate) holder.chain.push_back(std::move(next));
+    else holder.certificate = std::move(next);
+  }
+  ERR_clear_error();
+  if (!holder.certificate) throw std::runtime_error("cannot load the certificate");
+  holder.key = load_private_key(files.key);
+  if (X509_check_private_key(holder.certificate.get(), holder.key.get()) != 1) {
+    ERR_clear_error();
+    throw std::runtime_error("the certificate belongs to another key");
+  }
+  return holder;
+}
+
+TlsContext make_tls(const Holder& holder, X509* authority, const std::string& revoked,
+                    bool server) {
   TlsContext tls(SSL_CTX_new(server ? TLS_server_method() : TLS_client_method()));
   if (!tls || !SSL_CTX_set_min_proto_version(tls.get(), TLS1_3_VERSION) ||
-      SSL_CTX_use_certificate_chain_file(tls.get(), files.certificate.c_str()) != 1 ||
-      SSL_CTX_use_PrivateKey_file(tls.get(), files.key.c_str(), SSL_FILETYPE_PEM) != 1 ||
-      SSL_CTX_check_private_key(tls.get()) != 1 ||
-      SSL_CTX_load_verify_locations(tls.get(), files.authority.c_str(), nullptr) != 1)
-    throw std::runtime_error("cannot load the certificate, its key, or the authority");
+      SSL_CTX_use_certificate(tls.get(), holder.certificate.get()) != 1 ||
+      SSL_CTX_use_PrivateKey(tls.get(), holder.key.get()) != 1 ||
+      X509_STORE_add_cert(SSL_CTX_get_cert_store(tls.get()), authority) != 1)
+    throw std::runtime_error("cannot use the certificate, its key, or the authority");
+  for (const auto& item : holder.chain)
+    if (SSL_CTX_add1_chain_cert(tls.get(), item.get()) != 1)
+      throw std::runtime_error("cannot use the chain of the certificate");
   SSL_CTX_set_verify(tls.get(), SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, nullptr);
   SSL_CTX_set_mode(tls.get(), SSL_MODE_ENABLE_PARTIAL_WRITE |
                                   SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER |
@@ -97,15 +151,41 @@ TlsContext make_tls(const TlsFiles& files, bool server) {
   SSL_CTX_set_num_tickets(tls.get(), 0);
   if (server) SSL_CTX_set_alpn_select_cb(tls.get(), choose_http2, nullptr);
   else SSL_CTX_set_alpn_protos(tls.get(), kHttp2.data(), kHttp2.size());
-  if (!files.revoked.empty()) {
+  if (!revoked.empty()) {
     X509_STORE* store = SSL_CTX_get_cert_store(tls.get());
     X509_LOOKUP* lookup = X509_STORE_add_lookup(store, X509_LOOKUP_file());
     // This reads lists only. A certificate in the file does not become an authority
-    if (!lookup || X509_load_crl_file(lookup, files.revoked.c_str(), X509_FILETYPE_PEM) < 1 ||
+    if (!lookup || X509_load_crl_file(lookup, revoked.c_str(), X509_FILETYPE_PEM) < 1 ||
         !X509_STORE_set_flags(store, X509_V_FLAG_CRL_CHECK))
       throw std::runtime_error("cannot load the revocation list");
   }
   return tls;
+}
+
+bool Census::enter() {
+  const std::lock_guard lock(mutex_);
+  if (open_ >= limits_.connections) return false;
+  ++open_;
+  return true;
+}
+
+void Census::leave() {
+  const std::lock_guard lock(mutex_);
+  --open_;
+}
+
+bool Census::enter(const std::string& id) {
+  const std::lock_guard lock(mutex_);
+  std::size_t& count = of_one_[id];
+  if (count >= limits_.connections_for_one) return false;
+  ++count;
+  return true;
+}
+
+void Census::leave(const std::string& id) {
+  const std::lock_guard lock(mutex_);
+  const auto found = of_one_.find(id);
+  if (--found->second == 0) of_one_.erase(found);
 }
 
 // One TLS connection that carries HTTP/2, as a server or as a client.
@@ -126,6 +206,10 @@ class Connection {
     nghttp2_session_del(session_);
     close(socket_);
     ERR_clear_error();
+    if (!server_) return;
+    if (peer_) loop_.census_.leave(peer_->id);
+    loop_.census_.leave();
+    --loop_.load_;
   }
 
   Connection(const Connection&) = delete;
@@ -135,7 +219,6 @@ class Connection {
   bool closed() const { return closed_; }
   bool server() const { return server_; }
   bool busy() const { return more_; }
-  const std::optional<Identity>& peer() const { return peer_; }
   std::string address;  // Of the server, for a client
 
   // Return whether a client can send one more request.
@@ -206,8 +289,10 @@ class Connection {
 
   // End what takes too long, and return when to look again.
   Clock::time_point check_time(Clock::time_point now) {
-    if (!closed_ && (server_ || !session_) && now >= deadline_) finish();
-    auto next = closed_ || (!server_ && session_) ? Clock::time_point::max() : deadline_;
+    if (!closed_ && (((server_ || !session_) && now >= deadline_) || now >= trusted_until_))
+      finish();
+    if (closed_) return Clock::time_point::max();
+    auto next = !server_ && session_ ? trusted_until_ : std::min(deadline_, trusted_until_);
     if (server_) return next;
     std::vector<Receiver> late;
     for (auto& waiting : queued_)
@@ -316,12 +401,12 @@ class Connection {
     }
     try {
       const Identity peer = read_identity(shown.get());
-      if (server_ ? loop_.open_connections(peer) >= loop_.limits_.connections_for_one
-                  : peer.id != expected_) {
+      if (server_ ? !loop_.census_.enter(peer.id) : peer.id != expected_) {
         finish();
         return false;
       }
       peer_ = peer;
+      trusted_until_ = end_of(shown.get());
     } catch (const Refused&) {
       finish();
       return false;
@@ -519,6 +604,8 @@ class Connection {
   const bool server_;
   const std::string expected_;
   Clock::time_point deadline_;
+  // When the other side's certificate ends. An open connection must not outlive it
+  Clock::time_point trusted_until_ = Clock::time_point::max();
   std::unique_ptr<SSL, Deleter<SSL_free>> tls_;
   nghttp2_session* session_ = nullptr;
   std::optional<Identity> peer_;
@@ -533,56 +620,98 @@ class Connection {
   bool closed_ = false;
 };
 
-Loop::Loop(TlsFiles files, Limits limits, ProofVerifier& proofs)
-    : files_(std::move(files)), limits_(limits), proofs_(proofs),
-      server_tls_(make_tls(files_, true)), client_tls_(make_tls(files_, false)),
-      revoked_state_(file_state(files_.revoked)), next_reload_(Clock::now()) {
+Loop::Loop(TlsFiles files, Limits limits, ProofVerifier& proofs, Census& census)
+    : files_(std::move(files)), limits_(limits), proofs_(proofs), census_(census),
+      authority_(load_certificate(files_.authority)), holder_(load_holder(files_)),
+      self_(read_identity(holder_.certificate.get())),
+      server_tls_(make_tls(holder_, authority_.get(), files_.revoked, true)),
+      client_tls_(make_tls(holder_, authority_.get(), files_.revoked, false)),
+      revoked_state_(file_state(files_.revoked)),
+      holder_state_(file_state(files_.certificate) + "/" + file_state(files_.key)),
+      next_reload_(Clock::now()) {
   std::signal(SIGPIPE, SIG_IGN);
+  if (pipe(wake_) != 0) throw std::runtime_error("cannot create a pipe");
+  for (const int end : wake_) {
+    fcntl(end, F_SETFL, fcntl(end, F_GETFL) | O_NONBLOCK);
+    fcntl(end, F_SETFD, FD_CLOEXEC);
+  }
 }
 
 Loop::~Loop() {
   for (auto& [id, connection] : connections_) connection->finish();
   connections_.clear();
   if (listener_ >= 0) close(listener_);
+  for (const int end : wake_) close(end);
 }
 
-int Loop::listen(const std::string& host, int port, Handler handler) {
-  handler_ = std::move(handler);
-  sockaddr_in address = read_address(host, port);
-  const int on = 1;
-  listener_ = socket(AF_INET, SOCK_STREAM, 0);
-  socklen_t length = sizeof address;
+int Loop::listen(const std::string& host, int port, std::vector<Loop*> others) {
+  others_ = std::move(others);
+  Address address = read_address(host, port);
+  const int on = 1, off = 0;
+  const bool six = address.value.ss_family == AF_INET6;
+  listener_ = socket(address.value.ss_family, SOCK_STREAM, 0);
   if (listener_ < 0 || setsockopt(listener_, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on) != 0 ||
-      bind(listener_, reinterpret_cast<const sockaddr*>(&address), sizeof address) != 0 ||
-      ::listen(listener_, 128) != 0 ||
-      getsockname(listener_, reinterpret_cast<sockaddr*>(&address), &length) != 0)
+      // The address :: then stands for every address of both kinds
+      (six && setsockopt(listener_, IPPROTO_IPV6, IPV6_V6ONLY, &off, sizeof off) != 0) ||
+      bind(listener_, address.get(), address.length) != 0 || ::listen(listener_, 128) != 0 ||
+      getsockname(listener_, reinterpret_cast<sockaddr*>(&address.value), &address.length) != 0)
     throw std::runtime_error("cannot listen on this address");
   set_options(listener_);
-  return ntohs(address.sin_port);
+  sockaddr_in four{};
+  sockaddr_in6 six_bound{};
+  if (six) std::memcpy(&six_bound, &address.value, sizeof six_bound);
+  else std::memcpy(&four, &address.value, sizeof four);
+  return ntohs(six ? six_bound.sin6_port : four.sin_port);
 }
 
 void Loop::accept_all() {
   while (true) {
     const int socket = accept(listener_, nullptr, nullptr);
     if (socket < 0) return;
-    const auto open = std::count_if(connections_.begin(), connections_.end(),
-                                    [](const auto& item) { return item.second->server(); });
-    if (!server_tls_ || static_cast<std::size_t>(open) >= limits_.connections) {
+    if (!census_.enter()) {
       close(socket);
       continue;
     }
     set_options(socket);
-    const uint64_t id = next_id_++;
-    connections_.emplace(id, std::make_unique<Connection>(*this, id, socket, true));
+    Loop* least = this;
+    for (Loop* other : others_)
+      if (other->load_ < least->load_) least = other;
+    ++least->load_;
+    if (least == this) adopt(socket);
+    else least->post([least, socket] { least->adopt(socket); });
   }
 }
 
-std::size_t Loop::open_connections(const Identity& peer) const {
-  return static_cast<std::size_t>(
-      std::count_if(connections_.begin(), connections_.end(), [&peer](const auto& item) {
-        return item.second->server() && !item.second->closed() && item.second->peer() &&
-               item.second->peer()->id == peer.id;
-      }));
+void Loop::adopt(int socket) {
+  if (!server_tls_) {  // Without a valid revocation list, nobody can be checked
+    close(socket);
+    census_.leave();
+    --load_;
+    return;
+  }
+  const uint64_t id = next_id_++;
+  connections_.emplace(id, std::make_unique<Connection>(*this, id, socket, true));
+}
+
+void Loop::post(std::function<void()> action) {
+  {
+    const std::lock_guard lock(mutex_);
+    posted_.push_back(std::move(action));
+  }
+  // If the pipe is full, the loop will wake up anyway
+  if (write(wake_[1], "", 1) < 0 && errno != EAGAIN) std::fputs("cannot wake a thread\n", stderr);
+}
+
+void Loop::run_posted() {
+  std::array<char, 64> unused;
+  while (read(wake_[0], unused.data(), unused.size()) > 0) {
+  }
+  std::vector<std::function<void()>> actions;
+  {
+    const std::lock_guard lock(mutex_);
+    actions.swap(posted_);
+  }
+  for (const auto& action : actions) action();
 }
 
 void Loop::respond(Reply reply, Response response) {
@@ -592,7 +721,8 @@ void Loop::respond(Reply reply, Response response) {
 
 void Loop::send(const std::string& host, int port, const std::string& server_id,
                 Request request, Receiver receiver) {
-  const std::string address = host + ":" + std::to_string(port);
+  const bool six = host.find(':') != std::string::npos;
+  const std::string address = (six ? "[" + host + "]" : host) + ":" + std::to_string(port);
   for (auto& [id, connection] : connections_) {
     if (connection->server() || !connection->usable() || connection->address != address ||
         connection->expected() != server_id)
@@ -601,12 +731,11 @@ void Loop::send(const std::string& host, int port, const std::string& server_id,
       return receiver(problem(503, "NF_CONGESTION", {{"retry-after", "1"}}));
     return connection->send(std::move(request), std::move(receiver));
   }
-  const sockaddr_in target = read_address(host, port);
-  const int socket = client_tls_ ? ::socket(AF_INET, SOCK_STREAM, 0) : -1;
+  const Address target = read_address(host, port);
+  const int socket = client_tls_ ? ::socket(target.value.ss_family, SOCK_STREAM, 0) : -1;
   if (socket < 0) return receiver(std::nullopt);
   set_options(socket);
-  if (connect(socket, reinterpret_cast<const sockaddr*>(&target), sizeof target) != 0 &&
-      errno != EINPROGRESS) {
+  if (connect(socket, target.get(), target.length) != 0 && errno != EINPROGRESS) {
     close(socket);
     return receiver(std::nullopt);
   }
@@ -617,14 +746,31 @@ void Loop::send(const std::string& host, int port, const std::string& server_id,
   added.send(std::move(request), std::move(receiver));
 }
 
-void Loop::reload_revocations() {
-  const std::string state = file_state(files_.revoked);
-  if (state == revoked_state_) return;
-  revoked_state_ = state;
-  proofs_.reload();
+// A certificate is replaced before it ends, and this program goes on with the new one. Open
+// connections keep the old one until they end.
+void Loop::reload_files() {
+  const std::string revoked = file_state(files_.revoked);
+  const std::string holder = file_state(files_.certificate) + "/" + file_state(files_.key);
+  if (revoked == revoked_state_ && holder == holder_state_) return;
+  if (holder != holder_state_) {
+    holder_state_ = holder;
+    try {
+      Holder fresh = load_holder(files_);
+      // The audit log and every decision use this name, so it cannot change now
+      if (read_identity(fresh.certificate.get()) != self_)
+        throw std::runtime_error("the certificate is for another function");
+      holder_ = std::move(fresh);
+    } catch (const std::runtime_error& error) {
+      // Two files cannot be replaced in one step, so this can happen in between
+      std::fprintf(stderr, "the old certificate stays in use: %s\n", error.what());
+    }
+  }
+  const bool list_changed = revoked != revoked_state_;
+  revoked_state_ = revoked;
+  if (list_changed) proofs_.reload();
   try {
-    server_tls_ = make_tls(files_, true);
-    client_tls_ = make_tls(files_, false);
+    server_tls_ = make_tls(holder_, authority_.get(), files_.revoked, true);
+    client_tls_ = make_tls(holder_, authority_.get(), files_.revoked, false);
   } catch (const std::runtime_error&) {
     // Without a valid list, nobody can be checked, so nobody gets a new connection
     server_tls_.reset();
@@ -637,8 +783,9 @@ void Loop::run(const std::function<bool()>& stop) {
   Clock::time_point next = Clock::now();
   bool busy = false;
   while (!stop()) {
-    std::vector<pollfd> sockets = {{listener_, POLLIN, 0}};
-    std::vector<uint64_t> ids = {0};
+    // ``poll`` leaves out a listener that does not exist
+    std::vector<pollfd> sockets = {{listener_, POLLIN, 0}, {wake_[0], POLLIN, 0}};
+    std::vector<uint64_t> ids = {0, 0};
     for (const auto& [id, connection] : connections_) {
       sockets.push_back({connection->socket(), connection->wanted(), 0});
       ids.push_back(id);
@@ -651,12 +798,13 @@ void Loop::run(const std::function<bool()>& stop) {
     const auto now = Clock::now();
     if (now >= next_reload_) {
       next_reload_ = now + std::chrono::seconds(1);
-      reload_revocations();
+      reload_files();
     }
     while (!timers_.empty() && timers_.begin()->first <= now)
       timers_.extract(timers_.begin()).mapped()();
+    if (sockets[1].revents) run_posted();
     if (sockets[0].revents) accept_all();
-    for (std::size_t i = 1; i < sockets.size(); ++i) {
+    for (std::size_t i = 2; i < sockets.size(); ++i) {
       Connection& connection = *connections_.at(ids[i]);
       if (sockets[i].revents || connection.busy()) connection.on_ready(sockets[i].revents);
     }

@@ -25,6 +25,7 @@ its rights and limits, but with a bad intention.
 
 from __future__ import annotations
 
+import contextlib
 import math
 import secrets
 import threading
@@ -457,6 +458,20 @@ class AiDomainGate:
                      for item in self._in_force.values()]
             self._end([(item, reason) for item, reason in found if reason])
             return [key for key, item in self._in_force.items() if item.ending]
+
+    def stand_down(self) -> None:
+        """Take back what this gate has changed, because another Hub decides from now on.
+
+        Nothing is recorded: this Hub may no longer write to the common log. The new Hub
+        also removes all changes at its start, so a failure here is not repeated.
+        """
+        with self._lock:
+            self._waiting.clear()
+            self._agents = {}
+            for reference in list(self._in_force):
+                with contextlib.suppress(Exception):
+                    self._core.remove(reference)
+                del self._in_force[reference]
 
     def _why_end(self, item: _InForce, now: float) -> str:
         """Say why a change must end now, or return nothing."""

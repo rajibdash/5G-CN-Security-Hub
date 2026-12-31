@@ -48,6 +48,11 @@ class MemoryRevocations:
         """Return whether at least one of these grants is revoked."""
         return not self._entries.keys().isdisjoint(grant_ids)
 
+    def ids(self) -> frozenset[str]:
+        """Return all of them, for a service that keeps its own copy."""
+        with self._lock:
+            return frozenset(self._entries)
+
 
 class SharedRevocations:
     """An SQLite file on one host. A revocation applies at every process's next check.
@@ -81,3 +86,8 @@ class SharedRevocations:
                 ).fetchone()
                 for grant_id in grant_ids
             )
+
+    def ids(self) -> frozenset[str]:
+        """Return all of them, for a service that keeps its own copy."""
+        with Session(self._path) as database:
+            return frozenset(row[0] for row in database.execute("SELECT id FROM revoked"))

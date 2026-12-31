@@ -83,7 +83,8 @@ Response refusal(const std::string& reason, const std::string& api, const std::s
 }
 
 ProducerCheck::ProducerCheck(ProducerPolicy policy, const ProofVerifier& proofs)
-    : policy_(std::move(policy)), callers_(policy_.self.type, policy_.proxies, proofs) {
+    : policy_(std::move(policy)), callers_(policy_.self.type, policy_.proxies, proofs),
+      isolated_(policy_.isolations) {
   if (policy_.slices.empty() || policy_.nrf_keys.empty())
     throw std::runtime_error("a producer needs a slice and a key of the NRF");
   for (const auto& slice : policy_.slices) slice_claim(slice);
@@ -91,10 +92,11 @@ ProducerCheck::ProducerCheck(ProducerPolicy policy, const ProofVerifier& proofs)
 
 double SteadyTime::at(double now) {
   if (!std::isfinite(now)) throw Refused("clock_not_valid");
+  const std::lock_guard lock(mutex_);
   return latest_ = std::max(latest_, now);
 }
 
-std::string ProducerCheck::check(const ProducerRequest& request, double now, const Rule& rule) {
+ProducerCheck::Proven ProducerCheck::verify(const ProducerRequest& request, double now) {
   now = time_.at(now);
   if (request.token.empty()) throw Refused("token_missing");
   Token token;
@@ -136,11 +138,20 @@ std::string ProducerCheck::check(const ProducerRequest& request, double now, con
   // Roaming is not supported here, so the consumer must belong to this network
   if (who.plmn != policy_.self.plmn || !service->second.contains(who.type))
     throw Refused("consumer_type_not_allowed");
-  if (isolated_.contains(request.caller.id) || isolated_.contains(who.id))
+  return {who, now};
+}
+
+void ProducerCheck::decide(const Identity& caller, const Proven& proven, const Rule& rule) const {
+  if (isolated_.contains(caller.id) || isolated_.contains(proven.consumer.id))
     throw Refused("function_isolated");
   // May it do this to this object? The token cannot answer that
-  if (rule) rule(who, now);
-  return who.id;
+  if (rule) rule(proven.consumer, proven.now);
+}
+
+std::string ProducerCheck::check(const ProducerRequest& request, double now, const Rule& rule) {
+  const Proven proven = verify(request, now);
+  decide(request.caller, proven, rule);
+  return proven.consumer.id;
 }
 
 Identity CallerCheck::consumer(const Identity& caller, const std::optional<std::string>& proof,
@@ -158,21 +169,20 @@ Identity CallerCheck::consumer(const Identity& caller, const std::optional<std::
   return who;
 }
 
-void ProducerCheck::isolation_changed(const std::string& id, bool isolated) {
-  if (isolated) isolated_.insert(id);
-  else isolated_.erase(id);
-}
-
 void ProxyCheck::check(const Identity& caller, const std::optional<std::string>& proof,
                        double now) {
+  std::unique_lock lock(mutex_);
   if (isolated_.contains(caller.id)) throw Refused("function_isolated");
   if (policy_.rate_per_s > 0) {
     auto& bucket = buckets_.try_emplace(caller.id, Bucket{policy_.burst, now}).first->second;
+    // Two threads may read the clock in one order, and arrive here in the other one
+    now = std::max(now, bucket.last);
     bucket.left = std::min(policy_.burst, bucket.left + (now - bucket.last) * policy_.rate_per_s);
     bucket.last = now;
     if (bucket.left < 1) throw Refused("too_many_requests");
     bucket.left -= 1;
   }
+  lock.unlock();
   if (!proof) return;  // The producer refuses a request without one
   // The producer checks the signature. This check stops a stolen proof, which the
   // producer cannot notice, because it sees only the proxy
@@ -185,6 +195,7 @@ void ProxyCheck::check(const Identity& caller, const std::optional<std::string>&
 
 void ProxyCheck::count(const Identity& caller, const std::string& type,
                        const std::string& service, bool refused) {
+  const std::lock_guard lock(mutex_);
   Counts& counts = window_.try_emplace(caller.id, Counts{caller}).first->second;
   ++counts.requests;
   counts.refusals += refused;
@@ -194,10 +205,13 @@ void ProxyCheck::count(const Identity& caller, const std::string& type,
 }
 
 void ProxyCheck::isolation_changed(const std::string& id, bool isolated) {
-  if (isolated) isolated_.insert(id);
-  else isolated_.erase(id);
+  const std::lock_guard lock(mutex_);
+  isolated_.changed(id, isolated);
 }
 
-std::map<std::string, Counts> ProxyCheck::finish_window() { return std::exchange(window_, {}); }
+std::map<std::string, Counts> ProxyCheck::finish_window() {
+  const std::lock_guard lock(mutex_);
+  return std::exchange(window_, {});
+}
 
 }  // namespace sba

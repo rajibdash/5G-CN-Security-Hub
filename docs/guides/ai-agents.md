@@ -48,6 +48,8 @@ A sixth group, the [verification agents](#repository-verification-agents), check
 
 The [measurements](../measurements.md#agents) show how good the observers are: they find forbidden attempts, but not quiet theft, and they cannot tell a wrong setting from an attack.
 
+The [main design](../design/security-hub-design.md#ai-agents-in-detail) lists the input, output, and limits of every agent, with diagrams.
+
 ## Layout
 
 ```text

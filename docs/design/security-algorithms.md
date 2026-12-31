@@ -124,15 +124,24 @@ Measured on 29 December 2026 on one Intel computer with Python 3.15 and OpenSSL 
 
 ## 6. How a Hub decision changes the slice
 
-An earlier version of the design used `Npcf_PolicyAuthorization` for this step. That was wrong: TS 29.514, which defines the service, does not mention the allowed slices. The right procedure is slice-specific authentication and authorization in TS 23.502 clause 4.2.9. The Hub would act as the AAA server.
+An earlier version of the design used `Npcf_PolicyAuthorization` for this step. That was wrong: TS 29.514, which defines the service, does not mention the allowed slices. The right procedure is slice-specific authentication and authorization in TS 23.502 clause 4.2.9. The Hub acts as the AAA server.
 
 | Hub decision | 3GPP procedure | Effect |
 | --- | --- | --- |
 | Device cleared | Slice authentication succeeds (clause 4.2.9.2), then UE Configuration Update | The production slice becomes allowed |
-| Evidence needed again | Re-authentication started by the AAA server (4.2.9.3) | The core asks the device again |
+| Evidence needed again | Re-authentication started by the AAA server (4.2.9.3). Not built: the Hub revokes instead | The core asks the device again |
 | Trust lost | Revocation started by the AAA server (4.2.9.4) | The slice is removed and its data sessions are released |
 
-The Hub talks to the NSSAAF, never straight to the AMF. [`slices.py`](../../src/security_hub/hub/access/slices.py) defines this connection and includes a small model of the core's rules for testing. The model does not perform the EAP dialogue. If the core does not confirm a withdrawal, the Hub repeats it at every later call and does not clear the device again until it succeeds.
+The Hub talks to the NSSAAF, never straight to the AMF. [`slices.py`](../../src/security_hub/hub/access/slices.py) defines this connection and includes a small model of the core's rules. [`slice_authentication.py`](../../src/security_hub/hub/core_network/slice_authentication.py) decides about the EAP dialogue itself, which uses these algorithms:
+
+| Step | Algorithm | Standard |
+| --- | --- | --- |
+| Device and Hub prove who they are | EAP-TLS with TLS 1.3 and a certificate on both sides (P-256 in the lab) | RFC 9190, RFC 5216 |
+| The name of the device stays hidden | The EAP identity is only `@hub.example`. The certificate is encrypted | RFC 9190 |
+| NSSAAF and Hub | RADIUS inside TLS 1.3, with a certificate on both sides | RFC 6614 |
+| Each RADIUS packet | HMAC-MD5 as Message-Authenticator. RADIUS asks for it. MD5 is too weak to be the only protection, so it counts only inside TLS | RFC 3579, RFC 5176 |
+
+Every message is shown in the [main design](security-hub-design.md#message-contents). If the core does not confirm a withdrawal, the Hub repeats it at every later call and does not clear the device again until it succeeds.
 
 ## 7. Repeat the checks
 
@@ -151,7 +160,7 @@ To require the hybrid key exchange, pass `post_quantum=True` to `tls_context`. O
 | --- | --- | --- |
 | Post-quantum certificates | A decision on what moves first and on the certificate format | N13, Q10 |
 | Keys in the device's secure hardware | A target device | P1, Q3 |
-| A connection to a real NSSAAF | An operator's test network | N4, N5, Q1 |
+| A test with the NSSAAF of a vendor | An operator's test network | N4, N5, Q1 |
 | Cost on a small device and over a radio link | A target device and a radio lab | I8 |
 | 256-bit radio algorithms | Identifiers in TS 33.501, or the 6G specifications | N12 |
 | Independent review | An outside reviewer | I9 |

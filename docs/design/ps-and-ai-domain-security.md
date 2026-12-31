@@ -13,25 +13,25 @@ This document answers two questions. Does the design cover every network functio
 
 ## 2. Each function of the 5G SA core
 
-The list follows clause 4.2.2 of TS 23.501 v20.4.0. "Lab" means code and tests with stand-ins. "Design" means that a document here describes it. "Named" means that it is only listed here. The list leaves out the device, the radio network, and the data network, which are not functions of the core. The SMSF, which TS 23.501 describes elsewhere, has the same state as the NSSF.
+The list follows clause 4.2.2 of TS 23.501 v20.4.0. "Lab" means code and tests with stand-ins. "Design" means that a document here describes it. "Named" means that it is only listed here. The list leaves out the device, the radio network, and the data network, which are not functions of the core. The [signaling chapter](security-hub-design.md#signaling-between-the-hub-the-ran-and-the-core) covers the gNB (H5) and shows every message. The SMSF, which TS 23.501 describes elsewhere, has the same state as the NSSF.
 
 | Function | What an attacker wants | What 3GPP offers | State here |
 | --- | --- | --- | --- |
-| **AMF** | Read or take over subscribers; flood it with registrations | Tokens (TS 33.501 clause 13.4), protection of N2 (9.2) | Lab: reads only subscribers that it serves. Floods from the radio side: not covered (T30) |
-| **SMF** | Set up sessions with wrong rules; collect subscriber data | Tokens; protection of N4 (9.9) | Lab: limited reading at the UDM. Its session decisions are not checked (T32) |
+| **AMF** | Read or take over subscribers; flood it with registrations | Tokens (TS 33.501 clause 13.4), protection of N2 (9.2) | Lab: reads only subscribers that it serves, and reports lost links and repeated registrations to the Hub (H2). A flood becomes a sign, but nothing stops it (T30) |
+| **SMF** | Set up sessions with wrong rules; collect subscriber data | Tokens; protection of N4 (9.9) | Lab: limited reading at the UDM. It reports each new session (H3), and the Hub withdraws one on a protected slice without a clearance. N4 is not checked (T32) |
 | **UPF** | Redirect or read traffic; reach other devices | Protection of N3 (9.3) and N9 (9.9); IPUPS between networks (5.9.3.4) | Design only (T33) |
 | **AUSF** | Confirm an authentication that never happened | Tokens; the UDM keeps the result (6.1.4) | Lab: only an AUSF can report one, and only its own. A compromised AUSF can still lie |
 | **UDM, UDR** | Read all subscribers | Tokens; the UDM may refuse a registration without a recent authentication (6.1.4) | Lab for the UDM, in Python and C++. The UDR is only named |
 | **NRF** | Issue false tokens; hide functions | Certificates and tokens (13.3, 13.4) | Lab, in Python and C++ (T9, T25) |
 | **SCP** | Change requests, or invent a consumer | Signed proof of the consumer (13.3.8) | Lab, in Python and C++ (T13) |
 | **SEPP** | Enter from a partner network | Protection of N32 (13.1, 13.2) | Lab for the decision (T16). N32 as a connection does not exist |
-| **NSSAAF** | Let a refused device into a slice | Slice-specific authentication (16.3) and its withdrawal (16.5) | Lab with a model of the core (N5). This is where the Hub acts |
+| **NSSAAF** | Let a refused device into a slice | Slice-specific authentication (16.3) and its withdrawal (16.5) | Lab: EAP-TLS and withdrawal over RADIUS and TLS (H1). This is where the Hub acts |
 | **NSSF** | Send a device to the wrong slice | Tokens; authorization of slices (16.2) | Design only |
 | **NSACF** | Use up the places of a slice | Limits for devices and sessions of a slice (TS 23.501 clause 5.15.11) | Named |
 | **PCF** | Get better service or other rules | Tokens | Design only. The gate in section 5 limits what AI agents may ask of it |
 | **NEF, AF** | Misuse the network from outside | Mutual authentication and authorization of the application, CAPIF (12) | Design only |
 | **CHF** | Avoid or falsify charging | Tokens | Design only |
-| **NWDAF, DCCF, ADRF, MFAF** | Poison analytics; steal data or models | Rules for data and models (Annex X) | Named. The Hub's own models are checked (T8, T28) |
+| **NWDAF, DCCF, ADRF, MFAF** | Poison analytics; steal data or models | Rules for data and models (Annex X) | Lab for the findings of an NWDAF, which are signs for the Hub (H4). The rest is named. The Hub's own models are checked (T8, T28) |
 | **5G-EIR** | Use a stolen device | Tokens | Design only |
 | **EASDF** | Send edge traffic to a false server | Security for edge computing (Annex T), protected DNS (Annex P) | Named |
 | **UDSF, UCMF, TSN AF, TSCTSF, EIF** | Read or change stored states, capabilities, or time | Tokens | Named |

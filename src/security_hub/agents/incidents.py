@@ -43,6 +43,7 @@ class SubjectType(str, Enum):
 
     DEVICE = "device"
     NETWORK_FUNCTION = "network_function"
+    CELL = "cell"
 
 
 class Source(str, Enum):
@@ -51,6 +52,8 @@ class Source(str, Enum):
     TELEMETRY = "telemetry"
     SIGNALING = "signaling"
     HUB = "hub"
+    CORE = "core"
+    RAN = "ran"
 
 
 class SignalKind(str, Enum):
@@ -66,6 +69,13 @@ class SignalKind(str, Enum):
     REFUSED_CONNECTION = "refused_connection"
     AI_MISUSE = "ai_misuse"
     VOICE_MISUSE = "voice_misuse"
+    RADIO_FAILURES = "radio_failures"
+    MANY_REGISTRATIONS = "many_registrations"
+    PROTECTION_REFUSED = "protection_refused"
+    SESSION_WITHOUT_CLEARANCE = "session_without_clearance"
+    ABNORMAL_BEHAVIOUR = "abnormal_behaviour"
+    CELL_LOAD = "cell_load"
+    RAN_SECURITY_ALARM = "ran_security_alarm"
 
 
 class Priority(str, Enum):
@@ -84,9 +94,18 @@ class Action(str, Enum):
     DISMISS = "dismiss"
 
 
-# These alone never lead to a strong proposal: harmless load looks the same, and a noisy call
-# can look like hidden data
-_WEAK = frozenset({SignalKind.REQUEST_RATE, SignalKind.NEW_OPERATION, SignalKind.VOICE_MISUSE})
+# These alone never lead to a strong proposal: harmless load looks the same, a noisy call can
+# look like hidden data, and a tunnel ends a radio link like a jammer does
+_WEAK = frozenset({
+    SignalKind.REQUEST_RATE, SignalKind.NEW_OPERATION, SignalKind.VOICE_MISUSE,
+    SignalKind.RADIO_FAILURES, SignalKind.MANY_REGISTRATIONS, SignalKind.CELL_LOAD,
+})
+_STRONG_ACTION = {
+    SubjectType.DEVICE: Action.BLOCK_DEVICE,
+    SubjectType.NETWORK_FUNCTION: Action.ISOLATE_FUNCTION,
+    # The Hub has no command for the RAN. Switching off a cell also cuts emergency calls
+    SubjectType.CELL: Action.INVESTIGATE,
+}
 
 
 @dataclass(frozen=True)
@@ -265,10 +284,9 @@ class IncidentAgent:
                 f"the same sign at {len(shared) + 1} places: look for a shared cause first",
             )
         elif confirmed:
-            device = current.subject_type is SubjectType.DEVICE
             names = " and ".join(sorted(source.value for source in current.sources))
             proposal = Proposal(
-                Action.BLOCK_DEVICE if device else Action.ISOLATE_FUNCTION,
+                _STRONG_ACTION[current.subject_type],
                 f"independent signs from {names}",
             )
         else:

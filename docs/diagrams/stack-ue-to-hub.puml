@@ -1,0 +1,30 @@
+' Author: Rajib Dash
+' Description: Every layer between a device and the Hub during slice authentication (N1, N2, N58, H1).
+' Sources: TS 23.502 clause 4.2.9.2, TS 38.300 clause 4.4.2, TS 29.526, TS 29.561, RFC 3579, 6614, 9190.
+@startuml stack-ue-to-hub
+!include style.iuml
+title From the device to the Security Hub: slice authentication on every layer
+skinparam rectangle {
+  BackgroundColor transparent
+  BorderColor transparent
+}
+rectangle R [
+|= UE |= Uu |= gNB |= N2 |= AMF |= N58 |= NSSAAF |= H1 |=<#DDF3E4> Security Hub |
+|<#FFF8E1> **TLS 1.3 handshake: certificates of device and Hub** | ---- | ---- | ---- | ---- | ---- | ---- | ---- |<#FFF8E1> **TLS 1.3 handshake** |
+|<#FFF8E1> **EAP-TLS (RFC 9190)** | ---- | ---- | ---- | ---- | ---- | ---- | ---- |<#FFF8E1> **EAP-TLS** |
+| NAS 50, 51, 52 (L3) | ---- | ---- | ---- | NAS | Nnssaaf_NSSAA | JSON |  |  |
+|<#DDF3E4> NAS protection (L3) | ---- | ---- | ---- |<#DDF3E4> NAS protection | HTTP/2 | HTTP/2 / RADIUS | RADIUS | RADIUS |
+| RRC UL/DLInformationTransfer (L3) | SRB2 | RRC / NGAP | NAS TRANSPORT | NGAP / HTTP/2 | TLS 1.3 |<#DDF3E4> TLS / TLS | TLS 1.3 |<#DDF3E4> TLS |
+|<#DDF3E4> PDCP (L2) | encrypted | PDCP / SCTP | PPID 60 | SCTP / TCP | TCP |  TCP / TCP (L4) | TCP 2083 |  TCP (L4) |
+|<#FBE3E1> RLC (L2) | AM | RLC / IP | IPsec |  IP / IP | IP |  IP / IP (L3) | IP |  IP (L3) |
+|<#FBE3E1> MAC (L2) | DL-SCH, UL-SCH | MAC / data link | <-> |  data link | <-> |  data link (L2) | <-> |  data link (L2) |
+|<#FBE3E1> PHY (L1) | PDSCH, PUSCH | PHY / physical | fibre |  physical | fibre |  physical (L1) | fibre |  physical (L1) |
+]
+note bottom of R
+  "A / B" in a cell: A towards the device, B towards the Hub. ---- : passes through.
+  Yellow: only the device and the Hub take part. AMF and NSSAAF carry these bytes, but cannot forge them.
+  Green: encrypted and with proof of origin. Red: without. White: carries, or differs on each side. IPsec on N2 is the operator's decision.
+  Built here: yellow, NAS 50 to 52, Nnssaaf_NSSAA, HTTP/2, RADIUS, and TLS. The radio, NAS protection, NGAP,
+  SCTP, and IPsec are not: a method call takes their place in the lab.
+end note
+@enduml

@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "sba/gate.hpp"
 #include "sba/services.hpp"
 
 namespace {
@@ -53,6 +54,26 @@ struct Lab {
     rules.profiles = {{{kAmf, "AMF", "001-01"}, {"1"}, {}}};
     nrf_check = std::make_unique<NrfCheck>(std::move(rules), *proofs);
     nrf = std::make_unique<NrfService>(*nrf_check, *log, kId, nullptr);
+
+    // One agent whose key nobody has. Its host is cleared, so only the seals protect it
+    const KeyRing keys = {{"", SealKey::shared(std::string(32, 'g'))}};
+    grants = std::make_unique<Grants>("lab", keys, 300);
+    guardrails = std::make_unique<Guardrails>([](const auto&, const auto&) {}, 30, 5, "");
+    GatePolicy policy_of_gate;
+    policy_of_gate.translators = {kAmf};
+    policy_of_gate.operators = {"operator"};
+    policy_of_gate.issuer = "lab";
+    policy_of_gate.capabilities = {"rate.raise", "ps_domain.connect"};
+    policy_of_gate.rules = {{"rate.raise", ActionRule{{HostKind::device}}}};
+    gate = std::make_unique<AiGate>(policy_of_gate, devices, *grants, *guardrails, *log, mutex, 0);
+    gateway = std::make_unique<PsGateway>("lab", policy_of_gate.capabilities, devices, *grants,
+                                          *guardrails, *log, mutex);
+    const Json agents = {{"phone/a", {{"kind", "device"}, {"key", {{"secret", std::string(32, 'a')}}}}}};
+    DeviceStates::Snapshot state;
+    state.number = {1, 1};
+    state.lease_s = 60;
+    state.cleared = {{"phone", "clearance"}};
+    gate->update(state, read_agents(agents, true), 1'000);
   }
   std::unique_ptr<ProofVerifier> proofs;
   std::unique_ptr<ProducerCheck> producer;
@@ -61,6 +82,12 @@ struct Lab {
   std::unique_ptr<UdmService> udm;
   std::unique_ptr<NrfCheck> nrf_check;
   std::unique_ptr<NrfService> nrf;
+  std::mutex mutex;
+  DeviceStates devices;
+  std::unique_ptr<Grants> grants;
+  std::unique_ptr<Guardrails> guardrails;
+  std::unique_ptr<AiGate> gate;
+  std::unique_ptr<PsGateway> gateway;
 };
 
 // Take the next line of the input, so that one input can fill every part of a request.
@@ -87,7 +114,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, std::size_t size) {
   static Lab lab;
   if (size == 0) return 0;
   const std::string text(reinterpret_cast<const char*>(data) + 1, size - 1);
-  switch (data[0] % 9) {
+  switch (data[0] % 12) {
     case 0:
       attempt([&] { parse_json(text); });
       break;
@@ -122,13 +149,45 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, std::size_t size) {
         request.headers["authorization"] = token;
       request.body = rest;
       const Identity caller{kAmf, "AMF", "001-01"};
-      if (data[0] % 9 == 6) {
+      if (data[0] % 12 == 6) {
         // Nobody has a token, so nothing but a refusal may come back
         if (lab.udm->handle(caller, request, 1'000).status < 400) std::abort();
       } else if (lab.nrf->handle(caller, request, 1'000).body.find("access_token") !=
                  std::string::npos) {
         std::abort();  // The operator allows this function no service
       }
+      break;
+    }
+    case 8: {
+      // The body comes in plain form, so that the fuzzer finds its members
+      std::string rest = text, seal = next_line(rest), hex;
+      for (const char c : rest) {
+        const auto byte = static_cast<unsigned char>(c);
+        hex += "0123456789abcdef"[byte >> 4];
+        hex += "0123456789abcdef"[byte & 15];
+      }
+      for (const std::string& grant : {hex + "." + seal, text}) {
+        if (lab.gate->submit(kAmf, grant, grant, 1'000).outcome != GateOutcome::deny) std::abort();
+        attempt([&] {
+          if (lab.gateway->connect("phone", "a", grant, "internet", 1'000) == "policy_allow")
+            std::abort();
+        });
+      }
+      break;
+    }
+    case 9:
+      attempt([&] {
+        const Json value = parse_json(text);
+        output_problem(value);
+        DeviceStates::read(value);
+      });
+      attempt([&] { read_agents(parse_json(text), false); });
+      break;
+    case 10: {
+      std::string rest = text;
+      const std::string subject = next_line(rest);
+      const SealKey anybody = SealKey::shared(std::string(32, 'a'));
+      if (anybody.check(subject, rest, next_line(rest))) std::abort();
       break;
     }
     default:

@@ -1,0 +1,45 @@
+' Author: Rajib Dash
+' Description: The life of a device at the Hub, with every way back to quarantine.
+@startuml act-device
+!include style.iuml
+title What the Hub does with a device
+start
+:Device appears: **quarantined**
+allowed: only the quarantine slice;
+repeat
+  :Hub sends a nonce, valid once;
+  :Device sends evidence: attestation, slice;
+  if (Signature, software, nonce, certificate,\ntrust, risk, and slice all good?) then (yes)
+    :Audit record. The slice is **permitted**;
+    :Device asks the AMF for the slice.
+    EAP-TLS with the Hub (H1), then Access-Accept;
+    :**In production**;
+    fork
+      :Trust monitor: scores;
+    fork again
+      :H2, H3, H4: events of the core;
+    fork again
+      :Grant past its deadline;
+    fork again
+      :No score for 60 s,
+      or a bad access path;
+    end fork
+    if (Trust very low, or a person blocks it?) then (yes)
+      #FBE3E1:**Blocked**
+      Disconnect-Request (H1);
+      :A person releases it;
+    else (no, but trust is lost)
+      :Back to quarantine
+      Disconnect-Request (H1);
+    endif
+  else (no)
+    if (Third failure?) then (yes)
+      #FBE3E1:**Blocked**;
+      :A person releases it;
+    else (no)
+      :Stays in quarantine;
+    endif
+  endif
+repeat while (Device still enrolled?) is (yes) not (no)
+stop
+@enduml

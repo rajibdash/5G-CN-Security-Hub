@@ -228,7 +228,7 @@ The proposed approach has three stages:
 2. **5G core signaling:** the device first receives only a quarantine slice. After its attestation is verified, the core updates its allowed slice to the production PS domain, as shown below.
 3. **Continuous integrity:** an MLOps pipeline keeps checking device integrity after access is granted.
 
-The prototype models stages 1 and 2 in software: [`run_hub_demo.py`](../../examples/run_hub_demo.py) shows a device leaving quarantine and its on-device agents then reaching the PS domain. The [eBPF filter](../../bpf/ps_domain_filter.bpf.c) is built, and a [lab model of the core](../../src/security_hub/hub/access/slices.py) follows the slice changes below. Hardware attestation and the signaling with a real core are not built. The [status tracker](../status.md#partially-done) follows them as N5 and N6.
+The prototype models stages 1 and 2 in software: [`run_hub_demo.py`](../../examples/run_hub_demo.py) shows a device leaving quarantine and its on-device agents then reaching the PS domain. The [eBPF filter](../../bpf/ps_domain_filter.bpf.c) is built, and a [lab model of the core](../../src/security_hub/hub/access/slices.py) follows the slice changes below. The [signaling with the core](security-hub-design.md#procedures-step-by-step) is built with lab versions of the AMF and NSSAAF. Hardware attestation and a test with a real core are missing. The [status tracker](../status.md#partially-done) follows them as N5 and N6.
 
 ```text
 

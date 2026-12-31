@@ -1,0 +1,32 @@
+' Author: Rajib Dash
+' Description: The Hub takes a slice back, down to the radio.
+' Sources: TS 23.502 clause 4.2.9.4, TS 29.561 clause 16.2.2, RFC 5176, RFC 6614, TS 29.526, TS 38.413.
+@startuml seq-withdrawal
+!include style.iuml
+title Withdrawal: from a decision of the Hub to the radio
+participant "Security Hub\n(AAA server)" as HUB $HUB
+participant NSSAAF
+participant UDM
+participant AMF
+participant SMF
+participant gNB
+participant UE
+HUB -> HUB : trust lost, device left, or a person blocks it:\naudit record, state quarantined or blocked
+HUB -[#2E7D4F]> NSSAAF : **H1** RADIUS Disconnect-Request (code 40) over TLS\nCalling-Station-Id, 3GPP-S-NSSAI, Event-Timestamp
+NSSAAF -> UDM : **N59** Nudm_UECM_Get (GPSI): which AMF?
+UDM -> NSSAAF : AMF id
+NSSAAF -> AMF : **N58** SliceAuthRevocNotification:\nnotifType SLICE_REVOCATION, gpsi, snssai
+AMF -> NSSAAF : 204
+NSSAAF -[#2E7D4F]> HUB : Disconnect-ACK (41), or Disconnect-NAK (42) with Error-Cause
+note over HUB
+  No ACK: the Hub notes it, and tries
+  again until the withdrawal is confirmed
+end note
+group Inside the core and the RAN (standard; the lab replaces it with a method call)
+  AMF -> SMF : **N11** release the sessions of this slice
+  SMF -> AMF : N1 and N2 content for the release
+  AMF -> gNB : **N2** PDU SESSION RESOURCE RELEASE COMMAND
+  gNB -> UE : **Uu** RRCReconfiguration (removes the DRB)\nwith NAS PDU SESSION RELEASE COMMAND
+  AMF -> UE : **N1** CONFIGURATION UPDATE COMMAND (allowed NSSAI without the slice)
+end
+@enduml

@@ -93,8 +93,10 @@ Response UdmService::handle(const Identity& caller, const Request& request, doub
   if (path == kNotice)
     return read_notice(caller, request, check_.policy().nrf_id,
                        [this](const auto& id, bool isolated) {
-                         check_.isolation_changed(id, isolated);
+                         const std::lock_guard lock(mutex_);
+                         // First what works without a file. If one fails, the NRF asks again
                          register_.isolation_changed(id, isolated);
+                         check_.isolation_changed(id, isolated);
                        });
   // Only one spelling of each path is valid, so that no filter can be led around
   const auto parts = split(path);
@@ -118,18 +120,22 @@ Response UdmService::handle(const Identity& caller, const Request& request, doub
 
 void UdmService::check(const Identity& caller, const Request& request,
                        std::optional<std::string> slice, double now,
-                       const ProducerCheck::Rule& rule) {
+                       const ProducerCheck::Rule& rule, const std::function<void()>& change) {
   const ProducerRequest asked{
       caller, bearer(find_field(request.headers, "authorization").value_or("")),
       first_part(request.path), std::move(slice), find_field(request.headers, kProof)};
   const std::string& own = check_.policy().self.id;
+  std::unique_lock lock(mutex_, std::defer_lock);
   try {
-    check_.check(asked, now, rule);
+    const ProducerCheck::Proven proven = check_.verify(asked, now);
+    lock.lock();
+    check_.decide(caller, proven, rule);
   } catch (const Refused& error) {
     audit_.append("service_request", caller.id, own, false, error.what());
     throw;
   }
   audit_.append("service_request", caller.id, own, true, "policy_allow");
+  if (change) change();
 }
 
 Response UdmService::no_such_method(const Identity& caller, const Request& request,
@@ -151,12 +157,12 @@ Response UdmService::confirm(const Identity& caller, const Request& request,
   } catch (const BadInput&) {
     return problem(400, "MANDATORY_IE_INCORRECT");
   }
-  // Check, record, and only then change something
   std::function<void()> change;
-  check(caller, request, {}, now, [&](const Identity& who, double time) {
-    change = register_.confirm(supi, event, who, time);
-  });
-  change();
+  check(caller, request, {}, now,
+        [&](const Identity& who, double time) {
+          change = register_.confirm(supi, event, who, time);
+        },
+        [&] { change(); });
   // The specification keeps one event for each subscriber and network
   std::string name = event.network;
   std::replace(name.begin(), name.end(), ':', '-');
@@ -185,17 +191,21 @@ Response UdmService::registration(const Identity& caller, const Request& request
   }
   if (!put) {
     std::function<void()> change;
-    check(caller, request, {}, now, [&](const Identity& who, double) {
-      change = register_.deregister(supi, access, claimed.guami, who);
-    });
-    change();
+    check(caller, request, {}, now,
+          [&](const Identity& who, double) {
+            change = register_.deregister(supi, access, claimed.guami, who);
+          },
+          [&] { change(); });
     return {204};
   }
   std::function<bool()> change;
-  check(caller, request, {}, now, [&](const Identity& who, double time) {
-    change = register_.register_amf(supi, access, claimed, who, time);
-  });
-  if (!change()) return answer(200, body);
+  bool is_new = false;
+  check(caller, request, {}, now,
+        [&](const Identity& who, double time) {
+          change = register_.register_amf(supi, access, claimed, who, time);
+        },
+        [&] { is_new = change(); });
+  if (!is_new) return answer(200, body);
   return answer(201, body,
                 {{"location", "/nudm-uecm/v1/" + supi + "/registrations/" + access}});
 }

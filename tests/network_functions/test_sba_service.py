@@ -17,7 +17,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest import SkipTest, TestCase
 from unittest.mock import patch
 from urllib.parse import parse_qs
@@ -1008,6 +1008,64 @@ class CertificateTests(NetworkTestCase):
         device.paths[1].write_bytes(key)
         with self.assertRaises(OSError):
             self.get(device, "")
+
+
+class ListenerTests(TestCase):
+    """A closed server must never take a connection of the one that follows it."""
+
+    def test_the_next_server_gets_every_connection(self) -> None:
+        port = 0
+        for number in range(200):
+            taken: list[int] = []
+            listener = http2.Listener("127.0.0.1", port)
+            port = listener.port
+
+            def serve(raw: socket.socket, number: int = number, taken: list[int] = taken) -> None:
+                taken.append(number)
+                raw.sendall(b"%d" % number)
+                raw.close()
+
+            listener.start(serve)
+            with socket.create_connection(("127.0.0.1", port), 5) as link:
+                self.assertEqual(link.recv(9), b"%d" % number)
+            listener.close()
+            thread = listener._thread
+            assert thread
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(taken, [number])
+
+    def test_after_the_end_nobody_can_connect(self) -> None:
+        listener = http2.Listener("127.0.0.1", 0)
+        listener.start(lambda raw: raw.close())
+        listener.close()
+        listener.close()
+        with self.assertRaises(OSError):
+            socket.create_connection(("127.0.0.1", listener.port), 1)
+        http2.Listener("127.0.0.1", 0).close()  # Never started
+
+    def test_a_failed_accept_does_not_end_the_server(self) -> None:
+        """For example, the process has too many open files for a moment."""
+        listener = http2.Listener("127.0.0.1", 0)
+        self.addCleanup(listener.close)
+        real, failures = listener._socket, [OSError(24, "too many open files")] * 3
+
+        class Failing:
+            def fileno(self) -> int:
+                return real.fileno()
+
+            def accept(self) -> Any:
+                if failures:
+                    raise failures.pop()
+                return real.accept()
+
+            def close(self) -> None:
+                real.close()
+
+        listener._socket = cast(Any, Failing())
+        listener.start(lambda raw: (raw.sendall(b"x"), raw.close())[1])
+        with socket.create_connection(("127.0.0.1", listener.port), 5) as link:
+            self.assertEqual(link.recv(1), b"x")
+        self.assertEqual(failures, [])
 
 
 class Http2Tests(NetworkTestCase):

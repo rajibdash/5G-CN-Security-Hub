@@ -211,6 +211,8 @@ python -m unittest discover -s tests
 | See what stops an AI agent that acts through the AI domain | `python examples/run_ai_domain_demo.py` |
 | See what stops attacks on voice calls | `python examples/run_voice_demo.py` |
 | See the whole Hub at work: one loss of trust ends calls and agent changes, not an emergency call | `python examples/run_whole_hub_demo.py` |
+| See a second Hub take over when the first one fails (clearance extra) | `python examples/run_cluster_demo.py` |
+| See every message between the Hub, a gNB, and the core (sba extra) | `python examples/run_signaling_demo.py` |
 | Connect the AUSF of an open-source 5G core | `python scripts/measure/measure_core.py --ausf PATH --commit ID` |
 | Run the network functions in C++ | See [native](native/README.md) |
 | Train a telemetry baseline | `security-hub-train-baseline examples/normal_telemetry.jsonl baseline-model.json` |
@@ -231,14 +233,15 @@ This is a research prototype, not a production security product. See the [AI age
 | May an agent on the device reach the PS domain? | `hub` | Keeps agents locked until the device is cleared, then checks each agent's grant on the device and in the network |
 | What may an AI agent do? | `agents` | Checks identity, grants, an allowlist, and guardrails; joins signs into incidents; results are advice for a person |
 | May one network function use another? | `hub` | Checks the token, certificate, service, slice, and subscriber of each request, and isolates a compromised function |
+| What does the network tell the Hub, and how does the Hub answer? | `hub` | Decides about a slice as the AAA server, reads events of the core and reports of a gNB, and withdraws slices |
 | May an AI agent change something in the network? | `hub` | Checks each request that comes through the AI domain, limits it, and asks a person when the impact is great |
 | Is a device's connection safe after it moves between ground and satellite? | `hub` | Checks encryption, keys, links from orbit, the satellite, and the position |
 | Is network behavior unusual? | `ml` | Learns a baseline for each hour and load, tests it, and scores telemetry or simulation reports |
 | What happens when bits are flipped in transit? | `simulation` | Compares four kinds of protection on synthetic packets |
 
-`run_hub_service_demo.py` runs the Hub as a lab service: a device and a monitor connect over mutual TLS, each with its own certificate. A second Hub on the same host can take over when the first one stops; several hosts are not supported yet (N1 in the [status tracker](docs/status.md#partially-done)).
+`run_hub_service_demo.py` runs the Hub as a lab service: a device and a monitor connect over mutual TLS, each with its own certificate. With [several Hubs](docs/design/several-hubs.md), another one takes over when the active one fails. That was tested on one computer, not yet on separate hosts (N1 in the [status tracker](docs/status.md#partially-done)).
 
-**Which languages?** The decisions are written in Python, where clarity matters more than speed. The on-device socket filter runs inside the Linux kernel, so it is written in [C as an eBPF program](bpf/ps_domain_filter.bpf.c). The NRF, the UDM, and the proxy take part in every request between network functions, so they also exist in [C++](native/README.md), where they answer about four times as fast ([measurements](docs/measurements.md#requests-between-network-functions)).
+**Which languages?** The decisions are written in Python, where clarity matters more than speed. The on-device socket filter runs inside the Linux kernel, so it is written in [C as an eBPF program](bpf/ps_domain_filter.bpf.c). The NRF, the UDM, the proxy, and the gate for AI agents take part in every request, so they also exist in [C++](native/README.md), where they answer about four times as fast ([measurements](docs/measurements.md#requests-between-network-functions)).
 
 ## Ground and Satellite Networks (TN-NTN)
 
@@ -347,6 +350,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 | [Simulation results](docs/results.md) | Measured numbers and how to reproduce them |
 | [Conclusion](docs/conclusion.md) | Main conclusions, limits of the work, and recommended next steps |
 | [Security reference synthesis](docs/reference-synthesis.md) | Findings from the reference material and what they mean for the Hub |
+| [Citations and BibTeX entries](docs/citations.md) | Entries for the standards, papers, web pages, and reports that the documents use |
 
 ### Design Documents
 
@@ -362,6 +366,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 | [The C++ programs](native/README.md) | Files, build, settings, tests, and limits of the network functions in C++ |
 | [Threat and risk analysis](docs/design/threat-and-risk-analysis.md) | Every threat with its risk, prevention, detection, reaction, and proof, and the weaknesses of this code |
 | [Hub outage and overload](docs/design/hub-outage-security.md) | Threats while the Hub is down, how fast access ends, how fast it returns, and tests under high load |
+| [Hubs on several hosts](docs/design/several-hubs.md) | How several Hubs work as one, what happens when one fails or freezes, and how it was tested |
 | [Agentic AI identity framework](docs/design/agentic-ai-identity-framework.md) | Design and implementation guide for agent identity and access management |
 | [AI infusion in the 6G Core](docs/design/6g-core-ai-infusion.md) | Detailed, diagrammed design based on the supplied 6G Core AI Infusion presentation |
 | [6G access-stratum security](docs/design/6g-access-stratum-security.md) | Detailed notes and diagrams |
@@ -370,6 +375,9 @@ The [documentation index](docs/README.md) helps you choose where to start.
 ### Key Sections of the Design Document
 
 - [Core network architectures and flows](docs/design/security-hub-design.md#core-network-architectures-and-flows)
+- [Signaling between the Hub, the RAN, and the core](docs/design/security-hub-design.md#signaling-between-the-hub-the-ran-and-the-core): every interface, layer, and message
+- [How far this follows 3GPP](docs/design/security-hub-design.md#how-far-this-follows-3gpp)
+- [AI agents in detail](docs/design/security-hub-design.md#ai-agents-in-detail)
 - [Diagram 5: 5G reference architecture with representative attack boundaries](docs/design/security-hub-design.md#diagram-5-5g-reference-architecture-with-representative-attack-boundaries)
 - [5G control- and user-plane vulnerability review](docs/design/security-hub-design.md#5g-control--and-user-plane-vulnerability-review)
 
@@ -406,26 +414,64 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── hub-outage-security.md                              # Security while the Hub is down or overloaded
 │   │   ├── ntn-security.md                                     # Ground and satellite handovers (TN-NTN)
 │   │   ├── ota-bit-flip-simulation-design.md                   # Simulation contracts and examples
-│   │   ├── ps-and-ai-domain-security.md                       # All SA core functions, PS domain, and AI domain
+│   │   ├── ps-and-ai-domain-security.md                        # All SA core functions, PS domain, and AI domain
 │   │   ├── security-algorithms.md                              # Security algorithms for on-device agents and 5G SA
 │   │   ├── security-hub-design.md                              # Main design document and diagrams
+│   │   ├── several-hubs.md                                     # Several Hubs that work as one, and how one takes over
 │   │   ├── threat-and-risk-analysis.md                         # Threats, risks, detection, and reaction
 │   │   ├── voice-security.md                                   # Voice over 5G (VoNR) and 6G
 │   │   └── zero-trust-sba.md                                   # Zero trust between network functions
+│   ├── diagrams/                                               # PlantUML sources and drawings of the design document
+│   │   ├── act-ai-request.puml                                 # Every check of the gate, in order
+│   │   ├── act-ai-request.svg                                  # The drawing
+│   │   ├── act-device.puml                                     # The life of a device
+│   │   ├── act-device.svg                                      # The drawing
+│   │   ├── act-incident.puml                                   # From a sign to a decision
+│   │   ├── act-incident.svg                                    # The drawing
+│   │   ├── agents.puml                                         # All agents and what they exchange
+│   │   ├── agents.svg                                          # The drawing
+│   │   ├── interfaces.puml                                     # All interfaces of the Hub
+│   │   ├── interfaces.svg                                      # The drawing
+│   │   ├── layer-services.puml                                 # What each layer offers
+│   │   ├── layer-services.svg                                  # The drawing
+│   │   ├── seq-ai-request.puml                                 # An AI agent asks for a change
+│   │   ├── seq-ai-request.svg                                  # The drawing
+│   │   ├── seq-clearance.puml                                  # Evidence and slice authentication
+│   │   ├── seq-clearance.svg                                   # The drawing
+│   │   ├── seq-connection.puml                                 # A device connects, on L1 to L3
+│   │   ├── seq-connection.svg                                  # The drawing
+│   │   ├── seq-ran.puml                                        # The RAN reports to the Hub
+│   │   ├── seq-ran.svg                                         # The drawing
+│   │   ├── seq-session.puml                                    # A session is compared with the clearance
+│   │   ├── seq-session.svg                                     # The drawing
+│   │   ├── seq-withdrawal.puml                                 # The Hub takes a slice back
+│   │   ├── seq-withdrawal.svg                                  # The drawing
+│   │   ├── stack-control-plane.puml                            # Protocol stack of the control plane
+│   │   ├── stack-control-plane.svg                             # The drawing
+│   │   ├── stack-hub.puml                                      # Protocol stacks of the Hub's interfaces
+│   │   ├── stack-hub.svg                                       # The drawing
+│   │   ├── stack-reports-to-hub.puml                           # How reports about each layer reach the Hub
+│   │   ├── stack-reports-to-hub.svg                            # The drawing
+│   │   ├── stack-ue-to-hub.puml                                # Every layer from a device to the Hub
+│   │   ├── stack-ue-to-hub.svg                                 # The drawing
+│   │   ├── stack-user-plane.puml                               # Protocol stack of the user plane
+│   │   ├── stack-user-plane.svg                                # The drawing
+│   │   └── style.iuml                                          # The common look of all diagrams
 │   ├── guides/
 │   │   ├── ai-agents.md                                        # AI agent and ML implementation guide
 │   │   └── deployment.md                                       # Deployment guide
-│   ├── measurements/                                          # Unchanged output of each measurement
-│   │   ├── agents.txt                                         # What the agents notice
-│   │   ├── core.txt                                           # The AUSF of free5GC with the lab NRF and UDM
-│   │   ├── crypto.txt                                         # Cost of the algorithms
-│   │   ├── hub.txt                                            # Load and cut-off times of the Hub
-│   │   ├── ntn.txt                                            # Satellite position check
-│   │   ├── outage.txt                                         # What ends while the Hub is down
-│   │   ├── sba.txt                                            # Checks between network functions
-│   │   ├── training.txt                                       # Simple and validated training
-│   │   └── voice.txt                                         # Hidden data in voice flows
-│   ├── plots/                                                 # Drawn from the measurements by draw_plots.py
+│   ├── measurements/                                           # Unchanged output of each measurement
+│   │   ├── agents.txt                                          # What the agents notice
+│   │   ├── cluster.txt                                         # Takeover times with several Hubs
+│   │   ├── core.txt                                            # The AUSF of free5GC with the lab NRF and UDM
+│   │   ├── crypto.txt                                          # Cost of the algorithms
+│   │   ├── hub.txt                                             # Load and cut-off times of the Hub
+│   │   ├── ntn.txt                                             # Satellite position check
+│   │   ├── outage.txt                                          # What ends while the Hub is down
+│   │   ├── sba.txt                                             # Checks between network functions
+│   │   ├── training.txt                                        # Simple and validated training
+│   │   └── voice.txt                                           # Hidden data in voice flows
+│   ├── plots/                                                  # Drawn from the measurements by draw_plots.py
 │   │   ├── agents-together.svg
 │   │   ├── altered-packets.svg
 │   │   ├── attacks-stopped.svg
@@ -436,8 +482,9 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── time-to-cut-off.svg
 │   │   └── training.svg
 │   ├── README.md                                               # Documentation index
+│   ├── citations.md                                            # BibTeX entries for the standards and papers
 │   ├── conclusion.md                                           # Conclusions and next steps
-│   ├── measurements.md                                        # Each claim with its measured value and plot
+│   ├── measurements.md                                         # Each claim with its measured value and plot
 │   ├── poster.md                                               # One-page visual summary
 │   ├── poster.jpg                                              # Poster image as JPEG, for sharing
 │   ├── poster.svg                                              # Poster image shown in poster.md
@@ -447,18 +494,20 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── scope.md                                                # Scope, limitations, and who can use it
 │   ├── security-hub-framework-design-for-5g-core-networks.pdf  # PDF edition
 │   ├── status.md                                               # Status tracker
-│   └── use-cases.md                                           # What the Hub is for, and what is not covered
+│   └── use-cases.md                                            # What the Hub is for, and what is not covered
 ├── examples/
 │   ├── access_policy.json                                      # Example operator policy
 │   ├── mixed_telemetry.jsonl                                   # Normal events and simulated attacks to score
 │   ├── normal_telemetry.jsonl                                  # Synthetic benign telemetry
 │   ├── ota_packet_scenario.json                                # OTA simulation scenario
-│   ├── run_agents_demo.py                                     # Agents, from telemetry to a decision by a person
-│   ├── run_ai_domain_demo.py                                  # What stops an AI agent in the AI domain
+│   ├── run_agents_demo.py                                      # Agents, from telemetry to a decision by a person
+│   ├── run_ai_domain_demo.py                                   # What stops an AI agent in the AI domain
 │   ├── run_clearance_demo.py                                   # Device clearance demo (clearance extra)
+│   ├── run_cluster_demo.py                                     # One of two Hubs fails, the other takes over (clearance extra)
 │   ├── run_hub_demo.py                                         # Quarantine and on-device agent demo
 │   ├── run_hub_service_demo.py                                 # Hub service over mutual TLS (clearance extra)
 │   ├── run_ntn_demo.py                                         # Ground and satellite handover demo
+│   ├── run_signaling_demo.py                                   # Every message between Hub, RAN, and core (sba extra)
 │   ├── run_voice_demo.py                                       # What stops attacks on voice calls
 │   ├── run_whole_hub_demo.py                                   # All parts of the Hub together (clearance extra)
 │   └── run_zero_trust_sba_demo.py                              # Zero trust between network functions demo
@@ -469,26 +518,37 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   └── fuzz.cpp                                            # Random input for everything that reads text
 │   ├── include/
 │   │   └── sba/
+│   │       ├── agents.hpp
 │   │       ├── audit.hpp
 │   │       ├── checks.hpp
 │   │       ├── crypto.hpp
+│   │       ├── gate.hpp
+│   │       ├── gate_role.hpp
+│   │       ├── gate_service.hpp
 │   │       ├── http2.hpp
 │   │       ├── nrf.hpp
 │   │       ├── services.hpp
+│   │       ├── settings.hpp
+│   │       ├── state.hpp
 │   │       ├── subscribers.hpp
 │   │       └── text.hpp
 │   ├── src/
+│   │   ├── agents.cpp                                          # Signed requests, grants, and guardrails of AI agents
 │   │   ├── audit.cpp                                           # Audit log, readable by the Python version
 │   │   ├── checks.cpp                                          # Decisions of the producer and the proxy
 │   │   ├── crypto.cpp                                          # Tokens, certificates, and revocation
+│   │   ├── gate.cpp                                            # Decisions of the AI domain gate and the PS domain
+│   │   ├── gate_role.cpp                                       # Starts the gate from its settings
+│   │   ├── gate_service.cpp                                    # Paths and answers of the gate
 │   │   ├── http2.cpp                                           # HTTP/2 over mutual TLS
 │   │   ├── main.cpp                                            # Reads the settings and starts a program
-│   │   ├── nrf.cpp                                            # Decisions of the NRF
-│   │   ├── nrf_service.cpp                                    # Paths and notices of the NRF
+│   │   ├── nrf.cpp                                             # Decisions of the NRF
+│   │   ├── nrf_service.cpp                                     # Paths and notices of the NRF
 │   │   ├── services.cpp                                        # The proxy, and the errors of 3GPP
-│   │   ├── subscribers.cpp                                    # Which function may touch which subscriber
+│   │   ├── state.cpp                                           # State that survives a restart
+│   │   ├── subscribers.cpp                                     # Which function may touch which subscriber
 │   │   ├── text.cpp                                            # Strict JSON, base64, and queries
-│   │   └── udm_service.cpp                                    # Paths and answers of the UDM
+│   │   └── udm_service.cpp                                     # Paths and answers of the UDM
 │   ├── CMakeLists.txt                                          # Build of the C++ programs
 │   └── README.md                                               # Files, build, settings, and limits
 ├── references/
@@ -501,21 +561,23 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── generate_telemetry.py                               # Recreates the example telemetry
 │   │   └── run_evidence.py                                     # Recreates docs/results.md
 │   ├── measure/                                                # Measures speed, load, and attacks
-│   │   ├── draw_plots.py                                      # Draws docs/plots from docs/measurements
-│   │   ├── measure_agents.py                                  # What the agents notice, and how often they are wrong
-│   │   ├── measure_core.py                                    # Connects the AUSF of free5GC, an open-source core
+│   │   ├── draw_plots.py                                       # Draws docs/plots from docs/measurements
+│   │   ├── measure_agents.py                                   # What the agents notice, and how often they are wrong
+│   │   ├── measure_cluster.py                                  # Kills, freezes, and stops the active one of two Hubs
+│   │   ├── measure_core.py                                     # Connects the AUSF of free5GC, an open-source core
 │   │   ├── measure_crypto.py                                   # Measures the cost of the algorithms
 │   │   ├── measure_endurance.py                                # Many path reports at once, a silent watchdog, and a long run
 │   │   ├── measure_hub.py                                      # Load, overload, cut-off time, and takeover of the lab Hub
 │   │   ├── measure_ntn.py                                      # Attacks the satellite position check
 │   │   ├── measure_outage.py                                   # What ends, and when, while the Hub is down
 │   │   ├── measure_sba.py                                      # Latency, attacks, and detection between network functions
-│   │   ├── measure_training.py                                # Simple against validated training
-│   │   └── measure_voice.py                                  # Hidden data in voice flows, and the cost of the checks
+│   │   ├── measure_training.py                                 # Simple against validated training
+│   │   └── measure_voice.py                                    # Hidden data in voice flows, and the cost of the checks
 │   └── release/                                                # Builds and describes a version
 │       ├── build_delivery.py                                   # Builds the customer delivery ZIP
 │       ├── build_pdf.py                                        # Builds the PDF edition
-│       └── release_notes.py                                    # Checks a version tag and prints its notes
+│       ├── release_notes.py                                    # Checks a version tag and prints its notes
+│       └── render_diagrams.py                                  # Draws docs/diagrams with PlantUML
 ├── simulations/
 │   ├── README.md                                               # How to run the simulations, and the tools not run
 │   ├── compare_orbit_sgp4.py                                   # Orbit calculation against SGP4
@@ -527,10 +589,10 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   ├── __init__.py
 │       │   ├── governance.py                                   # Deny-by-default authorization
 │       │   ├── grants.py                                       # Short-lived agent grants
-│       │   ├── guardrails.py                                  # Limits that hold even if an agent is misled
-│       │   ├── incidents.py                                   # Joins signs from several sources into one incident
+│       │   ├── guardrails.py                                   # Limits that hold even if an agent is misled
+│       │   ├── incidents.py                                    # Joins signs from several sources into one incident
 │       │   ├── intent.py                                       # Non-executable intent plans
-│       │   ├── investigation.py                               # The chain from a question to an incident
+│       │   ├── investigation.py                                # The chain from a question to an incident
 │       │   ├── local_inference.py                              # NF-local anomaly inference
 │       │   ├── network_analysis.py                             # Cross-NF analysis
 │       │   ├── ota_simulation.py                               # OTA report assessment
@@ -538,7 +600,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   ├── registry.py                                     # Finds agents by granted capability
 │       │   ├── repository.py                                   # Repository verification agents
 │       │   ├── revocations.py                                  # Revoked grants, in memory or shared
-│       │   ├── telemetry.py                                   # Recent events, for read-only requests
+│       │   ├── telemetry.py                                    # Recent events, for read-only requests
 │       │   └── translator.py                                   # Read-only telemetry requests
 │       ├── clearance/                                          # Device clearance (clearance extra)
 │       │   ├── __init__.py
@@ -554,14 +616,32 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   │   ├── policy.py                                   # Access policy
 │       │   │   ├── quarantine.py                               # Quarantine flow
 │       │   │   └── slices.py                                   # Allowed slices, the slice watchdog, and a lab core
-│       │   ├── ai_domain/                                     # AI agents that act through the AI domain
+│       │   ├── ai_domain/                                      # AI agents that act through the AI domain
 │       │   │   ├── __init__.py
-│       │   │   ├── gate.py                                    # Checks each request to the PS domain again
-│       │   │   └── requests.py                                # Signed requests of AI agents
+│       │   │   ├── gate.py                                     # Checks each request to the PS domain again
+│       │   │   ├── remote_gate.py                              # The Hub's side of the gate in C++ (sba extra)
+│       │   │   └── requests.py                                 # Signed requests of AI agents
 │       │   ├── audit/                                          # The record of all decisions
 │       │   │   ├── __init__.py
 │       │   │   ├── audit_log.py                                # Tamper-evident audit log
 │       │   │   └── witness.py                                  # Keeps audit hashes on another host
+│       │   ├── cluster/                                        # Several Hubs that work as one
+│       │   │   ├── __init__.py                                 # Lists the modules
+│       │   │   ├── hub.py                                      # A Hub that waits, takes over, and steps down
+│       │   │   ├── keeper.py                                   # Stores a copy of the log, and grants the active place
+│       │   │   ├── log_file.py                                 # One copy of the log, with an index
+│       │   │   ├── seat.py                                     # Wins and keeps the place, and stores each record on most keepers
+│       │   │   └── state.py                                    # Blocked devices and more, read from the log
+│       │   ├── core_network/                                   # Signaling with the RAN and the core (sba extra)
+│       │   │   ├── __init__.py                                 # Reading order
+│       │   │   ├── aaa.py                                      # RADIUS over TLS: give and take back a slice
+│       │   │   ├── eap.py                                      # EAP-TLS for the device and the Hub
+│       │   │   ├── events.py                                   # What the Hub does with events of the core and the gNB
+│       │   │   ├── lab_core.py                                 # Lab device, gNB, AMF, SMF, NWDAF, and NSSAAF
+│       │   │   ├── messages.py                                 # Reads and writes the 3GPP messages
+│       │   │   ├── nas.py                                      # The NAS messages of slice authentication
+│       │   │   ├── signaling.py                                # Joins the signaling to a running Hub
+│       │   │   └── slice_authentication.py                     # The Hub's decision as AAA server
 │       │   ├── device/                                         # AI agents on a device
 │       │   │   ├── __init__.py
 │       │   │   ├── on_device.py                                # On-device agents and the PS domain
@@ -575,21 +655,21 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   │   ├── sba_proxy.py                                # Proxy that watches signaling between functions
 │       │   │   ├── sba_service.py                              # NRF and proxy over HTTP/2 (sba extra)
 │       │   │   ├── segment_filter.py                           # Controls the XDP filter between functions
-│       │   │   ├── subscribers.py                             # Which function may touch which subscriber
-│       │   │   └── udm_service.py                             # UDM over HTTP/2 (sba extra)
-│       │   ├── response/                                      # From a sign to the decision of a person
+│       │   │   ├── subscribers.py                              # Which function may touch which subscriber
+│       │   │   └── udm_service.py                              # UDM over HTTP/2 (sba extra)
+│       │   ├── response/                                       # From a sign to the decision of a person
 │       │   │   ├── __init__.py
-│       │   │   ├── desk.py                                    # Where an operator decides about an incident
-│       │   │   └── signals.py                                 # Turns reports and audit records into signs
+│       │   │   ├── desk.py                                     # Where an operator decides about an incident
+│       │   │   └── signals.py                                  # Turns reports and audit records into signs
 │       │   ├── satellite/                                      # Ground and satellite paths
 │       │   │   ├── __init__.py
 │       │   │   ├── ntn.py                                      # Checks of ground and satellite paths
 │       │   │   └── orbit.py                                    # Satellite orbits and position checks
-│       │   ├── voice/                                        # Voice calls over 5G (VoNR) and 6G
+│       │   ├── voice/                                          # Voice calls over 5G (VoNR) and 6G
 │       │   │   ├── __init__.py
-│       │   │   ├── guard.py                                  # Checks each step of a call
-│       │   │   ├── proxy.py                                  # The P-CSCF's side, also when the Hub is away
-│       │   │   └── traffic.py                                # Judges a voice flow by its counters
+│       │   │   ├── guard.py                                    # Checks each step of a call
+│       │   │   ├── proxy.py                                    # The P-CSCF's side, also when the Hub is away
+│       │   │   └── traffic.py                                  # Judges a voice flow by its counters
 │       │   ├── __init__.py
 │       │   ├── parts.py                                        # Joins voice, AI domain, functions, and incidents
 │       │   └── service.py                                      # Hub service and client over mutual TLS
@@ -603,7 +683,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   ├── ota_detector.py                                 # OTA anomaly detector
 │       │   ├── ota_train.py                                    # OTA model training CLI
 │       │   ├── score.py                                        # Telemetry scoring CLI
-│       │   ├── slow_attempts.py                               # Adds up rare refused requests over time
+│       │   ├── slow_attempts.py                                # Adds up rare refused requests over time
 │       │   └── train.py                                        # Telemetry training CLI
 │       ├── simulation/
 │       │   ├── ota/                                            # Isolated OTA packet-model simulation
@@ -619,7 +699,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │       │   │   ├── runner.py                                   # Experiment lifecycle
 │       │   │   └── traffic.py                                  # Synthetic traffic
 │       │   ├── __init__.py
-│       │   └── voice.py                                      # Simulated conversations and hidden data
+│       │   └── voice.py                                        # Simulated conversations and hidden data
 │       ├── __init__.py
 │       ├── checks.py                                           # Checks for numbers and names
 │       ├── files.py                                            # JSON loading and command errors
@@ -631,22 +711,24 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── __init__.py
 │   │   ├── test_agents.py                                      # Agents
 │   │   ├── test_grants.py                                      # Agent grants
-│   │   ├── test_guardrails.py                                 # Attempts to get past the guardrails
-│   │   ├── test_incidents.py                                  # Incidents
-│   │   └── test_investigation.py                              # Telemetry store and the chain of agents
+│   │   ├── test_guardrails.py                                  # Attempts to get past the guardrails
+│   │   ├── test_incidents.py                                   # Incidents
+│   │   └── test_investigation.py                               # Telemetry store and the chain of agents
 │   ├── clearance/
 │   │   ├── __init__.py
 │   │   └── test_clearance.py                                   # Device clearance (clearance extra)
 │   ├── hub/
 │   │   ├── __init__.py
 │   │   ├── lab.py                                              # The Hub that these tests share
-│   │   ├── test_ai_domain.py                                  # Attacks by AI agents through the AI domain
+│   │   ├── test_ai_domain.py                                   # Attacks by AI agents through the AI domain
 │   │   ├── test_audit.py                                       # Audit log and its witness
+│   │   ├── test_cluster.py                                     # Several Hubs with simulated faults and clocks
+│   │   ├── test_cluster_service.py                             # The same over mutual TLS (clearance extra)
 │   │   ├── test_ntn.py                                         # Ground and satellite handovers
 │   │   ├── test_parts.py                                       # The whole Hub, and emergency calls
 │   │   ├── test_ps_domain.py                                   # On-device agents and the PS domain
 │   │   ├── test_quarantine.py                                  # Policy, quarantine, and restarts
-│   │   ├── test_response.py                                   # Incident desk
+│   │   ├── test_response.py                                    # Incident desk
 │   │   ├── test_service.py                                     # Hub service (clearance extra)
 │   │   ├── test_slices.py                                      # Slices and their watchdogs
 │   │   └── test_voice.py                                       # Voice calls over 5G and 6G
@@ -654,21 +736,27 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── __init__.py
 │   │   ├── test_ml.py                                          # Telemetry detector
 │   │   ├── test_ota_ml.py                                      # OTA model and agent
-│   │   ├── test_slow_attempts.py                              # Rare refused requests
-│   │   └── test_training.py                                   # Telemetry training, also with bad data
+│   │   ├── test_slow_attempts.py                               # Rare refused requests
+│   │   └── test_training.py                                    # Telemetry training, also with bad data
 │   ├── network_functions/
 │   │   ├── __init__.py
+│   │   ├── test_core_network.py                                # Signaling with the RAN and the core (sba extra)
 │   │   ├── test_jws.py                                         # Signed web tokens
+│   │   ├── test_native_gate.py                                 # The C++ gate, also against Python
+│   │   ├── test_native_operation.py                            # Restarts, many connections, and faults in C++
 │   │   ├── test_sba.py                                         # Zero trust between network functions
 │   │   ├── test_sba_native.py                                  # The C++ programs against the same tests
 │   │   ├── test_sba_service.py                                 # Network functions over HTTP/2 (sba extra)
-│   │   └── test_subscribers.py                                # Who may read which subscriber
+│   │   └── test_subscribers.py                                 # Who may read which subscriber
 │   ├── repository/
 │   │   ├── __init__.py
+│   │   ├── test_citations.py                                   # Form and completeness of the BibTeX entries
 │   │   ├── test_docs.py                                        # Documentation links and indexes
-│   │   ├── test_plots.py                                      # Plots match the measurements
+│   │   ├── test_native_map.py                                  # Python and C++ stay in step
+│   │   ├── test_plots.py                                       # Plots match the measurements
 │   │   ├── test_readme.py                                      # README contents and structure
-│   │   └── test_repository.py                                  # Repository verification agents
+│   │   ├── test_repository.py                                  # Repository verification agents
+│   │   └── test_signaling_document.py                          # Signaling chapter, diagrams, and code agree
 │   ├── shared/
 │   │   ├── __init__.py
 │   │   ├── test_checks.py                                      # Shared checks

@@ -23,6 +23,7 @@ This guide covers installing, checking, and removing the Security Hub prototype 
 | Voice demo: calls, attacks, and an emergency call | `examples/run_voice_demo.py` | No |
 | Whole Hub demo: calls, agents, incidents, and an emergency call without the Hub (optional) | `examples/run_whole_hub_demo.py` | Only during installation |
 | NRF, UDM, and proxy in C++ (optional, [built by you](../../native/README.md)) | `sba-native` | Yes, it accepts connections; by default only from this computer |
+| Signaling demo: every message between Hub, RAN, and core (optional, `sba` extra) | `examples/run_signaling_demo.py` | Only during installation |
 | Agents demo: from telemetry to a decision by a person | `examples/run_agents_demo.py` | No |
 | Device clearance demo (optional) | `examples/run_clearance_demo.py` | Only during installation |
 
@@ -109,7 +110,9 @@ The simulation prints one JSON result. With the included scenario, expect:
 - **Changing devices:** call `HubService.enroll(allowed_slices, agent_devices)` to replace the lists while the Hub runs. Pass the complete lists each time. Cleared devices that the change affects return to quarantine.
 - **Server roles:** a `HubClient` accepts only a server whose certificate states the role `hub`. For a witness or a watchdog, pass `server_role="witness"` or `"watchdog"`.
 - **A frozen Hub:** a Hub that hangs keeps its lock, so the standby cannot take over. Let a supervisor kill a Hub that stops answering. Access ends in the meantime all the same.
+- **Signaling with the core:** build a `CoreSignaling` with the Hub's own certificate, the operator's list of gNBs, and one connection to each AMF, SMF, and NWDAF. Give `ConnectedHub(hub, signaling)` to the `HubServer`. The NSSAAF needs the address and port of the Hub's RADIUS server, and a certificate for the role `NSSAAF`. An operator sees under `/v1/signaling` which functions do not answer.
 - **Standby:** let your start-up code take an `ActiveLock` before it opens the audit log and the device states. A second Hub on the same host then waits until the first one stops. Give clients its address with `HubClient(standby=...)`. After a takeover, monitors and the network have to report again, and devices have to show fresh evidence. `scripts/measure/measure_hub.py` shows an example. The lock is released when the process ends, or by calling `release`.
+- **Several Hubs:** to survive the loss of a Hub host, run three `LogKeeper` programs and at least two `ClusterHub` programs, each on its own host. The [design page](../design/several-hubs.md#6-how-to-run-it) has the steps, and says how to replace a keeper. Use this instead of the standby and its lock. It has only been tested on one computer.
 - **Stolen device key:** start the Hub with a revocation list, even an empty one, because it cannot load one later otherwise. When a key is stolen, revoke the certificate, copy the new revocation list to the Hub, call `load_revocations`, and block the device as an operator (`/v1/block`). Renew the list before it expires, after 24 hours by default; an expired list makes the Hub refuse everyone. The separate clearance gateway does not read the list; call its `revoke_device`.
 - **Origin:** checksums detect damaged files but do not prove who made the package. Get the ZIP from a trusted source. `BUILD_INFO.json` records the version and source commit.
 

@@ -14,13 +14,14 @@ New here? Start with the [poster](poster.md), then see on the [scope page](scope
 | [Simulation results](results.md) | See the measured numbers and how to reproduce them |
 | [Conclusion](conclusion.md) | Get the main conclusions and next steps |
 | [Reference synthesis](reference-synthesis.md) | See what the source material means for the Hub |
+| [Citations and BibTeX entries](citations.md) | Cite the standards, papers, and reports that the documents use |
 | [PDF edition](security-hub-framework-design-for-5g-core-networks.pdf) | Read or print the documents as one file |
 
 ## Design
 
 | Document | Read it to |
 | --- | --- |
-| [Security Hub design](design/security-hub-design.md) | Understand the main design and its network diagrams |
+| [Security Hub design](design/security-hub-design.md) | Understand the main design: network diagrams, every interface of the Hub, protocol stacks from L1 up, message contents, AI agents, and a comparison with TS 33.501 |
 | [Implementation design notes](design/design-notes.md) | See the Hub's components, integration points, and quarantine flow |
 | [Security algorithms](design/security-algorithms.md) | See which algorithms protect on-device agents, and which new ones are being tested |
 | [TN-NTN security](design/ntn-security.md) | See what changes when a device moves between ground and satellite networks, and what the simulations showed |
@@ -30,6 +31,7 @@ New here? Start with the [poster](poster.md), then see on the [scope page](scope
 | [Voice over 5G and 6G](design/voice-security.md) | See how voice calls can be attacked, what is checked, and what is known about voice over 6G |
 | [Threat and risk analysis](design/threat-and-risk-analysis.md) | See how serious each threat is, how it is noticed and stopped, and which ones are not handled |
 | [Hub outage and overload](design/hub-outage-security.md) | See which threats exist while the Hub is down, and how fast access ends and returns |
+| [Hubs on several hosts](design/several-hubs.md) | See how several Hubs work as one, and what happens when one fails |
 | [Agentic AI identity framework](design/agentic-ai-identity-framework.md) | See how AI agents get identities and limited permissions |
 | [AI infusion in the 6G Core](design/6g-core-ai-infusion.md) | See where AI runs in a 6G core |
 | [6G access-stratum security](design/6g-access-stratum-security.md) | Follow the radio-side security changes |

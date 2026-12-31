@@ -30,7 +30,7 @@ The [measurements](measurements.md) show how well they work. The [threat analysi
 - **Goes wrong when:** evidence is old, forged, or missing. After three failures or 300 seconds, the device is blocked until an operator releases it.
 - **Try it:** `python examples/run_hub_demo.py`, or `python examples/run_hub_service_demo.py` with real connections.
 - **Proof:** `test_a_device_leaves_quarantine_only_with_good_evidence`
-- **Still missing:** evidence from device hardware (Q3), and a real NSSAAF and AMF (N4).
+- **Still missing:** evidence from device hardware (Q3), and the NSSAAF and AMF of a vendor (N4). `python examples/run_signaling_demo.py` shows the whole dialogue with lab versions.
 
 ### U2. Control AI agents on a device
 
@@ -76,10 +76,10 @@ The [measurements](measurements.md) show how well they work. The [threat analysi
 ### U7. Stay safe while the Hub is down
 
 - **Starts when:** the Hub stops, freezes, or cannot be reached.
-- **Flow:** the filter on the device closes within 5 seconds. A watchdog on another host withdraws every slice within 16 seconds. An emergency call goes past the Hub. A standby on the same host can take over.
+- **Flow:** the filter on the device closes within 5 seconds. A watchdog on another host withdraws every slice within 16 seconds. An emergency call goes past the Hub. [Another Hub](design/several-hubs.md) takes over in about 3 to 4 seconds, and knows every block.
 - **Try it:** `python scripts/measure/measure_outage.py`
 - **Proof:** `test_a_silent_hub_loses_every_slice`, `test_without_the_hub_only_an_emergency_call_starts`
-- **Still missing:** a rule for other access that must go on, such as normal calls of rescue services (Q5), and Hubs on several hosts (N1).
+- **Still missing:** a rule for other access that must go on, such as normal calls of rescue services (Q5) and a test on separate hosts (N1).
 
 ### U8. Let agents watch telemetry
 

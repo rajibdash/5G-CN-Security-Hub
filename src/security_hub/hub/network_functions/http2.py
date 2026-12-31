@@ -16,6 +16,7 @@ This is one of the two modules that may open network connections. The other one 
 from __future__ import annotations
 
 import logging
+import selectors
 import socket
 import ssl
 import threading
@@ -152,6 +153,56 @@ class _Link:
         return events
 
 
+class Listener:
+    """An open port whose end is certain: nothing is accepted after ``close`` has returned.
+
+    Closing a socket while another thread is about to use it is not enough. The system gives
+    its number to the next socket at once, and the old thread would then take a connection of
+    another server.
+    """
+
+    def __init__(self, host: str, port: int) -> None:
+        self._socket = socket.create_server((host, port))
+        self._socket.setblocking(False)
+        self.port: int = self._socket.getsockname()[1]
+        self._wake, self._woken = socket.socketpair()
+        self._thread: threading.Thread | None = None
+        self._lock, self._closed = threading.Lock(), False
+
+    def start(self, serve: Callable[[socket.socket], None]) -> None:
+        """Give each new connection to ``serve``, in a thread of the listener."""
+        self._thread = threading.Thread(target=self._accept, args=(serve,), daemon=True)
+        self._thread.start()
+
+    def close(self) -> None:
+        """Stop, wait for the thread, and free the port."""
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+        self._wake.close()  # The other end becomes readable
+        if self._thread:
+            self._thread.join()
+        self._socket.close()
+        self._woken.close()
+
+    def _accept(self, serve: Callable[[socket.socket], None]) -> None:
+        """Wait for a connection or for the end."""
+        with selectors.DefaultSelector() as ready:
+            ready.register(self._socket, selectors.EVENT_READ)
+            ready.register(self._woken, selectors.EVENT_READ)
+            while True:
+                if any(key.fileobj is self._woken for key, _ in ready.select()):
+                    return
+                try:
+                    raw, _ = self._socket.accept()
+                except OSError:  # The client gave up, or there are too many open files
+                    time.sleep(0.01)
+                    continue
+                raw.setblocking(True)
+                serve(raw)
+
+
 class Http2Server:
     """Serve one network function. Every caller has shown a certificate.
 
@@ -167,8 +218,8 @@ class Http2Server:
         if context.verify_mode is not ssl.CERT_REQUIRED:
             raise ValueError("clients must be required to show a certificate")
         self._handler, self._context, self._idle_s = handler, context, idle_s
-        self._listener = socket.create_server((host, port))
-        self.port: int = self._listener.getsockname()[1]
+        self._listener = Listener(host, port)
+        self.port: int = self._listener.port
         self._slots = threading.BoundedSemaphore(MAXIMUM_CONNECTIONS)
         self._links: set[socket.socket] = set()
         self._callers: Counter[str] = Counter()
@@ -177,7 +228,7 @@ class Http2Server:
 
     def start(self) -> Http2Server:
         """Accept connections in the background."""
-        threading.Thread(target=self._accept, daemon=True).start()
+        self._listener.start(self._accept)
         return self
 
     def close(self) -> None:
@@ -185,24 +236,23 @@ class Http2Server:
         with self._lock:
             self._closed = True
             links = list(self._links)
-        for link in (self._listener, *links):
+        self._listener.close()
+        for link in links:
             try:
                 link.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass  # Not connected any more
-        self._listener.close()
 
-    def _accept(self) -> None:
-        """Give each connection its own thread, up to the limit."""
-        while True:
-            try:
-                raw, _ = self._listener.accept()
-            except OSError:
-                return  # Closed
-            if not self._slots.acquire(blocking=False):
-                raw.close()
-                continue
+    def _accept(self, raw: socket.socket) -> None:
+        """Give a connection its own thread, up to the limit."""
+        if not self._slots.acquire(blocking=False):
+            raw.close()
+            return
+        try:
             threading.Thread(target=self._serve, args=(raw,), daemon=True).start()
+        except RuntimeError:  # No further thread could be started
+            raw.close()
+            self._slots.release()
 
     def _serve(self, raw: socket.socket) -> None:
         """Serve one connection until it ends or misbehaves."""

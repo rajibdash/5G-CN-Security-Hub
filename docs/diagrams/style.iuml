@@ -1,0 +1,33 @@
+' Author: Rajib Dash
+' Description: The common look of all diagrams.
+' Solid: a message of 3GPP or the IETF, green if the Hub sends or gets it. Dashed: a message of this project.
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Helvetica
+skinparam defaultFontColor #1F2933
+skinparam shadowing false
+skinparam roundCorner 8
+skinparam ArrowColor #52606D
+skinparam ArrowFontSize 12
+skinparam NoteBackgroundColor #FFF8E1
+skinparam NoteBorderColor #C9A227
+skinparam sequence {
+  LifeLineBorderColor #9AA5B1
+  ParticipantBackgroundColor #E8F1FB
+  ParticipantBorderColor #2F6DB5
+  GroupBackgroundColor #F5F7FA
+  GroupBorderColor #9AA5B1
+  DividerBackgroundColor #F5F7FA
+}
+skinparam activity {
+  BackgroundColor #E8F1FB
+  BorderColor #2F6DB5
+  DiamondBackgroundColor #FFFFFF
+  DiamondBorderColor #52606D
+}
+skinparam rectangle {
+  BackgroundColor #E8F1FB
+  BorderColor #2F6DB5
+}
+!$HUB = "#DDF3E4"
+!$HUBLINE = "#2E7D4F"
+!$BAD = "#FBE3E1"

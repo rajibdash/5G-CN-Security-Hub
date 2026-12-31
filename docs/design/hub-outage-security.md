@@ -50,7 +50,7 @@ sequenceDiagram
 | The monitor's reports are lost | The Hub restarts without trust scores | No device can be cleared before the monitor reports again | By design |
 | A grant is revoked during the outage | The revocation is lost | Services that check grants through the Hub refuse every grant while it is down | Tested |
 | All devices return at the same moment | The Hub is flooded after recovery | Devices wait a random 80 to 100% of their interval. Withdrawals go in batches. | Measured |
-| The Hub is frozen, not stopped | It keeps the lock, so a standby cannot take over | Nothing in the Hub. A supervisor has to kill it. Access ends all the same. | Measured |
+| The Hub is frozen, not stopped | It keeps the lock, so a standby on the same host cannot take over | A supervisor has to kill it. With [keepers](several-hubs.md), another Hub takes over by itself. Access ends all the same. | Measured |
 | The watchdog or the core is slow | The Hub waits and stops renewing | The watchdog answers within about one second. One slow device does not hold up others. | Tested |
 | The wall clock is changed | Leases end too early or too late | Every lease uses a monotonic clock on one host | By design |
 | The Hub and one watchdog fail together | No one withdraws the slice | A second watchdog on another host. Without one, only the filter on the device locks. | Tested; open if all fail (L17) |
@@ -86,7 +86,7 @@ The first Hub cleared 1,000 devices and was then killed.
 
 Every device has to show fresh evidence, so the time to bring all devices back grows with their number. Before withdrawals went in batches, an earlier version took 42 and 53 seconds in the same run; that version is no longer in the repository.
 
-**A frozen Hub is not replaced by itself.** It keeps the lock that the standby waits for. In the measurement, the standby took over only after the frozen Hub was killed. Access still ended in time, because the filter and the watchdog do not depend on the Hub.
+**With a lock file, a frozen Hub is not replaced by itself.** [Keepers](several-hubs.md) do not have this problem. The frozen Hub keeps the lock that the standby waits for. In the measurement, the standby took over only after the frozen Hub was killed. Access still ended in time, because the filter and the watchdog do not depend on the Hub.
 
 ## 6. Under high load
 
@@ -195,7 +195,7 @@ Tests: `test_without_the_hub_only_an_emergency_call_starts`, `test_a_restart_of_
 ## 10. What stays open
 
 - **Which other access continues during an outage** (Q5). Emergency calls do. Normal calls, and the data of police, fire, or rescue services, end like everything else.
-- **Hubs on several hosts** (N1). A standby works on the same host only.
+- **Hubs on separate hosts** (N1). [Several Hubs](several-hubs.md) work as one, but all tests ran on one computer.
 - **The failure of every watchdog** (L17). A [second watchdog](#8-several-watchdogs) covers the failure of one. A restart of a watchdog still gives its known devices one more lease.
 - **A real core** (L14). All slices are withdrawn in the lab model `LabCore`.
 - **Runs over days, and several computers** (I6). The longest run so far took 10 minutes on one computer.

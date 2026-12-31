@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "sba/crypto.hpp"
+#include "sba/state.hpp"
 
 namespace sba {
 
@@ -49,9 +50,12 @@ std::string network_name(const std::string& plmn);
 //
 // ``confirm``, ``register_amf``, and ``deregister`` only check, or throw Refused. They
 // return the change, so that the caller can write its audit record in between.
+//
+// With a path, each change is in a file before it counts, and a restarted program goes on from
+// there. It has no lock of its own: hold one from the check to the change.
 class SubscriberRegister {
  public:
-  explicit SubscriberRegister(SubscriberPolicy policy);
+  explicit SubscriberRegister(SubscriberPolicy policy, std::string path = "");
 
   std::function<void()> confirm(const std::string& supi, const AuthEvent& event,
                                 const Identity& consumer, double now);
@@ -85,10 +89,14 @@ class SubscriberRegister {
   };
 
   Confirmation* usable(const std::string& supi, const Identity& consumer, double now);
-  void drop(const std::string& supi, const std::string& access);
+  std::vector<Json> drop(const std::string& supi, const std::string& access);
+  void load();
+  void save(const std::vector<Json>& changes);
+  std::vector<Json> everything() const;
   void count(const std::string& supi, const std::string& smf_id, double now);
 
   const SubscriberPolicy policy_;
+  Journal journal_;
   std::map<Key, Confirmation> confirmed_;
   std::map<std::string, std::map<std::string, AmfRegistration>> serving_;
   std::map<std::string, Asked> asked_;

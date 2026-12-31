@@ -76,6 +76,14 @@ class DeviceStore:
                 "SELECT id, state, failures FROM devices ORDER BY id"
             ).fetchall()
 
+    def from_log(self) -> tuple[set[str], str] | None:
+        """Return the blocked devices and the last time in the audit log, if known here.
+
+        None makes the controller read the audit log itself, because this file could have
+        been replaced by an older one.
+        """
+        return None
+
 
 class IsolationStore:
     """The network functions that an NRF must keep isolated after a restart."""

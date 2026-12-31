@@ -28,6 +28,7 @@ from security_hub.hub import (
     AiDomainGate,
     AttestationPolicy,
     AttestationService,
+    DeviceState,
     EnrolledAgent,
     HostKind,
     HubParts,
@@ -182,6 +183,26 @@ class JoinedTestCase(TestCase):
 
 class ConsequenceTests(JoinedTestCase):
     """One loss of trust reaches every part, in the same request."""
+
+    def test_a_word_of_the_core_ends_calls_and_changes_of_agents(self) -> None:
+        """``withdraw`` is what the signaling calls when a device left the network."""
+        flow = self.talk()
+        self.assertEqual(self.agent_change()["outcome"], "allow")
+        self.service.withdraw(PHONE, "deregistered_in_the_core")
+        self.assertIs(self.devices.state(PHONE), DeviceState.QUARANTINED)
+        self.assertNotIn(flow, self.calls.open_flows)
+        self.assertFalse(self.agents.effects)
+        self.assertEqual(self.slices.allowed(PHONE), {"quarantine"})
+        self.assertIn("deregistered_in_the_core", self.reasons("returned"))
+
+    def test_the_core_cannot_change_a_device_without_clearance(self) -> None:
+        """A blocked device must not come back to quarantine this way."""
+        self.assess(0.1)
+        before = len(list(self.audit.records()))
+        for name in (PHONE, "never-seen"):
+            self.service.withdraw(name, "deregistered_in_the_core")
+        self.assertIs(self.devices.state(PHONE), DeviceState.BLOCKED)
+        self.assertEqual(len(list(self.audit.records())), before)
 
     def test_lost_trust_ends_calls_and_changes_of_agents(self) -> None:
         for trust, state in ((0.80, "quarantined"), (0.10, "blocked")):

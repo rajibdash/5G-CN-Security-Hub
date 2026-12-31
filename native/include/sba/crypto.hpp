@@ -6,6 +6,7 @@
 #include <openssl/x509.h>
 
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -63,7 +64,8 @@ std::string read_file(const std::string& path);
 // Return what a certificate says. The caller has to verify the certificate first.
 Identity read_identity(X509* certificate);
 
-// Checks the certificate in a proof, then the signature with that certificate's key.
+// Checks the certificate in a proof, then the signature with that certificate's key. Several
+// threads may use it, also while one of them reads a new revocation list.
 class ProofVerifier {
  public:
   ProofVerifier(const std::string& authority_path, std::string revoked_path);
@@ -78,11 +80,15 @@ class ProofVerifier {
   bool is_revoked(X509* certificate) const;
 
  private:
+  using List = std::shared_ptr<X509_CRL>;
+
   void check(X509* certificate) const;
+  List revoked() const;
 
   Certificate authority_;
-  std::string revoked_path_;
-  RevocationList revoked_;
+  const std::string revoked_path_;
+  mutable std::mutex mutex_;
+  List revoked_;  // Never changed, only replaced
 };
 
 }  // namespace sba

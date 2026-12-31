@@ -1,0 +1,51 @@
+' Author: Rajib Dash
+' Description: How a device gets the protected slice: evidence first, then slice authentication.
+' Sources: TS 23.502 clause 4.2.9.2, TS 24.501 clauses 8.2.31 to 8.2.33, TS 29.526, TS 29.561, RFC 9190.
+@startuml seq-clearance
+!include style.iuml
+title Clearance: from quarantine to the protected slice
+participant "UE with\nBootstrapAgent" as UE
+participant AMF
+participant NSSAAF
+participant "Security Hub" as HUB $HUB
+participant "Trust monitor" as MON
+== 1. Evidence, over the quarantine slice (messages of this project) ==
+MON --[#B7791F]> HUB : POST /v1/assessment {device_id, trust_score, risk_score}
+UE --[#B7791F]> HUB : **H9** POST /v1/admit
+HUB --[#B7791F]> UE : {nonce}
+UE --[#B7791F]> HUB : **H9** POST /v1/evidence {nonce, attestation, slice}
+HUB -> HUB : checks signature, software, nonce, certificate,\nslice, trust, and risk; writes the audit record
+HUB --[#B7791F]> UE : {state: production}
+note over HUB : The slice is now **permitted**.\nThe device still has to ask for it.
+== 2. Slice authentication (messages of 3GPP and the IETF) ==
+UE -> AMF : **N1** REGISTRATION REQUEST (requested NSSAI)
+AMF -> UE : **N1** NETWORK SLICE-SPECIFIC AUTHENTICATION COMMAND\n(S-NSSAI, EAP Request/Identity)
+UE -> AMF : **N1** ... AUTHENTICATION COMPLETE (EAP Response/Identity "@hub.example")
+AMF -> NSSAAF : **N58** POST /slice-authentications\n{gpsi, snssai, eapIdRsp}
+NSSAAF -[#2E7D4F]> HUB : **H1** Access-Request (1): Calling-Station-Id,\n3GPP-S-NSSAI, EAP-Message
+HUB -[#2E7D4F]> NSSAAF : Access-Challenge (11): State, EAP-TLS start
+NSSAAF -> AMF : 201 {authCtxId, eapMessage}
+loop until the TLS 1.3 handshake is complete, in pieces of 1,000 bytes
+  AMF -> UE : **N1** COMMAND (EAP request)
+  UE -> AMF : **N1** COMPLETE (EAP response)
+  AMF -> NSSAAF : **N58** PUT /slice-authentications/{authCtxId} {eapMessage}
+  NSSAAF -[#2E7D4F]> HUB : **H1** Access-Request (State, EAP-Message)
+  HUB -[#2E7D4F]> NSSAAF : Access-Challenge (new State, EAP-Message)
+  NSSAAF -> AMF : 200 {eapMessage}
+end
+HUB -> HUB : certificate of the device with this GPSI?\nin production now, for this slice?\nthen the audit record
+alt accepted
+  HUB -[#2E7D4F]> NSSAAF : Access-Accept (2): EAP Success
+  NSSAAF -> AMF : 200 {eapMessage, authResult: EAP_SUCCESS}
+  AMF -> UE : **N1** ... AUTHENTICATION RESULT (EAP Success)
+  AMF -> UE : **N1** CONFIGURATION UPDATE COMMAND (new allowed NSSAI)
+else refused
+  HUB -[#2E7D4F]> NSSAAF : Access-Reject (3): EAP Failure
+  NSSAAF -> AMF : 200 {eapMessage, authResult: EAP_FAILURE}
+  AMF -> UE : **N1** ... AUTHENTICATION RESULT (EAP Failure)
+end
+note over UE, AMF
+  In the lab, the three slice authentication messages on N1 have their real bytes, but a
+  method call carries them. The registration and the configuration update are not encoded.
+end note
+@enduml

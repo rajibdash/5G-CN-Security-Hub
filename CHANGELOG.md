@@ -27,6 +27,9 @@
 
 ### Changed
 
+- `HubClient` starts with the address that answered last, and goes on to the next one if a Hub says that it is not active.
+- An incident that a person has decided stays closed after a restart. Before, reading the log again opened it again.
+- `AuditLog` can confirm many records at once (`batch`) and can be closed.
 - A grant that is revoked or ends also closes the open connections of its agent, at the device's next question to the Hub. Other agents on the device go on.
 - After a new clearance, every agent has to connect again.
 - Slice withdrawals are sent while the device states are unlocked, so a slow watchdog no longer holds up other devices with each one. After a missing answer, new clearances are refused at once until the watchdog answers again.
@@ -43,6 +46,12 @@
 
 ### Added
 
+- Several Hubs that work as one (`security_hub.hub.cluster`): three keepers store every decision, and another Hub takes over in 3 to 4 seconds. See the [design](docs/design/several-hubs.md), `examples/run_cluster_demo.py`, and `scripts/measure/measure_cluster.py`.
+- Signaling between the Hub, the RAN, and the core (`security_hub.hub.core_network`): slice authentication with EAP-TLS, events of the AMF, SMF, and NWDAF, reports of a gNB, and withdrawals over RADIUS and TLS. `CoreSignaling` and `ConnectedHub` join it to a running Hub. See `examples/run_signaling_demo.py`.
+- `HubService.withdraw` returns a device to quarantine when the core reports something about it.
+- The [main design](docs/design/security-hub-design.md) shows every interface, protocol stack, message, and agent, with 17 PlantUML diagrams in `docs/diagrams/`, and compares the project with TS 33.501.
+- The gate of the AI domain in C++, state that survives a restart, several threads, and IPv6 for the C++ programs. `RemoteGate` connects the Hub to that gate.
+- BibTeX entries for the sources, on the [citations page](docs/citations.md).
 - Agents that work together from a question to a decision: `TelemetryStore`, `InvestigationAgent`, `IncidentAgent`, and the `IncidentDesk`, with `examples/run_agents_demo.py`. Only an operator can block or isolate.
 - A [security design](docs/design/ps-and-ai-domain-security.md) for all functions of the 5G SA core, the PS domain, and the AI domain, with 31 attacks by AI agents on devices and at edge sites.
 - `AiDomainGate`: checks what AI agents ask of the network through the AI domain, with `examples/run_ai_domain_demo.py`.
@@ -76,6 +85,8 @@
 
 ### Fixed
 
+- A server that was closed could still take the first connection of the next one at the same moment, and drop it. `Listener` now ends for certain before its port is free, for HTTP/2 and RADIUS. Too many open files no longer end a server.
+- In the PDF edition, wide drawings were cut off on the right. They now shrink to the page.
 - A bootstrap agent that restarts removes the agents that an earlier one left in the filter. Before, they kept their access.
 - The `sba` extra requires `h2` 4.4.1 and `hpack` 4.2.0. Older versions have known vulnerabilities, one of which lets a crafted header take very long to read.
 - A certificate with a critical extension that the check does not know is refused, as RFC 5280 requires.

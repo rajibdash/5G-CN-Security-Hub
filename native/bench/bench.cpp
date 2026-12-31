@@ -22,7 +22,8 @@ int run(const std::string& path) {
   const auto at_once = value.at("at_once").get<std::size_t>();
 
   ProofVerifier proofs(files.authority, "");
-  Loop loop(files, {}, proofs);
+  Census census({});
+  Loop loop(files, {}, proofs, census);
   std::vector<double> times;
   std::map<std::string, int> statuses;
   std::size_t sent = 0, done = 0;

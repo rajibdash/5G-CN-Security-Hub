@@ -177,7 +177,19 @@ class LabCore:
         nothing.
         """
         device = self._devices.get(device_id)
-        if device is None or not (revoked := device.allowed - self._default):
+        if device:
+            self._take_back(device, device.allowed - self._default)
+
+    @_one_at_a_time
+    def revoke_slice(self, device_id: str, s_nssai: str) -> None:
+        """Take back one slice, as an AMF does after a notification of the NSSAAF."""
+        device = self._devices.get(device_id)
+        if device:
+            self._take_back(device, (device.allowed - self._default) & {s_nssai})
+
+    def _take_back(self, device: _Registration, revoked: set[str]) -> None:
+        """Change what the AMF remembers, and name the messages of a real core."""
+        if not revoked:
             return
         device.allowed -= revoked
         device.rejected |= revoked
@@ -255,9 +267,15 @@ class SliceWatchdog:
         self._expiry_pool = ThreadPoolExecutor(_WORKERS, thread_name_prefix="slice-expiry")
         self._expiring: dict[str, Future[bool]] = {}  # Withdrawals under way
         self._expiry_failures: dict[str, int] = {}  # Tried again after new ones
-        names = parse_json(self._path.read_text("utf-8")) if self._path.exists() else []
+        saved = parse_json(self._path.read_text("utf-8")) if self._path.exists() else []
+        epoch, names = (
+            (saved.get("epoch"), saved.get("devices")) if isinstance(saved, dict) else (0, saved)
+        )
         if not isinstance(names, list) or not all(map(is_name, names)):
             raise ValueError(f"{path}: expected a list of device names")
+        if type(epoch) is not int or epoch < 0:
+            raise ValueError(f"{path}: expected the epoch of the last Hub")
+        self._epoch = epoch  # Of the latest Hub, if there are several
         self._until = dict.fromkeys(names, clock() + lease_s)
 
     def close(self) -> None:
@@ -286,6 +304,8 @@ class SliceWatchdog:
         if not isinstance(body, dict):
             return 400, {"error": "expected a JSON object"}
         try:
+            if not self._is_latest(body.get("epoch", 0)):
+                return 403, {"error": "another Hub has taken over"}
             return 200, actions[path](body, arrived)
         except ValueError as error:
             return 400, {"error": str(error)}
@@ -326,6 +346,25 @@ class SliceWatchdog:
                     self._expiry_failures[name] = self._expiry_failures.get(name, 0) + 1
             if gone:
                 self._save()
+
+    def _is_latest(self, epoch: object) -> bool:
+        """Return whether no later Hub was here. A new epoch is on the disk before it counts.
+
+        A Hub that was frozen can wake up after another one has taken over. Whatever it
+        still sends is refused here. A change of it that had already started is withdrawn by
+        the new Hub, whose request for the same device waits for the end of it.
+        """
+        if type(epoch) is not int or epoch < 0:
+            raise ValueError("expected a whole number as epoch")
+        with self._lock:
+            if epoch > self._epoch:
+                before, self._epoch = self._epoch, epoch
+                try:
+                    self._save()
+                except OSError:
+                    self._epoch = before
+                    raise
+            return epoch == self._epoch
 
     def _expire(self, name: str) -> bool:
         """Withdraw one slice if its lease is still over. Return whether that worked."""
@@ -491,7 +530,9 @@ class SliceWatchdog:
         """Replace the file in one step, so that a crash or power loss leaves one of them."""
         temporary = self._path.with_name(self._path.name + ".tmp")
         with temporary.open("w", encoding="utf-8") as stream:
-            stream.write(json.dumps(sorted(self._until)))
+            names = sorted(self._until)
+            saved = {"epoch": self._epoch, "devices": names} if self._epoch else names
+            stream.write(json.dumps(saved))
             stream.flush()
             os.fsync(stream.fileno())
         temporary.replace(self._path)
@@ -515,12 +556,15 @@ class RemoteSlices:
     The Hub holds all device states while it asks for a slice, but not during a renewal
     or withdrawal. After a missing answer, only those two find out whether the watchdog
     is back. A silent watchdog can thus hold up the other devices once, not repeatedly.
+
+    With several Hubs, give each ``RemoteSlices`` the ``epoch`` of its Hub. The watchdog
+    then refuses every Hub but the latest.
     """
 
     def __init__(
-        self, client: Client, clock: Callable[[], float] = time.monotonic
+        self, client: Client, clock: Callable[[], float] = time.monotonic, *, epoch: int = 0
     ) -> None:
-        self._client, self._clock = client, clock
+        self._client, self._clock, self._epoch = client, clock, epoch
         self._paused_until = float("-inf")
         self._silent = False  # Whether the last request got no answer
 
@@ -569,6 +613,8 @@ class RemoteSlices:
     def _ask(self, path: str, body: dict[str, object]) -> dict[str, object]:
         """Send one request, and pause the changes if no answer came."""
         try:
+            if self._epoch:
+                body = {**body, "epoch": self._epoch}
             answer = self._client.post(path, body)
         except (PermissionError, ValueError) as error:
             self._answered()

@@ -4,7 +4,7 @@
 
 <p align="center">Rajib Dash · Research prototype · <a href="https://github.com/rajibdash/5G-CN-Security-Hub">Repository</a> · <a href="design/security-hub-design.md">Full design document</a></p>
 
-<p align="center"><a href="poster.svg"><img src="poster.svg" width="900" alt="Project poster. The Security Hub advises the 5G core and stays outside the user-data path. Devices connect over a ground cell or a satellite. A device starts in quarantine, shows evidence, and reaches production when every check passes; it loses access when trust drops. Network functions need a token for each service, a proxy counts refused requests, and an operator decides about an isolation. Another diagram shows the ten connections of a proposed 6G AI domain, and one more how a gate checks what AI agents ask of the network. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
+<p align="center"><a href="poster.svg"><img src="poster.svg" width="900" alt="Project poster. The Security Hub advises the 5G core and stays outside the user-data path. Devices connect over a ground cell or a satellite. A device starts in quarantine, shows evidence, and reaches production when every check passes; it loses access when trust drops. Network functions need a token for each service, a proxy counts refused requests, and an operator decides about an isolation. One diagram shows what the Hub exchanges with the RAN and the core: slice authentication, events, and reports of the gNB. Another diagram shows the ten connections of a proposed 6G AI domain, and one more how a gate checks what AI agents ask of the network. With encryption only, 49 of 100 altered packets were accepted in simulation; with integrity protection, none were."></a></p>
 
 <p align="center"><em>Select the poster to open it at full size. It is also available <a href="poster.jpg">as a JPEG</a>. The sections below give the details.</em></p>
 
@@ -37,7 +37,7 @@ The **Security Hub** is a separate security layer beside the 5G Core. It combine
 
 ## 3. Architecture
 
-Solid lines between domains are standard 5G paths; inside the Hub they join its parts. Dotted lines are proposed, operator-defined Hub integrations, not standardized 3GPP interfaces.
+Solid lines between domains are standard 5G paths; inside the Hub they join its parts. Dotted lines are the connections of the Hub. Some use 3GPP messages, others belong to this project; the [next table](#what-the-hub-exchanges-with-the-network) tells them apart.
 
 ```mermaid
 %%{init: {"layout": "dagre"}}%%
@@ -93,7 +93,18 @@ flowchart LR
     class UE,GNB,SAT,UPF,DN data
 ```
 
-Dark blue marks the Hub, which exists as lab code. Light blue marks the evidence, the slice watchdog (lab code), and operator review: integrations that no 3GPP interface defines. Green marks the user-data path, which the Hub does not sit in or inspect. This view is simplified: AMF and SMF events also feed the Hub, as shown in the [design notes](design/design-notes.md#hub-placement-trust-boundaries-and-interaction).
+Dark blue marks the Hub, which exists as lab code. Light blue marks the evidence, the slice watchdog (lab code), and operator review: input and output of the Hub. Green marks the user-data path, which the Hub does not sit in or inspect. This view is simplified: AMF and SMF events also feed the Hub, as shown in the [design notes](design/design-notes.md#hub-placement-trust-boundaries-and-interaction).
+
+### What the Hub exchanges with the network
+
+| Interface | Between | Content | Form |
+| --- | --- | --- | --- |
+| **H1** | NSSAAF and Hub | May this device have the slice? And the withdrawal | EAP-TLS in RADIUS over TLS, as in 3GPP |
+| **H2, H3, H4** | AMF, SMF, NWDAF to Hub | Lost registrations and radio links, new sessions, strange behavior | Events of 3GPP, over HTTP/2 |
+| **H5** | gNB to Hub | Crossed limits of counters, and security alarms | Notifications of 3GPP management, over HTTP/2 |
+| **H9** | Device and Hub | Signed evidence, and the state of the device | Of this project, over mutual TLS |
+
+All of them run in the lab, with lab versions of the network functions. The Hub sends no command to the RAN. The [design document](design/security-hub-design.md#signaling-between-the-hub-the-ran-and-the-core) shows every layer and message, from the radio up.
 
 ### Where the AI domain fits
 
@@ -193,14 +204,14 @@ sequenceDiagram
     end
 ```
 
-### Proposed: quarantine slice first
+### Built as a lab model: quarantine slice first
 
-The prototype models these decisions in software. The network signaling and hardware attestation are design only. A device starts in an isolated slice and moves to production after its attestation is verified.
+The prototype makes these decisions, and its signaling runs with a lab AMF and NSSAAF. Hardware attestation is design only. A device starts in an isolated slice and moves to production after its attestation is verified.
 
 ```mermaid
 %%{init: {"layout": "dagre"}}%%
 flowchart TB
-    accTitle: Proposed quarantine-slice flow
+    accTitle: Quarantine-slice flow
     A["Device registers"] --> B["Quarantine slice only<br/>Other on-device agents blocked"]
     B --> C["Device sends signed<br/>attestation token"]
     C --> D{"Signature valid and<br/>trust at least 0.90?"}
@@ -300,7 +311,7 @@ These priorities come from the published 5G vulnerability survey reviewed in the
 | Signed device clearance | Runs on synthetic data |
 | Agents, guardrails, incidents, and telemetry detector | Lab version runs on synthetic data. Quiet theft is not noticed, and a wrong setting looks like an attack ([measurements](measurements.md)). |
 | Bit-flip packet simulation and its anomaly model | Run on synthetic data |
-| Hub integration with a 5G Core | Design only |
+| Signaling with the RAN and the core ([design](design/security-hub-design.md#signaling-between-the-hub-the-ran-and-the-core)) | Lab version runs with lab network functions; not tested with a real core or gNB |
 | Access policy, quarantine flow, on-device agent access, and audit log | Lab version runs on example data |
 | Short-lived agent grants, revocation, and discovery | Lab version runs with signed grants |
 | Repository verification agents | Run in CI |
@@ -311,9 +322,9 @@ These priorities come from the published 5G vulnerability survey reviewed in the
 | Security while the Hub is down or overloaded ([outage](design/hub-outage-security.md)) | Lab version measured on one computer |
 | Zero trust between network functions ([design](design/zero-trust-sba.md)) | Lab version runs over HTTP/2, in Python and C++; not tested with a real core |
 | Check of which AMF may read which subscriber | Lab version runs, with one [known gap](status.md#limitations) (L25) |
-| Gate for AI agents that act through the AI domain ([design](design/ps-and-ai-domain-security.md)) | Lab version runs inside one program, with a model of the core |
+| Gate for AI agents that act through the AI domain ([design](design/ps-and-ai-domain-security.md)) | Lab version runs in Python and C++, with a model of the core |
 | Administrator access, user-plane checks, and 4G | Not built; see the [scope page](scope.md) |
-| Real slice change and hardware attestation | Design only |
+| Hardware attestation | Design only |
 | Managed agent credentials | Design only |
 | Connection to a 6G AI domain, and other 6G extensions | Design only, based on studies that are still changing |
 

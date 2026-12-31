@@ -12,6 +12,7 @@ functions below refuse both, so that the other modules need not think about it.
 
 import math
 import unicodedata
+from collections.abc import Mapping
 from typing import TypeGuard
 
 MAXIMUM_NAME_LENGTH = 256
@@ -50,3 +51,16 @@ def require_name(value: object, label: str) -> str:
             "without surrounding spaces"
         )
     return value
+
+
+def certificate_name(certificate: Mapping | None) -> tuple[str, str]:
+    """Return the name and role in a certificate that TLS has already verified.
+
+    ``certificate`` is what ``getpeercert`` returns. Two empty texts match no role.
+    """
+    subject = [item for part in (certificate or {}).get("subject", ()) for item in part]
+    names = [value for key, value in subject if key == "commonName"]
+    roles = [value for key, value in subject if key == "organizationalUnitName"]
+    if len(names) != 1 or len(roles) != 1 or not is_name(names[0]):
+        return "", ""
+    return names[0], roles[0]
