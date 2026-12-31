@@ -21,8 +21,6 @@ MAXIMUM_RUN_SECONDS = 3_600
 class ScenarioConfigurationError(ValueError):
     """The scenario file is incomplete, contradictory, or not supported."""
 
-    pass
-
 
 @dataclass(frozen=True)
 class TrafficConfig:
@@ -156,7 +154,12 @@ class ScenarioConfig:
             raise ScenarioConfigurationError(
                 f"{self.tier} requires a pinned external stack adapter; no fallback is allowed"
             )
+        self._check_traffic()
+        self._check_attack()
+        self._check_environment()
 
+    def _check_traffic(self) -> None:
+        """Check how many packets are sent, and how fast."""
         if self.traffic.profile != "ipv4_udp_float3_be_v1":
             raise ScenarioConfigurationError("unsupported traffic profile")
         if self.traffic.distribution not in {
@@ -182,6 +185,8 @@ class ScenarioConfig:
         ):
             raise ScenarioConfigurationError("a paced run may last at most one hour")
 
+    def _check_attack(self) -> None:
+        """Check that the number of flipped bits fits the attack."""
         if self.attack.family not in {
             "none",
             "random_bits",
@@ -205,6 +210,8 @@ class ScenarioConfig:
                 "random_bits must request 1..320 distinct flips"
             )
 
+    def _check_environment(self) -> None:
+        """Check protection, channel, receiver, and output."""
         if self.protection.mode not in {
             "cipher_only",
             "cipher_nia",

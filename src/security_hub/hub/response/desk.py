@@ -35,13 +35,17 @@ _DECISION = "incident_decision"
 class Devices(Protocol):
     """What the desk needs from ``QuarantineController``."""
 
-    def block(self, device_id: str, operator: str) -> None: ...
+    def block(self, device_id: str, operator: str) -> None:
+        """Block a device in the name of this person."""
+        ...
 
 
 class Functions(Protocol):
     """What the desk needs from ``NfTrustController``."""
 
-    def isolate(self, instance_id: str, operator: str) -> None: ...
+    def isolate(self, instance_id: str, operator: str) -> None:
+        """Isolate a function in the name of this person."""
+        ...
 
 
 class IncidentDesk:

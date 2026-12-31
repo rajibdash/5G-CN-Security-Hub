@@ -36,11 +36,17 @@ class Service(Protocol):
 
     def handle(
         self, name: str, role: str, path: str, body: object
-    ) -> tuple[int, dict[str, object]]: ...
+    ) -> tuple[int, dict[str, object]]:
+        """Answer one request with a status and a body."""
+        ...
 
-    def maintain(self) -> None: ...
+    def maintain(self) -> None:
+        """Do what is due. It is called every second."""
+        ...
 
-    def stand_down(self) -> None: ...
+    def stand_down(self) -> None:
+        """Stop, because another Hub is active now."""
+        ...
 
 
 @dataclass(frozen=True)

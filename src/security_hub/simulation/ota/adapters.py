@@ -78,17 +78,27 @@ class StackAdapter(Protocol):
     A real 5G stack could take the place of the packet model behind this interface.
     """
 
-    def validate_capabilities(self, scenario: ScenarioConfig) -> None: ...
+    def validate_capabilities(self, scenario: ScenarioConfig) -> None:
+        """Refuse a scenario that this stack cannot run."""
+        ...
 
-    def reset_session(self, private_context: PrivateContext) -> None: ...
+    def reset_session(self, private_context: PrivateContext) -> None:
+        """Start a new session with these keys."""
+        ...
 
-    def protect(self, sdu: bytes, packet_id: int) -> ProtectedPdu: ...
+    def protect(self, sdu: bytes, packet_id: int) -> ProtectedPdu:
+        """Return the packet as it would be sent."""
+        ...
 
     def transmit_and_receive(
         self, pdu: ProtectedPdu, deadline_s: float
-    ) -> ReceiveResult: ...
+    ) -> ReceiveResult:
+        """Deliver a packet, and return what the receiver did with it."""
+        ...
 
-    def close(self) -> None: ...
+    def close(self) -> None:
+        """End the session and drop the keys."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -128,8 +138,6 @@ class PrivateContext:
 
 class AdapterCapabilityError(RuntimeError):
     """The scenario asks for something that this adapter cannot do."""
-
-    pass
 
 
 # TODO: N12 - Model 6G radio protection when 3GPP has settled it.
@@ -220,39 +228,54 @@ class PacketModelAdapter:
         self._ready()
         if deadline_s <= 0:
             raise ValueError("delivery deadline must be positive")
-        assert self._scenario is not None and self._context is not None
         # 1. State: right session, a known packet, and not received before
-        if pdu.context_ref != self._context.context_ref:
-            return ReceiveResult(None, "pdcp_state_reject", "packet-model:context")
-        if pdu.packet_id not in self._protected_ids:
-            return ReceiveResult(None, "pdcp_state_reject", "packet-model:unknown-count")
-        if pdu.packet_id in self._received_ids:
-            return ReceiveResult(None, "pdcp_state_reject", "packet-model:duplicate")
+        if problem := self._state_problem(pdu):
+            return ReceiveResult(None, "pdcp_state_reject", f"packet-model:{problem}")
+        evidence = f"packet-model:{pdu.packet_id}"
+        # 2. and 3. Check the integrity tag and decrypt. Without integrity protection
+        # this cannot fail: a flipped bit simply arrives as a flipped bit.
+        begin = self.PDCP_HEADER_BYTES
+        plaintext = self._open(pdu.wire[:begin], pdu.wire[begin:])
+        if plaintext is None:
+            return ReceiveResult(None, "pdcp_integrity_reject", evidence)
+        self._received_ids.add(pdu.packet_id)
+        # 4. Transport and application checks
+        if rejected := self._content_problem(plaintext):
+            return ReceiveResult(None, rejected, evidence)
+        # 5. Deadline
+        if self.LATENCY_MS > deadline_s * 1000:
+            return ReceiveResult(None, "delivery_timeout", evidence)
+        return ReceiveResult(
+            delivered_payload=plaintext,
+            final_stage="application_accepted",
+            evidence_ref=evidence,
+            latency_ms=self.LATENCY_MS,
+        )
 
+    def _state_problem(self, pdu: ProtectedPdu) -> str:
+        """Return what is wrong with the frame around the data, or nothing."""
         begin = self.PDCP_HEADER_BYTES
         end = begin + self._layout.sdu_length_bytes
+        if pdu.context_ref != _opened(self._context).context_ref:
+            return "context"
+        if pdu.packet_id not in self._protected_ids:
+            return "unknown-count"
+        if pdu.packet_id in self._received_ids:
+            return "duplicate"
         if (
             pdu.sdu_offset_bytes != begin
             or pdu.sdu_length_bytes != self._layout.sdu_length_bytes
             or len(pdu.wire) < end
             or pdu.wire[:begin] != pdu.packet_id.to_bytes(begin, "big")
         ):
-            return ReceiveResult(None, "pdcp_state_reject", "packet-model:state")
-        expected_length = end
-        if self._has_integrity:
-            expected_length += self.MAC_I_BYTES
-        if len(pdu.wire) != expected_length:
-            return ReceiveResult(None, "pdcp_state_reject", "packet-model:length")
+            return "state"
+        if len(pdu.wire) != end + (self.MAC_I_BYTES if self._has_integrity else 0):
+            return "length"
+        return ""
 
-        # 2. and 3. Check the integrity tag and decrypt. Without integrity protection
-        # this cannot fail: a flipped bit simply arrives as a flipped bit.
-        plaintext = self._open(pdu.wire[:begin], pdu.wire[begin:])
-        if plaintext is None:
-            return ReceiveResult(
-                None, "pdcp_integrity_reject", f"packet-model:{pdu.packet_id}"
-            )
+    def _content_problem(self, plaintext: bytes) -> str:
+        """Return the check that refuses the decrypted data, or nothing."""
         try:
-            # 4. Transport and application checks
             validate_baseline_transport(plaintext, self._layout)
             if _opened(self._scenario).protection.mode == "cipher_app_auth":
                 # Authenticate and check for replay before parsing any value
@@ -260,36 +283,14 @@ class PacketModelAdapter:
                     plaintext, _opened(_opened(self._context).application_key)
                 )
                 if sequence is None or sequence in self._received_sequences:
-                    self._received_ids.add(pdu.packet_id)
-                    return ReceiveResult(
-                        None,
-                        "application_auth_reject",
-                        f"packet-model:{pdu.packet_id}",
-                    )
+                    return "application_auth_reject"
                 self._received_sequences.add(sequence)
             decode_float3(plaintext, self._layout)
         except PacketFormatError:
-            self._received_ids.add(pdu.packet_id)
-            return ReceiveResult(
-                None, "transport_reject", f"packet-model:{pdu.packet_id}"
-            )
+            return "transport_reject"
         except ApplicationSchemaError:
-            self._received_ids.add(pdu.packet_id)
-            return ReceiveResult(
-                None, "application_schema_reject", f"packet-model:{pdu.packet_id}"
-            )
-        self._received_ids.add(pdu.packet_id)
-        # 5. Deadline
-        if self.LATENCY_MS > deadline_s * 1000:
-            return ReceiveResult(
-                None, "delivery_timeout", f"packet-model:{pdu.packet_id}"
-            )
-        return ReceiveResult(
-            delivered_payload=plaintext,
-            final_stage="application_accepted",
-            evidence_ref=f"packet-model:{pdu.packet_id}",
-            latency_ms=self.LATENCY_MS,
-        )
+            return "application_schema_reject"
+        return ""
 
     def close(self) -> None:
         """End the session and drop the keys."""

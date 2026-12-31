@@ -214,13 +214,19 @@ def _device_names(names: Collection[str] | None) -> frozenset[str] | None:
 class Gateway(Protocol):
     """What a device needs: a ``PsDomainGateway``, or a ``HubGateway`` over the network."""
 
-    def device_cleared(self, device_id: str) -> bool: ...
+    def device_cleared(self, device_id: str) -> bool:
+        """Return whether the Hub allows this device now."""
+        ...
 
-    def cleared_agents(self, device_id: str) -> Collection[str] | None: ...
+    def cleared_agents(self, device_id: str) -> Collection[str] | None:
+        """Return the agents with an allowed connection, or None if that is not known."""
+        ...
 
     def connect(
         self, device_id: str, agent_name: str, grant: str, network: str
-    ) -> AccessDecision: ...
+    ) -> AccessDecision:
+        """Ask the Hub for a connection of one agent."""
+        ...
 
 
 # TODO: N6 - Run this with the filter on a target device, started by its boot chain (Q3).

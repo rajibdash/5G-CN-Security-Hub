@@ -19,6 +19,7 @@ from statistics import median
 from typing import Any, Iterable, Mapping, Sequence
 
 from security_hub.files import read_json_object
+from security_hub.ml.detector import check_model
 
 
 OTA_FEATURE_NAMES = (
@@ -53,28 +54,7 @@ class OtaSimulationDetector:
         training_rows: int,
         validation: Mapping[str, Any] | None = None,
     ) -> None:
-        if set(centers) != set(OTA_FEATURE_NAMES) or set(scales) != set(
-            OTA_FEATURE_NAMES
-        ):
-            raise ValueError("model must contain the complete OTA feature set")
-        if (
-            isinstance(threshold, bool)
-            or not isfinite(threshold)
-            or threshold <= 0
-            or isinstance(training_rows, bool)
-            or training_rows < 2
-            or not model_version.strip()
-        ):
-            raise ValueError("invalid OTA model metadata")
-        if any(
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not isfinite(value)
-            for value in (*centers.values(), *scales.values())
-        ):
-            raise ValueError("model centers and scales must be finite numbers")
-        if any(scale <= 0 for scale in scales.values()):
-            raise ValueError("feature scales must be positive")
+        check_model(OTA_FEATURE_NAMES, centers, scales, threshold, model_version, training_rows)
         self.centers = dict(centers)
         self.scales = dict(scales)
         self.threshold = float(threshold)
@@ -254,10 +234,10 @@ def validate_detector(
     if not cases or len(cases) != len(labels):
         raise ValueError("validation rows and labels must be non-empty and aligned")
     predictions = [model.score(row).anomaly for row in cases]
-    tp = sum(prediction and label for prediction, label in zip(predictions, labels))
-    tn = sum(not prediction and not label for prediction, label in zip(predictions, labels))
-    fp = sum(prediction and not label for prediction, label in zip(predictions, labels))
-    fn = sum(not prediction and label for prediction, label in zip(predictions, labels))
+    tp = sum(prediction and label for prediction, label in zip(predictions, labels, strict=True))
+    tn = sum(not prediction and not label for prediction, label in zip(predictions, labels, strict=True))
+    fp = sum(prediction and not label for prediction, label in zip(predictions, labels, strict=True))
+    fn = sum(not prediction and label for prediction, label in zip(predictions, labels, strict=True))
     positives = tp + fn
     negatives = tn + fp
     recall = tp / positives if positives else 0.0

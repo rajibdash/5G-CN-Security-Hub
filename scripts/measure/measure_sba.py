@@ -145,7 +145,9 @@ class PlainClient(Http2Client):
     """Connects without TLS."""
 
     def __init__(self, port: int) -> None:
-        super().__init__("127.0.0.1", port, ssl.create_default_context(), "")
+        unused = ssl.create_default_context()
+        unused.minimum_version = ssl.TLSVersion.TLSv1_3
+        super().__init__("127.0.0.1", port, unused, "")
 
     def _usable_link(self) -> _Link:
         """Open the connection once."""

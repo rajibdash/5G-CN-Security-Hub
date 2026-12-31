@@ -18,7 +18,7 @@ from pathlib import Path
 from security_hub.agents import GovernanceAgent, GrantAuthority, IncidentAgent
 from security_hub.agents.identity.guardrails import Guardrails
 from security_hub.agents.analysis.incidents import Action
-from security_hub.clearance.certificates import LabCertificateAuthority, new_key
+from security_hub.clearance.certificates import LabCertificateAuthority
 from security_hub.hub import (
     AccessPolicy,
     ActionRule,
@@ -103,15 +103,10 @@ def main() -> None:
 def run(folder: Path) -> None:
     """Start the Hub, then act as each of its clients."""
     authority = LabCertificateAuthority()
-    (folder / "authority.pem").write_bytes(authority.certificate_pem)
 
     def context(name: str, role: str, server: bool = False):
-        private, public = new_key()
-        key, certificate = folder / f"{name}.key", folder / f"{name}.pem"
-        key.touch(mode=0o600)
-        key.write_bytes(private)
-        certificate.write_bytes(authority.issue(name, role, public, server=server))
-        return tls_context(certificate, key, folder / "authority.pem", server=server)
+        """Issue a certificate and return the TLS settings."""
+        return tls_context(*authority.write(folder, name, role, server=server), server=server)
 
     core, agent_key, attestation_key = Core(), SharedKey(b"key of the helper on phone-1...."), PrivateKey()
     grants = GrantAuthority("lab-issuer", PrivateKey())

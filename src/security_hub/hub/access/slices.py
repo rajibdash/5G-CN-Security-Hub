@@ -49,9 +49,13 @@ class SliceControl(Protocol):
     messages would go to the NSSAAF, never straight to the AMF (TS 23.502 clause 4.2.9).
     """
 
-    def authorize(self, device_id: str, s_nssai: str) -> None: ...
+    def authorize(self, device_id: str, s_nssai: str) -> None:
+        """Let the device use the slice."""
+        ...
 
-    def revoke(self, device_id: str) -> None: ...
+    def revoke(self, device_id: str) -> None:
+        """Take every slice of this Hub from the device."""
+        ...
 
     def renew(self, device_ids: Collection[str]) -> Collection[str]:
         """Say that these devices are still cleared. Return those without a slice."""

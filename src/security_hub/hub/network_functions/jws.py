@@ -38,13 +38,17 @@ class VerifyKey(Protocol):
     alg: str
     kid: str
 
-    def check(self, message: bytes, signature: bytes) -> bool: ...
+    def check(self, message: bytes, signature: bytes) -> bool:
+        """Return whether the signature belongs to the message."""
+        ...
 
 
 class SignKey(VerifyKey, Protocol):
     """A key that can also sign."""
 
-    def sign(self, message: bytes) -> bytes: ...
+    def sign(self, message: bytes) -> bytes:
+        """Return the signature of the message."""
+        ...
 
 
 class HmacKey:

@@ -164,7 +164,7 @@ def _learn(samples: Sequence[Sample], model_version: str) -> RobustBaselineDetec
     rest = {LOAD: [s.metrics[LOAD] - hourly[slot(s.when)] for s in samples if s.when]}
     expected = [shape.at(load) for load in loads]
     for name in curves:
-        rest[name] = [row[name] - normal[name] for row, normal in zip(rows, expected)]
+        rest[name] = [row[name] - normal[name] for row, normal in zip(rows, expected, strict=True)]
     for name, values in rest.items():
         scales[name] = max(spread_of(values)[1], MINIMUM_SCALES[name])
     centers = {LOAD: middle, **shape.at(middle)}
@@ -230,7 +230,7 @@ def large_changes(
     }
     if previous.shape and new.shape:
         moved[LOAD] = max(
-            abs(a - b) for a, b in zip(previous.shape.hourly, new.shape.hourly)
+            abs(a - b) for a, b in zip(previous.shape.hourly, new.shape.hourly, strict=True)
         )
     return tuple(
         name

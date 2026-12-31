@@ -24,6 +24,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -559,6 +560,40 @@ def heading_anchors(part: Part, tokens: list[Token]) -> dict[int, str]:
     return anchors
 
 
+def draw_images(part: Part, token: Token, figure: Callable[[str, str], str]) -> bool:
+    """Put the drawings into the text. Return True if the paragraph is one figure.
+
+    They are inline, because the page is printed without access to other files.
+    """
+    children = token.children or []
+    alone = False
+    for child in children:
+        if child.type == "image" and str(child.attrGet("src")).endswith(".svg"):
+            picture = (ROOT / part.source).parent / str(child.attrGet("src"))
+            drawing = fit(picture.read_text(encoding="utf-8"))
+            alone = len(children) == 1
+            child.type = "html_inline"
+            child.content = figure(child.content, drawing) if alone else drawing
+    return alone
+
+
+def resolve_links(
+    part: Part, token: Token, anchors: set[str], references: References | None
+) -> None:
+    """Point each link into this document, and add its number to a work of others."""
+    href = text = ""
+    for child in token.children or []:
+        if child.type == "link_open":
+            href, text = resolve_link(part.source, str(child.attrGet("href")), anchors), ""
+            child.attrSet("href", href)
+        elif child.type != "link_close":
+            text += child.content
+        elif references and (number := references.cite(href, text)):
+            child.type, child.tag = "html_inline", ""
+            child.content = (f'</a><sup class="cite"><a href="#reference-{number}">'
+                             f"[{number}]</a></sup>")
+
+
 def render_part(
     part: Part, tokens: list[Token], ids: dict[int, str], anchors: set[str],
     references: References,
@@ -599,29 +634,10 @@ def render_part(
             token.type, token.content = "html_block", figure(
                 title, f'<div class="mermaid">{html.escape(token.content)}</div>'
             )
-        href = text = ""
-        for child in token.children or []:
-            alternative = child.content
-            if child.type == "image" and str(child.attrGet("src")).endswith(".svg"):
-                # Inline, because the page is printed without access to other files
-                picture = (ROOT / part.source).parent / str(child.attrGet("src"))
-                child.type = "html_inline"
-                drawing = fit(picture.read_text(encoding="utf-8"))
-                if token.children == [child]:  # Alone in its paragraph, so it is a figure
-                    drawing = figure(alternative, drawing)
-                    tokens[index - 1].hidden = tokens[index + 1].hidden = True
-                child.content = drawing
-            if child.type == "link_open":
-                href = resolve_link(part.source, str(child.attrGet("href")), anchors)
-                child.attrSet("href", href)
-                text = ""
-            elif child.type == "link_close" and token.type == "inline" and index - 1 not in ids:
-                if number := references.cite(href, text):
-                    child.type, child.tag = "html_inline", ""
-                    child.content = (f'</a><sup class="cite"><a href="#reference-{number}">'
-                                     f"[{number}]</a></sup>")
-            else:
-                text += child.content
+        if token.type == "inline":
+            if draw_images(part, token, figure):
+                tokens[index - 1].hidden = tokens[index + 1].hidden = True
+            resolve_links(part, token, anchors, None if index - 1 in ids else references)
     markdown = MarkdownIt("commonmark", {"html": True}).enable("table")
     markdown.add_render_rule(
         "fence",

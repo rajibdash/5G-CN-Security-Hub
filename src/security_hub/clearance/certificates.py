@@ -16,6 +16,7 @@ from __future__ import annotations
 import ipaddress
 from collections.abc import Collection
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 from cryptography import x509
@@ -88,6 +89,24 @@ class LabCertificateAuthority:
             .sign(self._key, self._hash)
         )
         self.certificate_pem = self._certificate.public_bytes(serialization.Encoding.PEM)
+
+    def write(
+        self, folder: Path, name: str, role: str, *, server: bool = False
+    ) -> tuple[Path, Path, Path]:
+        """Create a key with its certificate. Return the files that ``tls_context`` needs.
+
+        They are the certificate, the key, and the certificate of this authority. Only the
+        own user can read the key.
+        """
+        private, public = new_key()
+        base = f"{name}-{'server' if server else 'client'}"
+        certificate, key = folder / f"{base}.pem", folder / f"{base}.key"
+        authority = folder / "authority.pem"
+        key.touch(mode=0o600)
+        key.write_bytes(private)
+        certificate.write_bytes(self.issue(name, role, public, server=server))
+        authority.write_bytes(self.certificate_pem)
+        return certificate, key, authority
 
     def issue(
         self,

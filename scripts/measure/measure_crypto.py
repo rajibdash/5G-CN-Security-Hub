@@ -10,6 +10,7 @@ import ssl
 import statistics
 import tempfile
 import time
+from functools import partial
 from collections.abc import Callable
 from pathlib import Path
 
@@ -51,7 +52,7 @@ def signatures() -> None:
         signature = sign()
         print(
             f"| {name} | {key_size:,} bytes | {len(signature):,} bytes | "
-            f"{milliseconds(sign):.3f} ms | {milliseconds(lambda: verify(signature)):.3f} ms |"
+            f"{milliseconds(sign):.3f} ms | {milliseconds(partial(verify, signature)):.3f} ms |"
         )
 
 
@@ -143,7 +144,7 @@ def packets() -> None:
     print(f"\n| 5G algorithm, one packet of {len(MESSAGE):,} bytes | Added bytes | Time |")
     print("| --- | --- | --- |")
     for name, added, function in (("128-NEA2", 0, nea2), ("128-NIA2", 4, nia2)):
-        duration = milliseconds(lambda: function(bytes(16), 1, 0, 0, MESSAGE), 2000)
+        duration = milliseconds(partial(function, bytes(16), 1, 0, 0, MESSAGE), 2000)
         print(f"| {name} | {added} | {duration * 1000:.0f} microseconds |")
 
 

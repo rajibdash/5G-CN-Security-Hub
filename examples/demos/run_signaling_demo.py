@@ -14,6 +14,7 @@ import base64
 import json
 import tempfile
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -128,6 +129,55 @@ class Network:
         return client
 
 
+def printing_authenticator(authenticator: SliceAuthenticator) -> Callable[[NfIdentity, bytes], bytes]:
+    """Return the RADIUS side of the Hub, which prints what it receives and sends."""
+    def authenticate(caller: NfIdentity, packet: bytes) -> bytes:
+        """Pass the request on, and print both messages."""
+        request = aaa.read_access(packet)
+        show(caller.nf_type, "HUB", "RADIUS Access-Request (1) over TLS",
+             f"Calling-Station-Id={GPSI.removeprefix('msisdn-')}, 3GPP-S-NSSAI={request.s_nssai}, "
+             f"State={'yes' if request.state else 'none'}, EAP-Message=<{explain(request.eap)}>")
+        sent = authenticator.answer(caller, packet)
+        read = aaa.read_access_answer(sent, packet)
+        names = {11: "Access-Challenge (11)", 2: "Access-Accept (2)", 3: "Access-Reject (3)"}
+        show("HUB", caller.nf_type, f"RADIUS {names[read.code]}", f"EAP-Message=<{explain(read.eap)}>")
+        return sent
+
+    return authenticate
+
+
+def printing_device(phone: lab_core.LabDevice) -> Callable[[bytes], bytes | None]:
+    """Return the NAS side of the phone, which prints what it receives and sends."""
+    def device(message: bytes) -> bytes | None:
+        """Pass the message on, and print both directions."""
+        names = {0x50: "COMMAND", 0x51: "COMPLETE", 0x52: "RESULT"}
+        sent = nas.read_message(message)
+        show("AMF", "UE", f"NAS NETWORK SLICE-SPECIFIC AUTHENTICATION {names[sent.kind]} (N1)",
+             f"S-NSSAI={sent.s_nssai}, EAP=<{explain(sent.eap)}>")
+        answer = phone.receive(message)
+        if answer:
+            back = nas.read_message(answer)
+            show("UE", "AMF", f"NAS NETWORK SLICE-SPECIFIC AUTHENTICATION {names[back.kind]} (N1)",
+                 f"S-NSSAI={back.s_nssai}, EAP=<{explain(back.eap)}>")
+        return answer
+
+    return device
+
+
+def printing_withdrawal(nssaaf: lab_core.LabNssaaf) -> Callable[[NfIdentity, str, str], int | None]:
+    """Return the NSSAAF's side of a withdrawal, which prints both messages."""
+    def withdraw(caller: NfIdentity, gpsi: str, s_nssai: str) -> int | None:
+        """Pass the withdrawal on, and print both messages."""
+        show(caller.nf_type, "NSSAAF", "RADIUS Disconnect-Request (code 40) over TLS",
+             f"Calling-Station-Id={gpsi.removeprefix('msisdn-')}, 3GPP-S-NSSAI={s_nssai}")
+        error = nssaaf.withdraw(caller, gpsi, s_nssai)
+        show("NSSAAF", caller.nf_type,
+             "Disconnect-ACK (41)" if error is None else f"Disconnect-NAK (42), Error-Cause {error}")
+        return error
+
+    return withdraw
+
+
 def main() -> None:
     """Run the demo in a temporary folder that is deleted afterwards."""
     with tempfile.TemporaryDirectory() as folder:
@@ -177,18 +227,8 @@ def run(folder: Path, network: Network) -> None:
     authenticator = SliceAuthenticator(
         network.eap_context("hub", "hub", True), {SUPI: GPSI}, {SLICE}, {NSSAAF.instance_id}, audit)
 
-    def authenticate(caller: NfIdentity, packet: bytes) -> bytes:
-        request = aaa.read_access(packet)
-        show(caller.nf_type, "HUB", "RADIUS Access-Request (1) over TLS",
-             f"Calling-Station-Id={GPSI.removeprefix('msisdn-')}, 3GPP-S-NSSAI={request.s_nssai}, "
-             f"State={'yes' if request.state else 'none'}, EAP-Message=<{explain(request.eap)}>")
-        sent = authenticator.answer(caller, packet)
-        read = aaa.read_access_answer(sent, packet)
-        names = {11: "Access-Challenge (11)", 2: "Access-Accept (2)", 3: "Access-Reject (3)"}
-        show("HUB", caller.nf_type, f"RADIUS {names[read.code]}", f"EAP-Message=<{explain(read.eap)}>")
-        return sent
-
-    hub_aaa = aaa.AaaServer(authenticate, network.context(HUB, True)).start()
+    hub_aaa = aaa.AaaServer(
+        printing_authenticator(authenticator), network.context(HUB, True)).start()
     access = aaa.AccessLink(
         "127.0.0.1", hub_aaa.port, network.context(NSSAAF, False), HUB.instance_id)
     network.open += [hub_aaa, access]
@@ -199,29 +239,10 @@ def run(folder: Path, network: Network) -> None:
     network.serve(NSSAAF, nssaaf.handle)
     nssaa = lab_core.SliceAuthentication(
         AMF, NSSAAF, network.client(AMF, NRF), network.client(AMF, NSSAAF))
-    phone = lab_core.LabDevice(network.eap_context(SUPI, "device", False))
+    device = printing_device(lab_core.LabDevice(network.eap_context(SUPI, "device", False)))
 
-    def device(message: bytes) -> bytes | None:
-        names = {0x50: "COMMAND", 0x51: "COMPLETE", 0x52: "RESULT"}
-        sent = nas.read_message(message)
-        show("AMF", "UE", f"NAS NETWORK SLICE-SPECIFIC AUTHENTICATION {names[sent.kind]} (N1)",
-             f"S-NSSAI={sent.s_nssai}, EAP=<{explain(sent.eap)}>")
-        answer = phone.receive(message)
-        if answer:
-            back = nas.read_message(answer)
-            show("UE", "AMF", f"NAS NETWORK SLICE-SPECIFIC AUTHENTICATION {names[back.kind]} (N1)",
-                 f"S-NSSAI={back.s_nssai}, EAP=<{explain(back.eap)}>")
-        return answer
-
-    def withdraw(caller: NfIdentity, gpsi: str, s_nssai: str) -> int | None:
-        show(caller.nf_type, "NSSAAF", "RADIUS Disconnect-Request (code 40) over TLS",
-             f"Calling-Station-Id={gpsi.removeprefix('msisdn-')}, 3GPP-S-NSSAI={s_nssai}")
-        error = nssaaf.withdraw(caller, gpsi, s_nssai)
-        show("NSSAAF", caller.nf_type,
-             "Disconnect-ACK (41)" if error is None else f"Disconnect-NAK (42), Error-Cause {error}")
-        return error
-
-    aaa_server = aaa.AaaServer(aaa.Withdrawals(withdraw).answer, network.context(NSSAAF, True)).start()
+    aaa_server = aaa.AaaServer(
+        aaa.Withdrawals(printing_withdrawal(nssaaf)).answer, network.context(NSSAAF, True)).start()
     link = aaa.AaaLink("127.0.0.1", aaa_server.port, network.context(HUB, False), NSSAAF.instance_id)
     network.open += [aaa_server, link]
 

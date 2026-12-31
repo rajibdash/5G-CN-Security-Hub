@@ -249,10 +249,10 @@ double read_time(std::string_view text) {
     text.remove_prefix(1);
     const int hours = number(2, ':'), minutes = number(2, '\0');
     if (!text.empty() || hours > 23 || minutes > 59) throw fail();
-    offset = sign * (hours * 3'600 + minutes * 60);
+    offset = sign * (hours * 3'600LL + minutes * 60LL);
   }
   const long long days = std::chrono::sys_days(date).time_since_epoch().count();
-  const long long whole = days * 86'400 + hour * 3'600 + minute * 60 + second - offset;
+  const long long whole = days * 86'400 + hour * 3'600LL + minute * 60LL + second - offset;
   return static_cast<double>(whole) + fraction;
 }
 

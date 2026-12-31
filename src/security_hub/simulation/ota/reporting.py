@@ -19,7 +19,9 @@ from .outcomes import ExperimentReport, validate_run_id
 class HubEventSink(Protocol):
     """A place that simulation events can be sent to."""
 
-    def publish(self, event: dict[str, object], *, event_id: str) -> None: ...
+    def publish(self, event: dict[str, object], *, event_id: str) -> None:
+        """Store an event once, also if it is sent again with the same id."""
+        ...
 
 
 class LocalJsonlSink:

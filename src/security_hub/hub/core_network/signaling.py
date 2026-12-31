@@ -46,6 +46,7 @@ from .slice_authentication import SliceAuthenticator
 _VERSION = "lab-core-signaling-v1"
 _WITHDRAWALS = "withdrawals"
 _STATUS = "/v1/signaling"
+_POLICY = EventPolicy()
 
 
 class Hub(Protocol):
@@ -53,13 +54,21 @@ class Hub(Protocol):
 
     def handle(
         self, name: str, role: str, path: str, body: object
-    ) -> tuple[int, dict[str, object]]: ...
+    ) -> tuple[int, dict[str, object]]:
+        """Answer one request with a status and a body."""
+        ...
 
-    def withdraw(self, device_id: str, reason: str) -> None: ...
+    def withdraw(self, device_id: str, reason: str) -> None:
+        """Take the access of a device away."""
+        ...
 
-    def maintain(self) -> None: ...
+    def maintain(self) -> None:
+        """Do what is due. It is called every second."""
+        ...
 
-    def stand_down(self) -> None: ...
+    def stand_down(self) -> None:
+        """Stop, because another Hub is active now."""
+        ...
 
 
 class CoreSignaling:
@@ -89,7 +98,7 @@ class CoreSignaling:
         protected: Collection[str],
         cells: Mapping[str, str],
         root: str,
-        policy: EventPolicy = EventPolicy(),
+        policy: EventPolicy = _POLICY,
         host: str = "127.0.0.1",
         ports: tuple[int, int] = (0, 0),
         interval_s: float = 1.0,

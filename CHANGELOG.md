@@ -29,6 +29,8 @@
 
 ### Changed
 
+- One command, `python scripts/check.py`, runs every test, claim, and demo side by side. It fails if a test did not run, and it names each skipped one.
+- The code is easier to read: no Python function has more than 12 branches, repeated code is in one place, and each public class and function says what it is for. The style check in CI now enforces this. No decision and no reason has changed.
 - `HubClient` starts with the address that answered last, and goes on to the next one if a Hub says that it is not active.
 - An incident that a person has decided stays closed after a restart. Before, reading the log again opened it again.
 - `AuditLog` can confirm many records at once (`batch`) and can be closed.
@@ -94,6 +96,8 @@
 
 ### Fixed
 
+- The C++ programs finish reading the certificate of the authority and sort the revocation list before the threads share them. Before, the first requests could make two threads use the same data at once.
+- Each server and client of the Hub refuses settings that allow a version of TLS before 1.3. Before, only the settings made by `tls_context` were safe.
 - A server that was closed could still take the first connection of the next one at the same moment, and drop it. `Listener` now ends for certain before its port is free, for HTTP/2 and RADIUS. Too many open files no longer end a server.
 - The training times on the claims page did not match the stored measurement. A test now compares them.
 - In the PDF edition, wide drawings were cut off on the right. They now shrink to the page.

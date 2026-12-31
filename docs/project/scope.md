@@ -1,6 +1,6 @@
 <h1 align="center">Scope and limitations</h1>
 
-This page defines what this repository is, what it is not, and what limits its results. Where another document can be read in a wider sense, this page counts. It describes the state of 30 December 2026.
+This page defines what this repository is, what it is not, and what limits its results. Where another document can be read in a wider sense, this page counts. It describes the state of 31 December 2026.
 
 ## Short answer
 
@@ -81,8 +81,8 @@ The most important limits come first. The last column names the entry in the [st
 | At most 32 connections to the Hub | One client with a certificate can fill them | A design for many clients | L12 |
 | The kernel filters trust root | Whoever has root rights on the host can remove them | A verified boot chain | L13, Q3 |
 | The filter between network functions supports IPv4 and fixed addresses only | It does not fit a container cluster yet | IPv6 and support for container networks | N16 |
-| The C++ programs cover the NRF, the UDM, and the proxy | Roaming and the gate for AI agents run in Python only | More work in C++, if a measurement shows a need | L23 |
-| The gate for AI agents is a library | It has no network interface | Final interfaces of the AI domain (Q8) | N11 |
+| The C++ programs cover the NRF, the UDM, the proxy, and the gate for AI agents | Roaming and the rest of the Hub run in Python only | More work in C++, if a measurement shows a need | L23 |
+| The gate for AI agents speaks an interface of this project | No product of others can use it as it is | Final interfaces of the AI domain (Q8) | N11 |
 | The interfaces cover a small part of 3GPP | A real network function will miss some operations | Subscriptions, heartbeat, and profile updates | L20 |
 | Post-quantum signatures are optional | The default is not safe against a future quantum computer | A decision on what moves first | Q10, N13 |
 
@@ -205,7 +205,7 @@ The numbers are those of the connections in the poster.
 | Application to AI gateway (2) | An outside application asks for too much | - | Authorization for each application, and limits |
 | Agent to agent (3) | A manipulated agent misleads others, or passes on its rights | Grants can only be narrowed when they are passed on | Signed messages between agents, groups, and protection against replay |
 | Gateway to AI handlers, and support functions (4, 5) | Hidden instructions in an intent or in data (prompt injection); a compromised handler changes requests | Only fixed actions and names are accepted, and a changed request loses its signature | Checks for free text and language models, which the package does not use |
-| AI handlers to network functions (6, 7) | An AI decision changes the network | The gate: limits for each action, host, and the whole network; changes that end by themselves; approval by a person | A network interface, and a real PCF or SMF behind it |
+| AI handlers to network functions (6, 7) | An AI decision changes the network | The gate: limits for each action, host, and the whole network; changes that end by themselves; approval by a person. It runs as a service in C++ | A real PCF or SMF behind it |
 | Models to network functions (8) | A changed or poisoned model | The repository's own model is checked | Signed models, their origin, and a way back to the last good one |
 | Data for AI services (9) | Subscriber data leaks, or training data is poisoned | A rule not to use such data | Purpose, consent, and origin of each data set |
 | Operations systems (10) | A path around the core's protection | - | Rules for this connection |

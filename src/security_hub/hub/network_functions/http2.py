@@ -25,7 +25,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import h2.config
 import h2.connection
@@ -37,7 +37,7 @@ import hpack
 
 from .nf_certificates import peer_identity
 from .sba import NfIdentity, SbaError
-from ..service import tls_context
+from ..service import require_tls13, tls_context
 
 MAXIMUM_BODY = 65_536
 MAXIMUM_HEADERS = 32_768
@@ -45,6 +45,9 @@ MAXIMUM_CONNECTIONS = 64
 MAXIMUM_FOR_ONE = 16  # So that one function cannot take every connection
 _STREAMS = 32
 _SILENT = 131_072  # Bytes that may arrive without forming anything complete
+_Server = TypeVar("_Server", bound="TlsServer")
+# The headers and the body of each request that is not complete yet, by its stream
+_Requests = dict[int, tuple[dict[str, str], bytearray]]
 _RESETS = 100  # More than this many cancelled requests end the connection
 
 
@@ -203,30 +206,27 @@ class Listener:
                 serve(raw)
 
 
-class Http2Server:
-    """Serve one network function. Every caller has shown a certificate.
+class TlsServer:
+    """Give each caller that shows a certificate a thread of its own, up to a limit.
 
-    Connections, streams, headers, bodies, and idle time are limited. The requests of one
-    connection are answered one after another. A failure inside the handler becomes
-    status 500 without details.
+    A server for one protocol overrides ``_talk``. ``Http2Server`` and the RADIUS server of
+    ``aaa.py`` do so.
     """
 
     def __init__(
-        self, handler: Handler, context: ssl.SSLContext, host: str = "127.0.0.1",
-        port: int = 0, *, idle_s: float = 60.0,
+        self, context: ssl.SSLContext, host: str, port: int, *, idle_s: float, maximum: int
     ) -> None:
         if context.verify_mode is not ssl.CERT_REQUIRED:
             raise ValueError("clients must be required to show a certificate")
-        self._handler, self._context, self._idle_s = handler, context, idle_s
+        require_tls13(context)
+        self._context, self._idle_s = context, idle_s
         self._listener = Listener(host, port)
         self.port: int = self._listener.port
-        self._slots = threading.BoundedSemaphore(MAXIMUM_CONNECTIONS)
+        self._slots = threading.BoundedSemaphore(maximum)
         self._links: set[socket.socket] = set()
-        self._callers: Counter[str] = Counter()
-        self._lock = threading.Lock()
-        self._closed = False
+        self._lock, self._closed = threading.Lock(), False
 
-    def start(self) -> Http2Server:
+    def start(self: _Server) -> _Server:
         """Accept connections in the background."""
         self._listener.start(self._accept)
         return self
@@ -243,6 +243,10 @@ class Http2Server:
             except OSError:
                 pass  # Not connected any more
 
+    def _talk(self, connection: ssl.SSLSocket, caller: NfIdentity) -> None:
+        """Speak the protocol with one caller until the connection ends."""
+        raise NotImplementedError
+
     def _accept(self, raw: socket.socket) -> None:
         """Give a connection its own thread, up to the limit."""
         if not self._slots.acquire(blocking=False):
@@ -255,67 +259,78 @@ class Http2Server:
             self._slots.release()
 
     def _serve(self, raw: socket.socket) -> None:
-        """Serve one connection until it ends or misbehaves."""
-        connection, caller = raw, None
+        """Find out who is calling, and talk until the connection ends or misbehaves."""
+        connection = raw
         try:
-            with self._lock:
-                if self._closed:
-                    return
-                self._links.add(raw)
+            if not self._follow(raw):
+                return
             raw.settimeout(5)  # For the handshake
             raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            connection = self._context.wrap_socket(raw, server_side=True)
-            with self._lock:
-                self._links.discard(raw)
-                self._links.add(connection)
-            if connection.selected_alpn_protocol() != "h2":
+            connection = secured = self._context.wrap_socket(raw, server_side=True)
+            # ``close`` can have run during the handshake, and then did not know this socket
+            if not self._follow(connection):
                 return
-            identity = peer_identity(connection.getpeercert(binary_form=True))
-            with self._lock:
-                if self._callers[identity.instance_id] >= MAXIMUM_FOR_ONE:
-                    return
-                caller = identity
-                self._callers[caller.instance_id] += 1
+            caller = peer_identity(secured.getpeercert(binary_form=True))
             connection.settimeout(self._idle_s)
-            self._answer_all(_Link(connection, client=False), caller)
-        except (OSError, ValueError, SbaError, h2.exceptions.H2Error):
-            pass  # The peer went away, was refused by TLS, or broke the protocol
+            self._talk(secured, caller)
+        except (OSError, ValueError, SbaError):
+            pass  # The peer went away, was refused by TLS, or sent something wrong
         finally:
             with self._lock:
                 self._links -= {raw, connection}
-                if caller:
-                    self._callers[caller.instance_id] -= 1
-                    self._callers += Counter()  # Drops the names that are at zero
             connection.close()
             self._slots.release()
 
+    def _follow(self, link: socket.socket) -> bool:
+        """Remember a connection, so that ``close`` ends it. Return False if it is too late."""
+        with self._lock:
+            if not self._closed:
+                self._links.add(link)
+            return not self._closed
+
+
+class Http2Server(TlsServer):
+    """Serve one network function. Every caller has shown a certificate.
+
+    Connections, streams, headers, bodies, and idle time are limited. The requests of one
+    connection are answered one after another. A failure inside the handler becomes
+    status 500 without details.
+    """
+
+    def __init__(
+        self, handler: Handler, context: ssl.SSLContext, host: str = "127.0.0.1",
+        port: int = 0, *, idle_s: float = 60.0,
+    ) -> None:
+        super().__init__(context, host, port, idle_s=idle_s, maximum=MAXIMUM_CONNECTIONS)
+        self._handler = handler
+        self._callers: Counter[str] = Counter()
+
+    def _talk(self, connection: ssl.SSLSocket, caller: NfIdentity) -> None:
+        """Answer the requests of one caller, unless it has too many connections."""
+        if connection.selected_alpn_protocol() != "h2":
+            return
+        with self._lock:
+            if self._callers[caller.instance_id] >= MAXIMUM_FOR_ONE:
+                return
+            self._callers[caller.instance_id] += 1
+        try:
+            self._answer_all(_Link(connection, client=False), caller)
+        except h2.exceptions.H2Error:
+            pass  # The peer broke the protocol
+        finally:
+            with self._lock:
+                self._callers[caller.instance_id] -= 1
+                self._callers += Counter()  # Drops the names that are at zero
+
     def _answer_all(self, link: _Link, caller: NfIdentity) -> None:
         """Collect requests and answer each one when it is complete."""
-        requests: dict[int, tuple[dict[str, str], bytearray]] = {}
+        requests: _Requests = {}
         resets = 0
         while (events := link.events()) is not None:
             for event in events:
-                if isinstance(event, h2.events.RequestReceived):
-                    assert event.stream_id is not None
-                    requests[event.stream_id] = _headers(event.headers), bytearray()
-                elif isinstance(event, h2.events.DataReceived):
-                    assert event.stream_id is not None
-                    link.state.acknowledge_received_data(
-                        event.flow_controlled_length or 0, event.stream_id
-                    )
-                    if event.stream_id in requests:
-                        body = requests[event.stream_id][1]
-                        body += event.data or b""
-                        if len(body) > MAXIMUM_BODY:
-                            del requests[event.stream_id]
-                            self._send(link, event.stream_id, Response(413), stop=True)
-                elif isinstance(event, h2.events.StreamEnded):
-                    if event.stream_id in requests:
-                        headers, body = requests.pop(event.stream_id)
-                        self._send(
-                            link, event.stream_id, self._decide(caller, headers, bytes(body))
-                        )
-                elif isinstance(event, h2.events.StreamReset):
+                if isinstance(event, h2.events.ConnectionTerminated):
+                    return
+                if isinstance(event, h2.events.StreamReset):
                     assert event.stream_id is not None
                     requests.pop(event.stream_id, None)
                     link.forget(event.stream_id)
@@ -326,9 +341,32 @@ class Http2Server:
                         return
                 elif isinstance(event, h2.events.WindowUpdated):
                     link.flush()
-                elif isinstance(event, h2.events.ConnectionTerminated):
-                    return
+                else:
+                    self._collect(link, caller, requests, event)
             link.send()
+
+    def _collect(
+        self, link: _Link, caller: NfIdentity, requests: _Requests, event: h2.events.Event
+    ) -> None:
+        """Add an event to the request that it belongs to, and answer a complete request."""
+        if isinstance(event, h2.events.RequestReceived):
+            assert event.stream_id is not None
+            requests[event.stream_id] = _headers(event.headers), bytearray()
+        elif isinstance(event, h2.events.DataReceived):
+            assert event.stream_id is not None
+            link.state.acknowledge_received_data(
+                event.flow_controlled_length or 0, event.stream_id
+            )
+            if event.stream_id not in requests:
+                return  # Refused already, because it was too long
+            body = requests[event.stream_id][1]
+            body += event.data or b""
+            if len(body) > MAXIMUM_BODY:
+                del requests[event.stream_id]
+                self._send(link, event.stream_id, Response(413), stop=True)
+        elif isinstance(event, h2.events.StreamEnded) and event.stream_id in requests:
+            headers, body = requests.pop(event.stream_id)
+            self._send(link, event.stream_id, self._decide(caller, headers, bytes(body)))
 
     def _decide(self, caller: NfIdentity, headers: dict[str, str], body: bytes) -> Response:
         """Let the function answer."""
@@ -368,6 +406,7 @@ class Http2Client:
         self, host: str, port: int, context: ssl.SSLContext, server_id: str,
         timeout_s: float = 5.0, server_name: str = "localhost",
     ) -> None:
+        require_tls13(context)
         self._address, self._context = (host, port), context
         self._server_id, self._timeout_s = server_id, timeout_s
         self._server_name = server_name

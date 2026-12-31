@@ -1097,6 +1097,7 @@ class Http2Tests(NetworkTestCase):
         with self.assertRaises(OSError):
             self.connect(stranger, server.port, UDM.instance_id).request("GET", "/")
         without = ssl.create_default_context(cafile=str(self.folder / "ca.pem"))
+        without.minimum_version = ssl.TLSVersion.TLSv1_3
         without.set_alpn_protocols(["h2"])
         with self.assertRaises(OSError), without.wrap_socket(
             socket.create_connection(("127.0.0.1", server.port), 5), server_hostname="localhost"
@@ -1252,6 +1253,7 @@ class Http2Tests(NetworkTestCase):
         server = self.serve(UDM, self.echo)
         holder = self.holders[AMF.instance_id]
         context = ssl.create_default_context(cafile=str(self.folder / "ca.pem"))
+        context.minimum_version = ssl.TLSVersion.TLSv1_3
         context.load_cert_chain(*holder.paths)
         with context.wrap_socket(
             socket.create_connection(("127.0.0.1", server.port), 5), server_hostname="localhost"

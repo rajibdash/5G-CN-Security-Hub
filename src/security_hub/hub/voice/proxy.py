@@ -42,9 +42,13 @@ class DirectCore(Protocol):
     because the answer to the first attempt may have been lost.
     """
 
-    def open(self, flow: Flow) -> None: ...
+    def open(self, flow: Flow) -> None:
+        """Let this flow carry data."""
+        ...
 
-    def close(self, flow_id: str) -> None: ...
+    def close(self, flow_id: str) -> None:
+        """End a flow."""
+        ...
 
 
 @dataclass

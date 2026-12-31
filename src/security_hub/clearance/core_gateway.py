@@ -28,6 +28,10 @@ from security_hub.clearance.certificates import read_device_certificate
 from security_hub.storage import UsedTokens
 
 
+class _Rejected(Exception):
+    """A check has failed. The text says which one, for the answer to the device."""
+
+
 # TODO: P2 - Take ``observed_trust`` from measurements in a real network. The lab
 # monitor in ``ml/monitor.py`` scores synthetic telemetry (Q11).
 # TODO: N11 - Connect to the 6G AI domain when its interfaces are final (Q8).
@@ -129,100 +133,43 @@ class FiveGCoreAIDomainGateway:
         two scores decides.
         """
         with self._lock:
-            return self._verify(signed_request, observed_trust)
+            try:
+                target_slice = self._verify(signed_request, observed_trust)
+            except _Rejected as error:
+                return False, f"REJECTED: {error}"
+        return True, f"CLEARED: Access granted to 5G AI Domain slice '{target_slice}'."
 
-    def _verify(
-        self, signed_request: Mapping, observed_trust: float
-    ) -> Tuple[bool, str]:
-        """Run the checks in order while holding the lock.
+    def _verify(self, signed_request: Mapping, observed_trust: float) -> str:
+        """Run the checks in order while holding the lock, and return the slice.
 
         The first one that fails decides, and a token counts as used only after it has
         passed them all.
         """
-        payload = (
-            signed_request.get("payload")
-            if isinstance(signed_request, Mapping)
-            else None
-        )
-        if not isinstance(payload, Mapping):
-            return False, "REJECTED: Malformed clearance request."
-        signature_hex = signed_request.get("signature_hex")
-        device_id = payload.get("device_id")
-        target_slice = payload.get("target_ai_domain_slice")
-        if not all(
-            isinstance(value, str) and value
-            for value in (signature_hex, device_id, target_slice)
-        ):
-            return False, "REJECTED: Malformed clearance request."
+        payload, signature_hex, device_id, target_slice = _read_request(signed_request)
 
         # 1. Verify device registration
         if device_id not in self.registered_devices:
-            return (
-                False,
-                f"REJECTED: Unregistered 5G device '{device_id}'.",
-            )
-
+            raise _Rejected(f"Unregistered 5G device '{device_id}'.")
         expiry = self.certificate_expiry.get(device_id)
         if expiry is not None and datetime.now(timezone.utc) >= expiry:
-            return False, "REJECTED: The device certificate has expired."
+            raise _Rejected("The device certificate has expired.")
 
         # 2. Replay attack protection (Nonce check)
         nonce = payload.get("nonce")
-        if (
-            not isinstance(nonce, str)
-            or not nonce
-            or (device_id, nonce) in self.used_nonces
-        ):
-            return (
-                False,
-                "REJECTED: Duplicate or missing nonce (Replay Attack detected).",
-            )
+        if not isinstance(nonce, str) or not nonce or (device_id, nonce) in self.used_nonces:
+            raise _Rejected("Duplicate or missing nonce (Replay Attack detected).")
 
         # 3. Timestamp freshness check
-        try:
-            token_time = datetime.fromisoformat(payload["timestamp"])
-            now = datetime.now(timezone.utc)
-            age = (now - token_time).total_seconds()
-        except (KeyError, OverflowError, TypeError, ValueError):
-            return False, "REJECTED: Missing or malformed timestamp."
-        if age > self.max_token_age_sec or age < -5:
-            return (
-                False,
-                f"REJECTED: Token expired or clock skew ({age:.1f}s).",
-            )
+        now, token_time = self._check_age(payload)
 
-        # 4. Cryptographic ECDSA signature verification
-        public_key = self.registered_devices[device_id]
-        try:
-            canonical_bytes = json.dumps(
-                payload, sort_keys=True, separators=(",", ":"), allow_nan=False
-            ).encode("utf-8")
-            public_key.verify(
-                bytes.fromhex(str(signature_hex)),
-                canonical_bytes,
-                ec.ECDSA(hashes.SHA256()),
-            )
-        except (InvalidSignature, RecursionError, TypeError, ValueError):
-            return (
-                False,
-                "REJECTED: Cryptographic ECDSA signature verification failed!",
-            )
-
-        # A device enrolled with a post-quantum key cannot fall back to ECDSA alone
-        post_quantum_key = self.post_quantum_keys.get(device_id)
-        if post_quantum_key is not None and not post_quantum.verify(
-            post_quantum_key,
-            canonical_bytes,
-            signed_request.get("post_quantum_signature_hex"),
-        ):
-            return False, "REJECTED: Post-quantum signature verification failed!"
+        # 4. The signature, or both of them
+        self._check_signatures(
+            device_id, payload, signature_hex, signed_request.get("post_quantum_signature_hex")
+        )
 
         # 5. Limit each device to the slices it was onboarded for
         if target_slice not in self.allowed_slices[device_id]:
-            return (
-                False,
-                f"REJECTED: Slice '{target_slice}' is not allowed for this device.",
-            )
+            raise _Rejected(f"Slice '{target_slice}' is not allowed for this device.")
 
         # 6. Enforce AI Behavioral Trust policy on the device's own score and the
         # network's. The trust limit is fixed for the life of the gateway: a stricter
@@ -230,23 +177,60 @@ class FiveGCoreAIDomainGateway:
         # and register it again.
         claimed = payload.get("trust_score")
         if not _is_trust_score(claimed) or not _is_trust_score(observed_trust):
-            return False, "REJECTED: Missing or invalid trust score."
+            raise _Rejected("Missing or invalid trust score.")
         lower = min(claimed, observed_trust)
         if lower < self.min_required_trust:
-            return (
-                False,
-                f"REJECTED: Trust score {lower} below Core policy.",
-            )
+            raise _Rejected(f"Trust score {lower} below Core policy.")
 
+        self._use_token(device_id, nonce, token_time, now)
+        return target_slice
+
+    def _check_age(self, payload: Mapping) -> Tuple[datetime, datetime]:
+        """Refuse a token that is too old or from the future. Return now and its time."""
+        try:
+            token_time = datetime.fromisoformat(payload["timestamp"])
+            now = datetime.now(timezone.utc)
+            age = (now - token_time).total_seconds()
+        except (KeyError, OverflowError, TypeError, ValueError):
+            raise _Rejected("Missing or malformed timestamp.") from None
+        if age > self.max_token_age_sec or age < -5:
+            raise _Rejected(f"Token expired or clock skew ({age:.1f}s).")
+        return now, token_time
+
+    def _check_signatures(
+        self, device_id: str, payload: Mapping, signature_hex: str, post_quantum_hex: object
+    ) -> None:
+        """Verify the ECDSA signature, and the post-quantum one if the device has such a key."""
+        try:
+            canonical_bytes = json.dumps(
+                payload, sort_keys=True, separators=(",", ":"), allow_nan=False
+            ).encode("utf-8")
+            self.registered_devices[device_id].verify(
+                bytes.fromhex(signature_hex), canonical_bytes, ec.ECDSA(hashes.SHA256())
+            )
+        except (InvalidSignature, RecursionError, TypeError, ValueError):
+            raise _Rejected("Cryptographic ECDSA signature verification failed!") from None
+
+        # A device enrolled with a post-quantum key cannot fall back to ECDSA alone
+        post_quantum_key = self.post_quantum_keys.get(device_id)
+        if post_quantum_key is not None and not post_quantum.verify(
+            post_quantum_key, canonical_bytes, post_quantum_hex
+        ):
+            raise _Rejected("Post-quantum signature verification failed!")
+
+    def _use_token(
+        self, device_id: str, nonce: str, token_time: datetime, now: datetime
+    ) -> None:
+        """Make sure that this token cannot be used again."""
         if self._used_tokens is not None:
             try:
                 first_use = self._used_tokens.claim(
                     device_id, nonce, token_time.timestamp(), now.timestamp()
                 )
             except OSError:
-                return False, "REJECTED: The list of used tokens is not available."
+                raise _Rejected("The list of used tokens is not available.") from None
             if not first_use:
-                return False, "REJECTED: Duplicate nonce (Replay Attack detected)."
+                raise _Rejected("Duplicate nonce (Replay Attack detected).")
 
         # Expired tokens fail the freshness check, so their nonces can be dropped
         self.used_nonces = {
@@ -255,10 +239,23 @@ class FiveGCoreAIDomainGateway:
             if (now - issued).total_seconds() <= self.max_token_age_sec
         }
         self.used_nonces[(device_id, nonce)] = token_time
-        return (
-            True,
-            f"CLEARED: Access granted to 5G AI Domain slice '{target_slice}'.",
-        )
+
+
+def _read_request(signed_request: object) -> Tuple[Mapping, str, str, str]:
+    """Return the payload, the signature, the device, and the slice of a request."""
+    if isinstance(signed_request, Mapping):
+        payload = signed_request.get("payload")
+        if isinstance(payload, Mapping):
+            signature_hex = signed_request.get("signature_hex")
+            device_id = payload.get("device_id")
+            target_slice = payload.get("target_ai_domain_slice")
+            if (
+                isinstance(signature_hex, str) and signature_hex
+                and isinstance(device_id, str) and device_id
+                and isinstance(target_slice, str) and target_slice
+            ):
+                return payload, signature_hex, device_id, target_slice
+    raise _Rejected("Malformed clearance request.")
 
 
 def _is_trust_score(value: object) -> TypeGuard[float]:

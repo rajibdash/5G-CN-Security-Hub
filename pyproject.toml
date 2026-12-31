@@ -47,9 +47,23 @@ where = ["src"]
 [tool.pyright]
 # Also used by Pylance in VS Code
 include = ["src", "tests", "scripts", "examples", "bpf"]
-extraPaths = ["src", "examples/demos", "scripts/measure", "scripts/data", "scripts/release"]
+extraPaths = ["src", "scripts", "examples/demos", "scripts/measure", "scripts/data", "scripts/release"]
 pythonVersion = "3.10"
 typeCheckingMode = "standard"
 
 [tool.ruff.lint]
-select = ["E9", "F", "W"]
+# D1: every public class and function says what it is for. C901: no function may branch too
+# much. B: patterns that are often mistakes
+select = ["B", "C901", "D1", "E9", "F", "PIE", "W"]
+ignore = [
+    "B905",  # zip() of a list with its own rest is meant to stop early
+    "B009",  # getattr() is for names that the type checker does not know on every system
+    "D105",  # Special methods are explained by their class
+    "D107",
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["B", "C901", "D1", "PIE"]  # The name of a test says what it shows

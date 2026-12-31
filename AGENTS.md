@@ -26,6 +26,7 @@ This is a research prototype of a Security Hub for 5G core networks. It is not a
 ```sh
 python -m pip install -e '.[clearance,sba]'
 python -m unittest discover -s tests          # All tests. Without an extra, its tests are skipped
+python scripts/check.py                       # Everything below and above, side by side, with a list of skipped tests
 python scripts/data/validate_claims.py        # Every claim, offline, in seconds (Python 3.11 or later)
 security-hub-verify-repo                      # Secrets, unsafe calls, links, author lines
 ruff check . && pyright                       # Style and types

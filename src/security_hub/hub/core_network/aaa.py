@@ -41,9 +41,10 @@ from typing import TYPE_CHECKING, TypeVar
 from security_hub.checks import require_name
 
 from ..audit.witness import Refused
-from ..network_functions.http2 import Listener
+from ..network_functions.http2 import TlsServer
 from ..network_functions.nf_certificates import peer_identity
-from ..network_functions.sba import NfIdentity, SbaError, slice_claim
+from ..network_functions.sba import NfIdentity, slice_claim
+from ..service import require_tls13
 
 if TYPE_CHECKING:
     from .slice_authentication import SliceAuthenticator
@@ -331,6 +332,7 @@ class _Link:
         timeout_s: float = 2.0, clock: Callable[[], float] = time.time,
         server_name: str = "localhost",
     ) -> None:
+        require_tls13(context)
         self._address, self._context, self._server_id = (host, port), context, server_id
         self._timeout_s, self._clock, self._server_name = timeout_s, clock, server_name
         self._link: ssl.SSLSocket | None = None
@@ -410,7 +412,7 @@ class AccessLink(_Link):
             read_access_answer)
 
 
-class AaaServer:
+class AaaServer(TlsServer):
     """A RADIUS server over TLS. ``answer`` gets the caller and a packet, and returns one.
 
     A packet that is not valid ends the connection without an answer, and so does an
@@ -422,64 +424,13 @@ class AaaServer:
         self, answer: Callable[[NfIdentity, bytes], bytes], context: ssl.SSLContext,
         host: str = "127.0.0.1", port: int = 0, *, idle_s: float = 60.0,
     ) -> None:
-        if context.verify_mode is not ssl.CERT_REQUIRED:
-            raise ValueError("clients must be required to show a certificate")
-        self._answer, self._context, self._idle_s = answer, context, idle_s
-        self._listener = Listener(host, port)
-        self.port: int = self._listener.port
-        self._slots = threading.BoundedSemaphore(MAXIMUM_CONNECTIONS)
-        self._links: set[socket.socket] = set()
-        self._lock, self._closed = threading.Lock(), False
+        super().__init__(context, host, port, idle_s=idle_s, maximum=MAXIMUM_CONNECTIONS)
+        self._answer = answer
 
-    def start(self) -> AaaServer:
-        """Accept connections in the background."""
-        self._listener.start(self._accept)
-        return self
-
-    def close(self) -> None:
-        """Stop, and end every connection."""
-        with self._lock:
-            self._closed = True
-            links = list(self._links)
-        self._listener.close()
-        for link in links:
-            try:
-                link.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass  # Not connected any more
-
-    def _accept(self, raw: socket.socket) -> None:
-        """Give a connection its own thread, up to the limit."""
-        if not self._slots.acquire(blocking=False):
-            raw.close()
-            return
-        try:
-            threading.Thread(target=self._serve, args=(raw,), daemon=True).start()
-        except RuntimeError:  # No further thread could be started
-            raw.close()
-            self._slots.release()
-
-    def _serve(self, raw: socket.socket) -> None:
-        """Answer the packets of one connection."""
-        link: socket.socket = raw
-        try:
-            raw.settimeout(5)
-            link = secured = self._context.wrap_socket(raw, server_side=True)
-            with self._lock:
-                if self._closed:
-                    return
-                self._links.add(link)
-            caller = peer_identity(secured.getpeercert(binary_form=True))
-            link.settimeout(self._idle_s)
-            while (packet := _receive(secured)) is not None:
-                link.sendall(self._answer(caller, packet))
-        except (OSError, ValueError, SbaError):
-            pass  # The peer went away, was refused by TLS, or sent a wrong packet
-        finally:
-            with self._lock:
-                self._links.discard(link)
-            link.close()
-            self._slots.release()
+    def _talk(self, connection: ssl.SSLSocket, caller: NfIdentity) -> None:
+        """Answer the packets of one caller, one after another."""
+        while (packet := _receive(connection)) is not None:
+            connection.sendall(self._answer(caller, packet))
 
 
 class Withdrawals:

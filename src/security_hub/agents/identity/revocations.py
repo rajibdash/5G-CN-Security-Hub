@@ -25,9 +25,13 @@ class Revocations(Protocol):
     ``contains_any`` must fail, not answer "no", when the list cannot be read.
     """
 
-    def add(self, grant_id: str, expires_at: float, now: float) -> None: ...
+    def add(self, grant_id: str, expires_at: float, now: float) -> None:
+        """Revoke a grant until it would have ended anyway."""
+        ...
 
-    def contains_any(self, grant_ids: Iterable[str]) -> bool: ...
+    def contains_any(self, grant_ids: Iterable[str]) -> bool:
+        """Return whether one of the grants is revoked. Raise OSError if that is not known."""
+        ...
 
 
 class MemoryRevocations:

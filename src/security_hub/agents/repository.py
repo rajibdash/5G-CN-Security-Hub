@@ -71,7 +71,9 @@ class VerificationAgent(Protocol):
 
     name: str
 
-    def inspect(self, repository: Repository) -> Iterator[Finding]: ...
+    def inspect(self, repository: Repository) -> Iterator[Finding]:
+        """Yield each problem that was found."""
+        ...
 
 
 class SecretScanAgent:

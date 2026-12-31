@@ -647,56 +647,74 @@ class LabProducer:
             except jws.JwsError:
                 raise SbaError("token_not_authentic" if token else "token_missing") from None
             # 2. Is it from this network's NRF, valid now, and made for this producer?
-            # Claims that this producer does not know are ignored, as TS 29.510 asks
-            if claims.get("iss") != self._nrf_id:
-                raise SbaError("token_from_another_issuer")
-            _check_time(claims, now, self._longest_s, "token")
-            if claims.get("producerPlmnId") != _plmn_claim(own.identity.plmn):
-                raise SbaError("token_for_another_network")
-            audience = claims.get("aud")
-            if audience != own.identity.nf_type and not (
-                isinstance(audience, list) and own.identity.instance_id in audience
-            ):
-                raise SbaError("token_for_another_audience")
-            # 3. Does it cover this service and this slice, and does the operator's own
-            # profile offer them? Both have to agree
-            scope = claims.get("scope")
-            if (
-                not isinstance(scope, str)
-                or service not in scope.split(" ")
-                or service not in own.services
-            ):
-                raise SbaError("service_not_allowed")
-            allowed = claims.get("producerSnssaiList")
-            wanted = own.slices if s_nssai is None else own.slices & {s_nssai}
-            if not isinstance(allowed, list) or not any(
-                slice_claim(item) in allowed for item in wanted
-            ):
-                raise SbaError("slice_not_allowed")
+            self._check_origin(claims, now)
+            # 3. Does it cover this service and this slice?
+            self._check_scope(claims, service, s_nssai)
             # 4. Is the caller the function that the token was issued to? This is what
             # makes a stolen token useless
-            subject, network = claims.get("sub"), claims.get("consumerPlmnId")
-            if not isinstance(subject, str):
-                raise SbaError("token_of_another_function")
-            if caller.instance_id in self._sepps:
-                # A proof cannot be checked across networks, so the SEPPs vouch
-                if network not in [_plmn_claim(plmn) for plmn in own.roaming_plmns]:
-                    raise SbaError("network_not_allowed")
-                who = Consumer(subject, None, f"{network['mcc']}-{network['mnc']}")
-            else:
-                consumer = self._callers.consumer(caller, proof, now)
-                if consumer.instance_id != subject or network != _plmn_claim(consumer.plmn):
-                    raise SbaError("token_of_another_function")
-                if not own.offers(service, consumer):
-                    raise SbaError("consumer_type_not_allowed")
-                who = Consumer(subject, consumer.nf_type, consumer.plmn)
+            who = self._consumer(claims, caller, service, proof, now)
             # 5. Has the Hub isolated one of them since the token was issued?
-            if not self._isolated.isdisjoint({caller.instance_id, subject}):
+            if not self._isolated.isdisjoint({caller.instance_id, who.instance_id}):
                 raise SbaError("function_isolated")
             # 6. May it do this to this object? The token cannot answer that
             if rule:
                 rule(who, now)
-            return subject
+            return who.instance_id
+
+    def _check_origin(self, claims: Mapping[str, Any], now: float) -> None:
+        """Refuse a token of another NRF, time, network, or producer.
+
+        Claims that this producer does not know are ignored, as TS 29.510 asks.
+        """
+        own = self.profile.identity
+        if claims.get("iss") != self._nrf_id:
+            raise SbaError("token_from_another_issuer")
+        _check_time(claims, now, self._longest_s, "token")
+        if claims.get("producerPlmnId") != _plmn_claim(own.plmn):
+            raise SbaError("token_for_another_network")
+        audience = claims.get("aud")
+        if audience != own.nf_type and not (
+            isinstance(audience, list) and own.instance_id in audience
+        ):
+            raise SbaError("token_for_another_audience")
+
+    def _check_scope(self, claims: Mapping[str, Any], service: str, s_nssai: str | None) -> None:
+        """Refuse a service or slice unless the token and the operator's profile allow it."""
+        own, scope = self.profile, claims.get("scope")
+        if (
+            not isinstance(scope, str)
+            or service not in scope.split(" ")
+            or service not in own.services
+        ):
+            raise SbaError("service_not_allowed")
+        allowed = claims.get("producerSnssaiList")
+        wanted = own.slices if s_nssai is None else own.slices & {s_nssai}
+        if not isinstance(allowed, list) or not any(
+            slice_claim(item) in allowed for item in wanted
+        ):
+            raise SbaError("slice_not_allowed")
+
+    def _consumer(
+        self, claims: Mapping[str, Any], caller: NfIdentity, service: str, proof: str | None,
+        now: float,
+    ) -> Consumer:
+        """Return who is asking, and refuse a token that belongs to somebody else."""
+        own = self.profile
+        subject, network = claims.get("sub"), claims.get("consumerPlmnId")
+        if not isinstance(subject, str):
+            raise SbaError("token_of_another_function")
+        if caller.instance_id in self._sepps:
+            # A proof cannot be checked across networks, so the SEPPs vouch
+            for plmn in own.roaming_plmns:
+                if network == _plmn_claim(plmn):
+                    return Consumer(subject, None, plmn)
+            raise SbaError("network_not_allowed")
+        consumer = self._callers.consumer(caller, proof, now)
+        if consumer.instance_id != subject or network != _plmn_claim(consumer.plmn):
+            raise SbaError("token_of_another_function")
+        if not own.offers(service, consumer):
+            raise SbaError("consumer_type_not_allowed")
+        return Consumer(subject, consumer.nf_type, consumer.plmn)
 
 
 class LabSepp:
@@ -764,9 +782,13 @@ class NfAction(str, Enum):
 class Enforcer(Protocol):
     """Where a decision takes effect. ``LabNrf`` is one."""
 
-    def isolate(self, instance_id: str, *, keep_last: bool = True) -> bool: ...
+    def isolate(self, instance_id: str, *, keep_last: bool = True) -> bool:
+        """Keep a function out. Return False if it is the last of its kind and stays."""
+        ...
 
-    def release(self, instance_id: str) -> None: ...
+    def release(self, instance_id: str) -> None:
+        """Let a function in again."""
+        ...
 
 
 @dataclass(frozen=True)

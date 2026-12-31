@@ -13,6 +13,7 @@ decides everything, so every failure can be repeated.
 import json
 import random
 import shutil
+import ssl
 import tempfile
 import unittest
 from collections.abc import Callable
@@ -802,8 +803,9 @@ class ClientTests(unittest.TestCase):
 
     def ask(self, answers: dict[str, Any], times: int = 1) -> list[str]:
         """Send requests, and return which Hubs were asked. An exception stands for no answer."""
-        context: Any = None
-        client, asked = HubClient("a", 1, context, standby=[("b", 1)]), []
+        settings = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        settings.minimum_version = ssl.TLSVersion.TLSv1_3
+        client, asked = HubClient("a", 1, settings, standby=[("b", 1)]), []
 
         def answer(connection: Any, *_: object) -> tuple[int, dict]:
             """Answer as this Hub would."""

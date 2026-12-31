@@ -39,7 +39,7 @@ from security_hub.hub.core_network.messages import CoreEvent, EventKind  # noqa:
 from security_hub.hub.core_network.signaling import ConnectedHub, CoreSignaling  # noqa: E402
 from security_hub.hub.core_network.slice_authentication import SliceAuthenticator  # noqa: E402
 from security_hub.hub.network_functions import jws, sba_service  # noqa: E402
-from security_hub.hub.network_functions.http2 import Http2Client, Http2Server  # noqa: E402
+from security_hub.hub.network_functions.http2 import Http2Client, Http2Server, Response  # noqa: E402
 from security_hub.hub.response.desk import AUDIENCE, IncidentDesk  # noqa: E402
 from security_hub.hub.service import HubService, tls_context  # noqa: E402
 from security_hub.keys import SharedKey  # noqa: E402
@@ -440,6 +440,25 @@ class AccessPacketTests(TestCase):
     def test_a_server_wants_certificates(self):
         with self.assertRaises(ValueError):
             aaa.AaaServer(lambda *_: b"", ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER))
+
+    def test_an_older_version_of_tls_is_refused(self):
+        def old(side):
+            context = ssl.SSLContext(side)
+            context.verify_mode = ssl.CERT_REQUIRED
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
+            return context
+
+        server, client = old(ssl.PROTOCOL_TLS_SERVER), old(ssl.PROTOCOL_TLS_CLIENT)
+        for name, make in {
+            "AAA server": lambda: aaa.AaaServer(lambda *_: b"", server),
+            "AAA client": lambda: aaa.AaaLink("127.0.0.1", 1, client, ""),
+            "EAP server": lambda: eap.EapServer(server, lambda _: None),
+            "EAP peer": lambda: eap.EapPeer(client, "localhost"),
+            "HTTP/2 server": lambda: Http2Server(lambda *_: Response(200), server),
+            "HTTP/2 client": lambda: Http2Client("127.0.0.1", 1, client, ""),
+        }.items():
+            with self.subTest(user=name), self.assertRaisesRegex(ValueError, "1.3"):
+                make()
 
     def test_broken_packets_are_refused(self):
         piece, state = (79, b"\x02\x05\x00\x05\x01"), (24, b"s")

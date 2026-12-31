@@ -100,7 +100,9 @@ class Refused(OSError):
 class Client(Protocol):
     """Sends one request to another host, such as a ``HubClient``."""
 
-    def post(self, path: str, body: Mapping[str, object]) -> dict[str, Any]: ...
+    def post(self, path: str, body: Mapping[str, object]) -> dict[str, Any]:
+        """Send the body to the path, and return the answer. Raise OSError without one."""
+        ...
 
 
 class Witness(Protocol):
@@ -108,9 +110,13 @@ class Witness(Protocol):
 
     needs_whole_log: bool  # Whether it follows the file, so that nothing may be archived
 
-    def save(self, count: int, head: str) -> None: ...
+    def save(self, count: int, head: str) -> None:
+        """Confirm how many records exist, and the seal of the last one."""
+        ...
 
-    def last(self) -> tuple[int, str]: ...
+    def last(self) -> tuple[int, str]:
+        """Return what was confirmed last."""
+        ...
 
 
 class RemoteWitness:

@@ -390,6 +390,7 @@ class ServiceTests(unittest.TestCase):
                     self.client(**options).post("/v1/admit", {})
             # Without any certificate, and without TLS
             context = ssl.create_default_context(cafile=self.folder / "authority.pem")
+            context.minimum_version = ssl.TLSVersion.TLSv1_3
             with self.assertRaises(OSError):
                 HubClient("127.0.0.1", self.port, context).post("/v1/admit", {})
             with socket.create_connection(("127.0.0.1", self.port), 5) as link:
@@ -401,6 +402,19 @@ class ServiceTests(unittest.TestCase):
                 self.assertIn("nonce", self.client().post("/v1/admit", {}))
         with self.assertRaises(ValueError):
             HubServer(self.service, ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER))
+
+    def test_an_older_version_of_tls_is_refused(self) -> None:
+        for version, allowed in ((ssl.TLSVersion.TLSv1_2, False), (ssl.TLSVersion.TLSv1_3, True)):
+            for side in (ssl.PROTOCOL_TLS_SERVER, ssl.PROTOCOL_TLS_CLIENT):
+                context = ssl.SSLContext(side)
+                context.verify_mode, context.minimum_version = ssl.CERT_REQUIRED, version
+                with self.subTest(version=version, side=side), (
+                    contextlib.nullcontext() if allowed else self.assertRaisesRegex(ValueError, "1.3")
+                ):
+                    if side is ssl.PROTOCOL_TLS_SERVER:
+                        HubServer(self.service, context).server_close()
+                    else:
+                        HubClient("127.0.0.1", 1, context)
 
     def test_unusual_requests_get_an_error(self) -> None:
         context = self.context("d", "device")

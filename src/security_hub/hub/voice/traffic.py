@@ -126,6 +126,6 @@ def _minutes(call: Sequence[FlowCounters]) -> list[tuple[float, float]]:
     items, rows = list(call), []
     for start in range(len(items) - WINDOWS + 1):
         part = [item.activity() for item in items[start:start + WINDOWS]]
-        up, down = (sum(side) / WINDOWS for side in zip(*part))
+        up, down = (sum(side) / WINDOWS for side in zip(*part, strict=True))
         rows.append((up + down, min(up, down)))
     return rows

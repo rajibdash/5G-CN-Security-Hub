@@ -146,9 +146,13 @@ def judge(
 class Watch(Protocol):
     """Counts what functions do. The C++ proxy has its own, which ``RemoteWatch`` reads."""
 
-    def observe(self, nf: NfIdentity, operation: Operation, refused: bool) -> None: ...
+    def observe(self, nf: NfIdentity, operation: Operation, refused: bool) -> None:
+        """Count one operation of a function."""
+        ...
 
-    def finish_window(self) -> tuple[SignalingReport, ...]: ...
+    def finish_window(self) -> tuple[SignalingReport, ...]:
+        """Judge what was counted, and start to count again."""
+        ...
 
 
 class RateLimit:

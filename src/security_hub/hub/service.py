@@ -62,7 +62,9 @@ _CHANGE_NO_DEVICE = frozenset({"/v1/state", "/v1/nonce", "/v1/event", "/v1/revok
 class EventSink(Protocol):
     """A place where accepted simulation events are stored."""
 
-    def publish(self, event: dict[str, object], *, event_id: str) -> None: ...
+    def publish(self, event: dict[str, object], *, event_id: str) -> None:
+        """Store an event once, also if it is sent again with the same id."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -437,6 +439,12 @@ def _enrollment(allowed: Mapping[str, Collection[str]]) -> dict[str, frozenset[s
     return {name: frozenset(items) for name, items in allowed.items()}
 
 
+def require_tls13(context: ssl.SSLContext) -> None:
+    """Refuse settings that would allow a version of TLS before 1.3."""
+    if context.minimum_version < ssl.TLSVersion.TLSv1_3:
+        raise ValueError("TLS before version 1.3 must not be allowed")
+
+
 def tls_context(
     certificate: str | Path,
     key: str | Path,
@@ -499,7 +507,9 @@ class RequestHandler(Protocol):
 
     def handle(
         self, name: str, role: str, path: str, body: object
-    ) -> tuple[int, dict[str, object]]: ...
+    ) -> tuple[int, dict[str, object]]:
+        """Answer one request with a status and a body."""
+        ...
 
     def maintain(self) -> None:
         """Called every second, also when no requests arrive."""
@@ -521,6 +531,7 @@ class HubServer(ThreadingHTTPServer):
     ) -> None:
         if context.verify_mode is not ssl.CERT_REQUIRED:
             raise ValueError("clients must be required to show a certificate")
+        require_tls13(context)
         super().__init__((host, port), _Handler)
         self.service = service
         self._context = context
@@ -655,6 +666,7 @@ class HubClient:
         server_role: str = HUB_ROLE,
         timeout_s: float = _TIMEOUT_S,
     ) -> None:
+        require_tls13(context)
         self._server_role, self._timeout_s = server_role, timeout_s
         self._addresses = [(host, port), *standby]
         self._first = 0  # Where the next request starts

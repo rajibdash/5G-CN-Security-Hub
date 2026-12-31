@@ -35,7 +35,7 @@ Vector = tuple[float, float, float]
 
 def _dot(a: Vector, b: Vector) -> float:
     """Return the scalar product."""
-    return sum(x * y for x, y in zip(a, b))
+    return sum(x * y for x, y in zip(a, b, strict=True))
 
 
 def _minus(a: Vector, b: Vector) -> Vector:
@@ -264,7 +264,7 @@ def check_location(
     for _ in range(20):
         estimate = _shifted(claimed, east, north)
         rows, gaps = [], []
-        for point, trip in zip(points, trips):
+        for point, trip in zip(points, trips, strict=True):
             line = _minus(estimate, point)
             distance = math.hypot(*line)
             rows.append(tuple(_dot(line, axis) / distance for axis in claimed.axes[:2]))
@@ -272,7 +272,7 @@ def check_location(
         inverse = _inverse(rows)
         if inverse is None:
             break
-        right = [sum(row[i] * gap for row, gap in zip(rows, gaps)) for i in (0, 1)]
+        right = [sum(row[i] * gap for row, gap in zip(rows, gaps, strict=True)) for i in (0, 1)]
         step_east = inverse[0][0] * right[0] + inverse[0][1] * right[1]
         step_north = inverse[1][0] * right[0] + inverse[1][1] * right[1]
         # Long steps would jump over the solution

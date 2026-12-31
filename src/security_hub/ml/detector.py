@@ -102,6 +102,31 @@ class Score:
     model_version: str
 
 
+def check_model(
+    features: Sequence[str], centers: Mapping[str, float], scales: Mapping[str, float],
+    threshold: float, model_version: str, training_rows: int,
+) -> None:
+    """Refuse the numbers of a model that could not have come from a training."""
+    if set(centers) != set(features) or set(scales) != set(features):
+        raise ValueError("model must contain the complete, fixed feature set")
+    if (
+        isinstance(threshold, bool)
+        or not isfinite(threshold)
+        or threshold <= 0
+        or isinstance(training_rows, bool)
+        or training_rows < 2
+        or not model_version.strip()
+    ):
+        raise ValueError("invalid model metadata")
+    if any(
+        isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value)
+        for value in (*centers.values(), *scales.values())
+    ):
+        raise ValueError("model centers and scales must be finite numbers")
+    if any(scale <= 0 for scale in scales.values()):
+        raise ValueError("feature scales must be positive")
+
+
 class RobustBaselineDetector:
     """Unsupervised robust-z-score baseline with JSON-only model persistence."""
 
@@ -115,24 +140,7 @@ class RobustBaselineDetector:
         shape: Shape | None = None,
         validation: Mapping[str, Any] | None = None,
     ) -> None:
-        if set(centers) != set(FEATURE_NAMES) or set(scales) != set(FEATURE_NAMES):
-            raise ValueError("model must contain the complete, fixed feature set")
-        if (
-            isinstance(threshold, bool)
-            or not isfinite(threshold)
-            or threshold <= 0
-            or isinstance(training_rows, bool)
-            or training_rows < 2
-            or not model_version.strip()
-        ):
-            raise ValueError("invalid model metadata")
-        if any(
-            isinstance(value, bool) or not isfinite(value)
-            for value in (*centers.values(), *scales.values())
-        ):
-            raise ValueError("model centers and scales must be finite numbers")
-        if any(scale <= 0 for scale in scales.values()):
-            raise ValueError("feature scales must be positive")
+        check_model(FEATURE_NAMES, centers, scales, threshold, model_version, training_rows)
         self.centers = dict(centers)
         self.scales = dict(scales)
         self.threshold = float(threshold)

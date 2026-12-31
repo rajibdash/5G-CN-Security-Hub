@@ -224,6 +224,7 @@ python -m unittest discover -s tests
 | See the whole Hub at work: one loss of trust ends calls and agent changes, not an emergency call | `python examples/demos/run_whole_hub_demo.py` |
 | See a second Hub take over when the first one fails (clearance extra) | `python examples/demos/run_cluster_demo.py` |
 | See every message between the Hub, a gNB, and the core (sba extra) | `python examples/demos/run_signaling_demo.py` |
+| Run every test, claim, and demo side by side (Python 3.11 or later) | `python scripts/check.py` |
 | Check every claim of this project offline, in seconds (Python 3.11 or later) | `python scripts/data/validate_claims.py` |
 | Connect the AUSF of an open-source 5G core | `python scripts/measure/measure_core.py --ausf PATH --commit ID` |
 | Run the network functions in C++ | See [native](native/README.md) |
@@ -584,6 +585,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   ├── standards-and-guidance/                                 # Standards and government guidance (PDF)
 │   └── README.md                                               # Index of every reference PDF
 ├── scripts/
+│   ├── check.py                                                # Runs every check side by side, and names what was skipped
 │   ├── data/                                                   # Creates the example data and the results
 │   │   ├── generate_telemetry.py                               # Recreates the example telemetry
 │   │   ├── run_evidence.py                                     # Recreates docs/evidence/results.md
@@ -797,6 +799,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   └── test_sba_native.py                                  # The C++ programs against the same tests
 │   ├── repository/
 │   │   ├── __init__.py
+│   │   ├── test_check.py                                       # The check harness notices failures and missing tests
 │   │   ├── test_citations.py                                   # Form of the BibTeX entry in the README
 │   │   ├── test_docs.py                                        # Documentation links and indexes
 │   │   ├── test_native_map.py                                  # Python and C++ stay in step

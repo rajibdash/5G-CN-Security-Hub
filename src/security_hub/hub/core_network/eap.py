@@ -32,6 +32,8 @@ import struct
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
+from ..service import require_tls13
+
 REQUEST, RESPONSE, SUCCESS, FAILURE = 1, 2, 3, 4
 IDENTITY, NAK, TLS = 1, 3, 13
 _LENGTH, _MORE, _START = 0x80, 0x40, 0x20
@@ -127,6 +129,7 @@ class _Tls:
 
     def __init__(self, context: ssl.SSLContext, server_name: str | None) -> None:
         self._in, self._out = ssl.MemoryBIO(), ssl.MemoryBIO()
+        require_tls13(context)
         self.link = context.wrap_bio(
             self._in, self._out, server_side=server_name is None, server_hostname=server_name)
         self.established = False

@@ -33,7 +33,9 @@ class Key(Protocol):
         """Return a seal, or raise ValueError when this key can only check."""
         ...
 
-    def check(self, purpose: str, body: str, seal: str) -> bool: ...
+    def check(self, purpose: str, body: str, seal: str) -> bool:
+        """Return whether the seal belongs to this purpose and body."""
+        ...
 
 
 class SharedKey:

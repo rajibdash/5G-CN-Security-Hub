@@ -117,9 +117,13 @@ class VoiceCore(Protocol):
         """Return who has this address in a session for IMS, as the SMF knows it."""
         ...
 
-    def open(self, flow: Flow) -> None: ...
+    def open(self, flow: Flow) -> None:
+        """Let this flow carry data."""
+        ...
 
-    def close(self, flow_id: str) -> None: ...
+    def close(self, flow_id: str) -> None:
+        """End a flow. An unknown one is no error."""
+        ...
 
     def is_emergency(self, flow_id: str) -> bool:
         """Return whether the core opened this flow for an emergency call."""
@@ -400,38 +404,45 @@ class VoiceGuard:
         cannot be written raises OSError, but only after everything else was done.
         """
         with self._lock:
-            now, failure = self._clock(), None
-            for supi, entry in list(self._subscribers.items()):
-                reason = (
-                    "registration_ended" if entry.until <= now
-                    else "" if self._is_cleared(supi) else "device_not_cleared"
-                )
-                if reason:
-                    try:
-                        self._forget(supi, reason)
-                    except OSError as error:
-                        failure = error
+            now = self._clock()
+            failure = self._end_registrations(now)
             for call_id, call in list(self._calls.items()):
                 if not call.answered and not call.emergency and now - call.started > self._policy.unanswered_s:
                     self._end(call_id, "not_answered")
             for flow_id in list(self._closing):
                 self._close(flow_id)
-            for flow_id, ended in list(self._ended.items()):
-                if ended <= now - _LATE_S:
-                    del self._ended[flow_id]
-            for flow_id, noticed in list(self._unexplained.items()):
-                if noticed <= now - 3600:
-                    del self._unexplained[flow_id]  # Recorded again if it still exists
-            for table, period in ((self._attempts, self._policy.attempts_period_s),
-                                  (self._fallbacks, self._policy.fallbacks_period_s)):
-                for name, times in list(table.items()):
-                    if times[-1] <= now - period:
-                        del table[name]
-            for name, people in list(self._people.items()):
-                if max(people.values()) <= now - 3600:
-                    del self._people[name]
+            self._forget_old(now)
             if failure:
                 raise failure
+
+    def _end_registrations(self, now: float) -> OSError | None:
+        """End the registrations that are over. Return the last failure of the log, if any."""
+        failure = None
+        for supi, entry in list(self._subscribers.items()):
+            reason = (
+                "registration_ended" if entry.until <= now
+                else "" if self._is_cleared(supi) else "device_not_cleared"
+            )
+            if reason:
+                try:
+                    self._forget(supi, reason)
+                except OSError as error:
+                    failure = error
+        return failure
+
+    def _forget_old(self, now: float) -> None:
+        """Remove what is too old to matter, so that no table grows without an end."""
+        for table, oldest in ((self._ended, now - _LATE_S),
+                              (self._unexplained, now - 3600)):  # Recorded again if still there
+            for flow_id in [name for name, at in table.items() if at <= oldest]:
+                del table[flow_id]
+        for table, period in ((self._attempts, self._policy.attempts_period_s),
+                              (self._fallbacks, self._policy.fallbacks_period_s)):
+            for name in [name for name, times in table.items() if times[-1] <= now - period]:
+                del table[name]
+        for name in [name for name, seen in self._people.items()
+                     if max(seen.values()) <= now - 3600]:
+            del self._people[name]
 
     def flows(self) -> tuple[Flow, ...]:
         """Return the flows of all calls."""

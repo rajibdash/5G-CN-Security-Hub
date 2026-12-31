@@ -260,6 +260,12 @@ Identity read_identity(X509* certificate) {
 
 ProofVerifier::ProofVerifier(const std::string& authority_path, std::string revoked_path)
     : authority_(load_certificate(authority_path)), revoked_path_(std::move(revoked_path)) {
+  const ClearErrors clear;
+  // OpenSSL reads some parts of a certificate only when they are needed first, and stores them
+  // in it. All threads share this one, so that has to happen before they start
+  if (X509_check_purpose(authority_.get(), -1, 0) != 1)
+    throw std::runtime_error("cannot read the extensions of the authority");
+  X509_check_issued(authority_.get(), authority_.get());
   reload();
 }
 
@@ -273,8 +279,12 @@ void ProofVerifier::reload() {
         PEM_read_bio_X509_CRL(open_text(text).get(), nullptr, nullptr, nullptr));
     if (list && X509_CRL_verify(list.get(), X509_get0_pubkey(authority_.get())) == 1 &&
         X509_NAME_cmp(X509_CRL_get_issuer(list.get()),
-                      X509_get_subject_name(authority_.get())) == 0)
+                      X509_get_subject_name(authority_.get())) == 0) {
+      // The first search sorts the list. No other thread may see it before that
+      X509_REVOKED* entry = nullptr;
+      X509_CRL_get0_by_cert(list.get(), &entry, authority_.get());
       fresh = std::move(list);
+    }
   } catch (const std::runtime_error&) {
     // Without a list, every proof is refused until a valid one is there
   }
