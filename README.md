@@ -586,6 +586,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   └── README.md                                               # Index of every reference PDF
 ├── scripts/
 │   ├── check.py                                                # Runs every check side by side, and names what was skipped
+│   ├── show_failures.py                                        # Shows failed tests on the page of a CI run
 │   ├── data/                                                   # Creates the example data and the results
 │   │   ├── generate_telemetry.py                               # Recreates the example telemetry
 │   │   ├── run_evidence.py                                     # Recreates docs/evidence/results.md
@@ -806,6 +807,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── test_plots.py                                       # Plots match the measurements
 │   │   ├── test_readme.py                                      # README contents and structure
 │   │   ├── test_repository.py                                  # Repository verification agents
+│   │   ├── test_show_failures.py                               # Failed tests are named on the page of a CI run
 │   │   ├── test_signaling_document.py                          # Signaling chapter, diagrams, and code agree
 │   │   └── test_validators.py                                  # Claims, their proofs, and attempts to fool the check
 │   ├── shared/
