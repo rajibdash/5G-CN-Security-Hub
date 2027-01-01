@@ -16,6 +16,7 @@ import threading
 import time
 from collections.abc import Collection, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -122,7 +123,9 @@ class Lab:
         private, public = new_key()
         key, certificate = self.folder / f"{name}.key", self.folder / f"{name}.pem"
         key.write_bytes(private)
-        certificate.write_bytes(self.authority.issue(name, role, public, server=server))
+        # As long as the authority itself, which is a day. A long run needs more than an hour
+        certificate.write_bytes(self.authority.issue(
+            name, role, public, server=server, lifetime=timedelta(days=1)))
         return tls_context(certificate, key, self.folder / "authority.pem", server=server)
 
     def post(self, client: HubClient, path: str, body: dict) -> dict:

@@ -803,6 +803,7 @@ The [documentation index](docs/README.md) helps you choose where to start.
 │   │   ├── test_check.py                                       # The check harness notices failures and missing tests
 │   │   ├── test_citations.py                                   # Form of the BibTeX entry in the README
 │   │   ├── test_docs.py                                        # Documentation links and indexes
+│   │   ├── test_endurance.py                                   # A long run does not outlive its certificates
 │   │   ├── test_native_map.py                                  # Python and C++ stay in step
 │   │   ├── test_plots.py                                       # Plots match the measurements
 │   │   ├── test_readme.py                                      # README contents and structure

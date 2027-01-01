@@ -15,7 +15,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Mapping
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
@@ -248,7 +248,9 @@ def long_run(folder: Path, minutes: float) -> None:
         with ThreadPoolExecutor(CLIENTS) as pool:
             workers = [pool.submit(rounds, number) for number in range(CLIENTS)]
             for part in range(1, parts + 1):
-                time.sleep(max(0.0, end - time.monotonic() - minutes * 60 * (1 - part / parts)))
+                pause = max(0.0, end - time.monotonic() - minutes * 60 * (1 - part / parts))
+                for worker in wait(workers, pause, FIRST_EXCEPTION).done:
+                    worker.result()  # A failure ends the run now, not after hours
                 times = [taken for values in list(lab.times.values()) for taken in values]
                 lab.times.clear()
                 memory, files = usage()
@@ -273,9 +275,11 @@ def long_run(folder: Path, minutes: float) -> None:
 def main() -> None:
     """Run the chosen measurements in temporary folders."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--minutes", type=float, default=0.5, help="length of the long run")
+    parser.add_argument("--minutes", type=float, default=0.5, help="length of the long run, below 24 hours")
     parser.add_argument("--only", choices=("handovers", "watchdog", "long"))
     options = parser.parse_args()
+    if not 0 < options.minutes < 24 * 60:
+        parser.error("--minutes must be below 1440: the lab certificates last a day")
     print(f"Python {platform.python_version()}, {platform.system()} {platform.machine()}")
     parts: dict[str, Callable[[Path], None]] = {
         "handovers": handovers, "watchdog": silent_watchdog,
